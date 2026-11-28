@@ -1405,6 +1405,16 @@ void Analyse::computeTreeScheduleSolve() {
   }
 }
 
+void Analyse::computeDepthParity() {
+  depth_parity_.resize(sn_count_, 0);
+  for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
+    if (sn_parent_[sn] == -1)
+      depth_parity_[sn] = 0;
+    else
+      depth_parity_[sn] = !depth_parity_[sn_parent_[sn]];
+  }
+}
+
 Int Analyse::run(Symbolic& S) {
   // Perform analyse phase and store the result into the symbolic object S.
   // After Run returns, the Analyse object is not valid.
@@ -1449,6 +1459,7 @@ Int Analyse::run(Symbolic& S) {
 
   computeTreeScheduleSolve();
   computeCriticalPathSolve();
+  computeDepthParity();
 
   // move relevant stuff into S
   S.n_ = n_;
@@ -1502,6 +1513,7 @@ Int Analyse::run(Symbolic& S) {
   S.consecutive_sums_ = std::move(consecutive_sums_);
   S.clique_block_start_ = std::move(clique_block_start_);
   S.schedule_solve_ = std::move(schedule_solve_);
+  S.depth_parity_ = std::move(depth_parity_);
 
   // linked lists of children in the supernodal elimination tree
   childrenLinkedList(S.sn_parent_, S.first_child_, S.next_child_);

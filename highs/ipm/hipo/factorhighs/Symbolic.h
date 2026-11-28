@@ -112,6 +112,11 @@ class Symbolic {
 
   TreeSchedule schedule_solve_;
 
+  // Parity of the depth of each supernode in the elimination tree
+  // depth_parity_[sn] = 1 means that the depth is odd
+  // depth_parity_[sn] = 0 means that the depth is even
+  std::vector<HighsBool> depth_parity_{};
+
   // Linked lists of children in the supernodal elimination tree, in forward and
   // reverse order, used by every factorisation.
   std::vector<Int> first_child_{};
@@ -164,6 +169,7 @@ class Symbolic {
   Int nextChildReverse(Int sn) const { return next_child_reverse_[sn]; }
   const std::vector<Int>& pivotSign() const { return pivot_sign_; }
   const TreeSchedule& schedule() const { return schedule_solve_; }
+  HighsBool depthParity(Int sn) const { return depth_parity_[sn]; }
 
   void print(const Logger& logger, bool verbose = false) const;
 };

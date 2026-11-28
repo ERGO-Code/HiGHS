@@ -73,6 +73,9 @@ class Analyse {
   // information about consecutive indices in relindClique
   std::vector<std::vector<Int>> consecutive_sums_{};
 
+  // whether a sn has depth of odd parity in the tree
+  std::vector<HighsBool> depth_parity_{};
+
   // estimate of the memory held by FHsolver to factorise in serial
   double memory_estimate_{};
 
@@ -113,6 +116,7 @@ class Analyse {
   void computeBlockStart();
   void computeStackSize();
   void computeTreeScheduleSolve();
+  void computeDepthParity();
   Int checkOverflow() const;
 
  public:
