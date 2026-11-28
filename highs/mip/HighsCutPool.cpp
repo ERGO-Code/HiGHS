@@ -506,12 +506,17 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
                               bool extractCliques, bool isConflict) {
   // Strip out small values in Rvalue
   HighsInt num_nz = 0;
+  bool found_nan = false;
   bool found_large_value = false;
   double min_value = kHighsInf;
   double max_value = 0;
   double min_small_value = kHighsInf;
   double max_small_value = 0;
   for (HighsInt iX = 0; iX < Rlen; iX++) {
+    if (std::isnan(Rvalue[iX])) {
+      found_nan = true;
+      break;
+    }
     double abs_value = std::fabs(Rvalue[iX]);
     min_value = std::min(abs_value, min_value);
     max_value = std::max(abs_value, max_value);
@@ -528,13 +533,18 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
     Rindex[num_nz] = Rindex[iX];
     num_nz++;
   }
+  if (found_nan) {
+    printf("HighsCutPool::addCut Found value| = NaN in cut: returning -1\n");
+    return -1;
+  }
   if (found_large_value) {
     printf("HighsCutPool::addCut Found |value| = %g in cut: returning -1\n",
            max_value);
+    return -1;
   }
   if (Rlen > num_nz) {
     printf(
-        "HighsCutPool::addCut Removed %d small value%s in [%g, %g] from cut, "
+        "HighsCutPool::addCut Removed %d small |value|%s in [%g, %g] from cut, "
         "leaving %d nonzero%s%s\n",
         int(Rlen - num_nz), highsIntToPlural(Rlen - num_nz).c_str(),
         min_small_value, max_small_value, num_nz,
