@@ -1297,8 +1297,7 @@ void Analyse::computeStackSize() {
   // Approximate memory held by FHsolver to factorise in serial:
   // - factor, with the alignment of each supernode and its start and size;
   // - stack of cliques;
-  // - permuted matrix: column pointers, map and values (assuming the input has
-  //   no entries in the upper triangle);
+  // - pattern of the permuted matrix: column pointers and src;
   // - static regularisation, in two orders;
   // - scratch memory: the largest copy of a block column in the dense kernels,
   //   or a vector of size n in the solves, and, on top of it, the smaller
@@ -1306,8 +1305,7 @@ void Analyse::computeStackSize() {
   const double factor_bytes = total_frontal_aligned * sizeof(double) +
                               (2.0 * sn_count_ + 1) * sizeof(Int64);
   const double stack_bytes = max_stack_size_ * sizeof(double);
-  const double matrix_bytes =
-      (n_ + 1.0 + nz_) * sizeof(Int) + (double)nz_ * sizeof(double);
+  const double matrix_bytes = (n_ + 1.0 + nz_) * sizeof(Int);
   const double reg_bytes = 2.0 * n_ * sizeof(double);
   const double scratch_bytes = (std::max(largest_block_column, (Int64)n_) +
                                 2.0 * largest_front + 4.0 * FH_opt_.nb) *

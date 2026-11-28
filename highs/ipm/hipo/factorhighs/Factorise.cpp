@@ -19,6 +19,7 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
                      FactoriseMemory& memory, const FHoptions& FH_opt,
                      const Logger& logger, DataCollector& data)
     : matrix_{memory.matrix},
+      val_input_{val},
       S_{S},
       num_{num},
       schur_contribution_{memory.schur_contribution},
@@ -69,7 +70,7 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
     return;
   }
 
-  M_norm1_ = matrix_.fill(rows, ptr, val, scratch_);
+  M_norm1_ = matrix_.oneNorm(rows, ptr, val, scratch_);
 
   // static regularisation in the same order as the permuted matrix: the given
   // values, or reg_p for negative pivots and reg_d for the others
@@ -147,6 +148,8 @@ void Factorise::processSupernode(Int sn) {
   // Assemble original matrix M into frontal
   // ===================================================
   HIPO_CLOCK_START(2);
+  // position of each entry in the input values
+  const Int* src = matrix_.src().data();
   // j is relative column index in the frontal matrix
   for (Int j = 0; j < sn_size; ++j) {
     // column index in the original matrix
@@ -157,7 +160,7 @@ void Factorise::processSupernode(Int sn) {
       // relative row index in the frontal matrix
       const Int i = S_.relindCols(el);
 
-      FH->assembleFrontal(i, j, matrix_.val()[el]);
+      FH->assembleFrontal(i, j, val_input_[src[el]]);
     }
   }
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleOriginal);

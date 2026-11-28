@@ -84,9 +84,9 @@ via the Symbolic object, S.iperm().
 FHsolver keeps the memory of the factor and of the scratch space used by the
 factorisation and the solves, and reuses it in later calls. After the first
 factorisation, there are no allocations per supernode, except for the
-contribution blocks when the tree is processed in parallel. The permuted matrix
-is built once for each symbolic factorisation, and later factorisations only
-copy the values.
+contribution blocks when the tree is processed in parallel. The pattern of the
+permuted matrix is built once for each symbolic factorisation, and the values
+are read from the input.
 
 */
 

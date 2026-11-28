@@ -13,7 +13,8 @@ namespace hipo {
 // Memory used by every factorisation, kept by FHsolver between calls, so that
 // it is allocated only when more space is needed.
 struct FactoriseMemory {
-  // matrix to factorise, permuted; rebuilt only when the Symbolic changes
+  // pattern of the matrix to factorise, permuted; rebuilt only when the
+  // Symbolic changes
   PermutedMatrix matrix;
 
   // Static regularisation of each pivot, in two orders: static_reg in the

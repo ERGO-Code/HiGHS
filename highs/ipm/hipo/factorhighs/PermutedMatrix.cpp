@@ -51,10 +51,8 @@ void PermutedMatrix::build(const Symbolic& S, Int nz, const Int* rows,
   ptr_.resize(n + 1);
   counts2Ptr(n, ptr_.data(), next.data());
 
-  map_.assign(nz, -1);
-  for (Int entry : sorted_by_row) map_[entry] = next[perm_col[entry]]++;
-
-  val_.resize(ptr_[n]);
+  src_.resize(ptr_[n]);
+  for (Int entry : sorted_by_row) src_[next[perm_col[entry]]++] = entry;
 
   symbolic_ = &S;
   symbolic_id_ = S.id();
@@ -62,8 +60,9 @@ void PermutedMatrix::build(const Symbolic& S, Int nz, const Int* rows,
   one_indexing_ = one_indexing;
 }
 
-double PermutedMatrix::fill(const Int* rows, const Int* ptr, const double* vals,
-                            ScratchArena& scratch) {
+double PermutedMatrix::oneNorm(const Int* rows, const Int* ptr,
+                               const double* vals,
+                               ScratchArena& scratch) const {
   const Int n = ptr_.empty() ? 0 : ptr_.size() - 1;
   const Int offset = one_indexing_ ? 1 : 0;
 
@@ -72,10 +71,10 @@ double PermutedMatrix::fill(const Int* rows, const Int* ptr, const double* vals,
 
   for (Int j = 0; j < n; ++j) {
     for (Int el = ptr[j] - offset; el < ptr[j + 1] - offset; ++el) {
-      if (map_[el] < 0) continue;
       const Int i = rows[el] - offset;
+      // ignore entries in the upper triangle, as build does
+      if (i < j) continue;
       const double val = vals[el];
-      val_[map_[el]] = val;
       col_norm[j] += std::abs(val);
       if (i != j) col_norm[i] += std::abs(val);
     }

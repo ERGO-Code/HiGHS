@@ -15,9 +15,13 @@ namespace hipo {
 
 class Factorise {
  public:
-  // matrix to factorise, permuted; managed outside of Factorise, so that it is
-  // built once for each symbolic factorisation
+  // pattern of the matrix to factorise, permuted; managed outside of
+  // Factorise, so that it is built once for each symbolic factorisation
   PermutedMatrix& matrix_;
+
+  // values of the input matrix, read through matrix_.src(); owned by the
+  // caller, valid during the factorisation
+  const double* val_input_;
   Int n_{};
 
   // symbolic factorisation
