@@ -130,7 +130,8 @@ void Factorise::processSupernode(Int sn) {
   double* clique_ptr = nullptr;
   if (serial) {
     bool reallocation = false;
-    clique_ptr = stack_.setup(S_.cliqueSize(sn), reallocation);
+    clique_ptr =
+        stack_.setup(S_.cliqueSize(sn), S_.depthParity(sn), reallocation);
     if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
   }
 
