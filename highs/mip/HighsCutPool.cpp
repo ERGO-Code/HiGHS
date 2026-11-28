@@ -504,6 +504,45 @@ HighsInt HighsCutPool::addCut(const HighsMipSolver& mipsolver, HighsInt* Rindex,
                               double* Rvalue, HighsInt Rlen, double rhs,
                               bool integral, bool propagate,
                               bool extractCliques, bool isConflict) {
+  // Strip out small values in Rvalue
+  HighsInt num_nz = 0;
+  bool found_large_value = false;
+  double min_value = kHighsInf;
+  double max_value = 0;
+  double min_small_value = kHighsInf;
+  double max_small_value = 0;
+  for (HighsInt iX = 0; iX < Rlen; iX++) {
+    double abs_value = std::fabs(Rvalue[iX]);
+    min_value = std::min(abs_value, min_value);
+    max_value = std::max(abs_value, max_value);
+    if (abs_value >= mipsolver.options_mip_->large_matrix_value) {
+      found_large_value = true;
+      break;
+    }
+    if (abs_value <= mipsolver.options_mip_->small_matrix_value) {
+      min_small_value = std::min(abs_value, min_small_value);
+      max_small_value = std::max(abs_value, max_small_value);
+      continue;
+    }
+    Rvalue[num_nz] = Rvalue[iX];
+    Rindex[num_nz] = Rindex[iX];
+    num_nz++;
+  }
+  if (found_large_value) {
+    printf("HighsCutPool::addCut Found |value| = %g in cut: returning -1\n",
+           max_value);
+  }
+  if (Rlen > num_nz) {
+    printf(
+        "HighsCutPool::addCut Removed %d small value%s in [%g, %g] from cut, "
+        "leaving %d nonzero%s%s\n",
+        int(Rlen - num_nz), highsIntToPlural(Rlen - num_nz).c_str(),
+        min_small_value, max_small_value, num_nz,
+        highsIntToPlural(num_nz).c_str(), num_nz == 0 ? ": returning -1" : "");
+  }
+  Rlen = num_nz;
+  if (Rlen == 0) return -1;
+
   mipsolver.mipdata_->debugSolution.checkCut(Rindex, Rvalue, Rlen, rhs);
 
   sortBuffer.resize(Rlen);

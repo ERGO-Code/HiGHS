@@ -2804,7 +2804,7 @@ TEST_CASE("issue-3510", "[highs_test_mip_solver]") {
   std::vector<double> start_value = {1, 1, 0};
 
   Highs h;
-  h.setOptionValue("output_flag", dev_run);
+  //  h.setOptionValue("output_flag", dev_run);
   // Fourier-Motzkin off was necessaary to expose the bug
   REQUIRE(
       h.setOptionValue("presolve_rule_off", 1 << kPresolveRuleFourierMotzkin) ==
@@ -3011,4 +3011,85 @@ TEST_CASE("issue-3768", "[highs_test_mip_solver]") {
   REQUIRE(h.run() == HighsStatus::kOk);
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
   h.resetThreadScheduler(true);
+}
+
+TEST_CASE("issue-3832", "[highs_test_mip_solver]") {
+  Highs highs;
+  highs.setOptionValue("output_flag", false);
+std:
+  string arg1, arg2;
+  for (HighsInt k = 0; k < 3; k++) {
+    if (k == 0) {
+      arg1 = "zero";
+      arg2 = "neg";
+    } else if (k == 1) {
+      arg1 = "dropped";
+      arg2 = "neg";
+    } else {
+      arg1 = "zero";
+      arg2 = "pos";
+    }
+    const bool zero = std::strcmp(arg1.c_str(), "dropped") != 0;
+    const bool neg = std::strcmp(arg2.c_str(), "pos") != 0;
+
+    if (dev_run) highsPrintStringAsHeading("Pass k = " + std::to_string(k));
+    // three binary columns, no rows
+    HighsLp lp;
+    lp.num_col_ = 3;
+    lp.num_row_ = 0;
+    lp.col_cost_ = {0.0, 0.0, neg ? -1.0 : 1.0};
+    lp.col_lower_ = {0.0, 0.0, 0.0};
+    lp.col_upper_ = {1.0, 1.0, 1.0};
+    lp.integrality_.assign(3, HighsVarType::kInteger);
+    lp.a_matrix_.format_ = MatrixFormat::kColwise;
+    lp.a_matrix_.start_ = {0, 0, 0, 0};
+
+    highs.passModel(lp);
+
+    HighsCallback callback(&highs);
+    HighsSolution solution;
+    HighsMipSolver mipsolver(callback, highs.getOptions(), lp, solution);
+    mipsolver.mipdata_.reset(new HighsMipSolverData(mipsolver));
+    mipsolver.mipdata_->feastol = 1e-6;
+    mipsolver.mipdata_->lower_bound = 0.0;
+    mipsolver.mipdata_->setupDomainPropagation();
+    for (HighsInt col = 0; col != 3; ++col)
+      mipsolver.mipdata_->integral_cols.push_back(col);
+
+    // valid cut -x0 - x1 (+ 0 x2) <= 0, added to the global pool with
+    // clique extraction on
+    std::vector<HighsInt> inds = {0, 1, 2};
+    std::vector<double> vals = {-1.0, -1.0, 0.0};
+    const HighsInt len = zero ? 3 : 2;
+    mipsolver.mipdata_->getCutPool().addCut(mipsolver, inds.data(), vals.data(),
+                                            len, 0.0,
+                                            /*integral=*/false,
+                                            /*propagate=*/false,
+                                            /*extractCliques=*/true);
+
+    const HighsDomain& dom = mipsolver.mipdata_->getDomain();
+    if (dev_run)
+      std::printf("cut with %s: x2 bounds after addCut: [%g, %g]\n",
+                  zero ? "a zero coefficient on x2" : "the zero dropped",
+                  dom.col_lower_[2], dom.col_upper_[2]);
+    REQUIRE(!std::isnan(dom.col_lower_[2]));
+
+    /*
+    // addRootRedcost has no time limit check: stop the program after 3 s
+    std::thread([] {
+      std::this_thread::sleep_for(std::chrono::seconds(3));
+      if (dev_run)
+      std::printf("addRootRedcost has not returned after 3 s\n");
+      std::fflush(stdout);
+      std::_Exit(2);
+    }).detach();
+    */
+    std::vector<double> lpredcost = {0.0, 0.0, neg ? -1.0 : 1.0};
+    const auto start = std::chrono::steady_clock::now();
+    mipsolver.mipdata_->redcostfixing.addRootRedcost(mipsolver, lpredcost, 0.0);
+    const std::chrono::duration<double> took =
+        std::chrono::steady_clock::now() - start;
+    if (dev_run)
+      std::printf("addRootRedcost returned after %.3f s\n", took.count());
+  }
 }
