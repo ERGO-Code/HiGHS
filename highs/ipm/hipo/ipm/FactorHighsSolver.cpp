@@ -263,13 +263,15 @@ void FactorHighsSolver::checkMemory() {
   const double bytes_per_GB = 1024.0 * 1024.0 * 1024.0;
 
   // The serial factorisation is the least memory that the factorisation can
-  // use, so stop now if even that is above the limit set by the user
+  // use, so stop now if even that, with the rest of the memory of HiPO, is
+  // above the limit set by the user
   const double estimate = kkt_.S.memoryEstimate();
-  if (estimate > options_.memory_limit) {
+  const double base = base_memory_;
+  if (base + estimate > options_.memory_limit) {
     logger_.printw(
         "HiPO requires an estimated %.1f GB, above the memory limit of %.1f "
         "GB\n",
-        estimate / bytes_per_GB, options_.memory_limit / bytes_per_GB);
+        (base + estimate) / bytes_per_GB, options_.memory_limit / bytes_per_GB);
     throw HighsPredictedOutOfMemory();
   }
 
@@ -294,9 +296,10 @@ void FactorHighsSolver::checkMemory() {
   // A parallel tree may need more memory than the estimate, which can only be
   // measured during the factorisation, so the available memory also limits
   // the factorisation, which then switches to serial tree or stops if needed.
-  // It is stored in the options, so that a later multifrontal solver uses it
-  // too.
-  options_.memory_limit = std::min(options_.memory_limit, available);
+  // The memory already held by HiPO is not available any more, so it is added
+  // to make the limit cover all of HiPO, as the one set by the user. It is
+  // stored in the options, so that a later multifrontal solver uses it too.
+  options_.memory_limit = std::min(options_.memory_limit, base + available);
   FH_.setMemoryLimit(options_.memory_limit);
 }
 
@@ -821,6 +824,12 @@ void FactorHighsSolver::getReg(std::vector<double>& Rp,
     Rd.resize(m);
     FH_.getRegularisation(Rd.data());
   }
+}
+
+void FactorHighsSolver::setBaseMemory(Int64 bytes) {
+  // the rest of HiPO, and as_buffer_
+  base_memory_ = bytes + vectorBytes(as_buffer_);
+  FH_.setBaseMemory(base_memory_);
 }
 
 Int64 FactorHighsSolver::heldBytes() const {

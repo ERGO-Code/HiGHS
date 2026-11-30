@@ -109,6 +109,10 @@ class LinearSolver {
   // memory held, in bytes
   virtual Int64 heldBytes() const { return 0; }
 
+  // memory held by HiPO outside the linear solver, in bytes, counted against
+  // the memory limit
+  virtual void setBaseMemory(Int64) {}
+
   // Whether the factorisation can drop bad pivots, see dropBadPivots.
   virtual bool canDropPivots() const { return false; }
 

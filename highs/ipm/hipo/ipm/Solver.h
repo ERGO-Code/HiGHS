@@ -432,9 +432,12 @@ class Solver {
   void printDiagnostics() const;
   void printSummary() const;
 
-  // memory held, in bytes
+  // memory held by HiPO, in bytes
   Int64 heldBytes() const;
+  // memory held by HiPO outside the linear solver, in bytes
+  Int64 baseMemoryBytes() const;
   void updatePeakMemory();
+  void setBaseMemory();
 
   void resetOptions();
   void reset();

@@ -28,6 +28,9 @@ class FactorHighsSolver : public LinearSolver {
 
   std::vector<double> as_buffer_;
 
+  // memory held by HiPO outside the factorisation, in bytes
+  Int64 base_memory_ = 0;
+
   std::string ordering_AS_ = "none";
   std::string ordering_NE_ = "none";
 
@@ -64,6 +67,7 @@ class FactorHighsSolver : public LinearSolver {
   double spops() const override;
   double nz() const override;
   Int64 heldBytes() const override;
+  void setBaseMemory(Int64 bytes) override;
   void getReg(std::vector<double>& Rp, std::vector<double>& Rd) override;
   void getFactorInfo(FactorInfo& info) override;
   LinearSolverType type() const override { return kFactorHighsType; }

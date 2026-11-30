@@ -485,7 +485,7 @@
 - Default: 128
 
 ## [hipo\_memory\_limit](@id option-hipo-memory-limit)
-- Limit on the memory used by the HiPO factorisation, in GB
+- Limit on the memory used by HiPO, in GB
 - Type: double
 - Range: [0, inf]
 - Default: inf
