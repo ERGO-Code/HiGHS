@@ -367,6 +367,16 @@ class TestHighsPy(unittest.TestCase):
         [_status, value] = h.getOptionValue("time_limit")
         self.assertAlmostEqual(float(value), 2.7)
 
+    def test_thread_scheduler_num_threads(self):
+        highspy.Highs.resetThreadScheduler(True)
+        self.assertEqual(highspy.Highs.getThreadSchedulerNumThreads(), 0)
+        h = self.get_basic_model()
+        h.setOptionValue("threads", 2)
+        self.assertEqual(h.run(), highspy.HighsStatus.kOk)
+        self.assertEqual(highspy.Highs.getThreadSchedulerNumThreads(), 2)
+        highspy.Highs.resetThreadScheduler(True)
+        self.assertEqual(highspy.Highs.getThreadSchedulerNumThreads(), 0)
+
     def test_clear(self):
         h = self.get_basic_model()
         self.assertEqual(h.getNumCol(), 2)
@@ -2604,3 +2614,11 @@ class TestHighsPyPackaging(unittest.TestCase):
         """A libhighs in the wheel can be swapped with another package's copy, e.g. OR-Tools"""
         package_dir = Path(highspy.__file__).parent
         self.assertEqual(sorted(p.name for p in package_dir.glob("libhighs*")), [])
+
+    @unittest.skipIf(platform == "win32", "DLLs only export marked symbols")
+    def test_core_does_not_export_highs_symbols(self):
+        """Exported HiGHS symbols can be merged with another HiGHS in the process (#2453)"""
+        import ctypes
+
+        core = ctypes.CDLL(highspy._core.__file__)
+        self.assertFalse(hasattr(core, "Highs_create"))
