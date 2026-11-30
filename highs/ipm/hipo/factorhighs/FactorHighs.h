@@ -161,6 +161,9 @@ class FHsolver {
   // Set block size for dense linear algebra
   void setBlockSize(Int nb);
 
+  // Set the limit on the memory held for the factorisation, in bytes
+  void setMemoryLimit(double bytes);
+
   // Set pivoting optins, on by default.
   // It uses a static variation of Bunch-Kaufman pivoting, with potential
   // dynamic regularisation. If pivoting is switched off, only static

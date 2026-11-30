@@ -24,6 +24,7 @@ struct FHoptions {
   bool parallel_forward = false;
   bool parallel_backward = false;
   bool parallel_diag = false;
+  double memory_limit = kHighsInf;
 };
 
 }  // namespace hipo

@@ -79,6 +79,8 @@ void FHsolver::setBlockSize(Int nb) {
   if (nb > 0) options_.nb = nb;
 }
 
+void FHsolver::setMemoryLimit(double bytes) { options_.memory_limit = bytes; }
+
 void FHsolver::setPivoting(bool pivoting) { options_.pivoting = pivoting; }
 
 void FHsolver::setDropBadPivots(bool drop) { options_.drop_bad_pivots = drop; }

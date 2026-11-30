@@ -29,6 +29,7 @@ FactorHighsSolver::FactorHighsSolver(KktMatrix& kkt, Options& options,
       options_{options},
       control_{control} {
   FH_.setBlockSize(options.block_size);
+  FH_.setMemoryLimit(options.memory_limit);
   FH_.setLogger(&logger);
   // Stop the ordering and factorisation if the time limit is reached. Only the
   // time limit is checked, since the callback may run on a worker thread and
