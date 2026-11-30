@@ -64,6 +64,15 @@ class FactorStorage {
 
   // number of entries of supernode sn
   Int64 size(Int sn) const { return size_[sn]; }
+
+  // memory held, in bytes
+  Int64 heldBytes() const {
+    const Int64 data = capacity_ > 0 ? allocateAlignedSize<double>(
+                                           capacity_, kCacheAlignBytes) *
+                                           sizeof(double)
+                                     : 0;
+    return data + (start_.capacity() + size_.capacity()) * sizeof(Int64);
+  }
 };
 
 }  // namespace hipo

@@ -19,6 +19,7 @@ class CliquePool {
   struct Handle {
     Int id = -1;
     double* data = nullptr;
+    Int64 bytes = 0;
   };
 
   Handle take(Int64 size);

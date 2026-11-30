@@ -58,6 +58,10 @@ class ScratchArena {
   // Release ptr, of bytes bytes, which must be the last buffer pushed on the
   // stack of thread.
   void pop(Int thread, const void* ptr, Int64 bytes);
+
+  // Memory held by the chunks of all threads, in bytes. Call it only while no
+  // task uses the arena.
+  Int64 heldBytes() const;
 };
 
 template <typename T>

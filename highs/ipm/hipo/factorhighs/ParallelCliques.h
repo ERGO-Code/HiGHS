@@ -24,7 +24,10 @@ class ParallelCliques {
   };
   std::vector<Clique> cliques_{};
   CliquePool pool_;
+
+  // memory of the small cliques, and of all the cliques, in use, in bytes
   std::atomic<Int64> small_bytes_{0};
+  std::atomic<Int64> live_bytes_{0};
 
  public:
   void resize(Int n_sn);
@@ -33,7 +36,15 @@ class ParallelCliques {
   const void* syncAddress(Int sn) const { return &cliques_[sn]; }
   void give(Int sn);
   void giveAll();
-  Int64 liveBytes() const;
+
+  Int64 liveBytes() const { return live_bytes_.load(); }
+
+  // memory held by the pool and by the small cliques, in bytes
+  Int64 heldBytes() const;
+
+  // the pool of the large cliques, to read and reset its peak
+  CliquePool& pool() { return pool_; }
+  const CliquePool& pool() const { return pool_; }
 };
 
 }  // namespace hipo

@@ -68,6 +68,14 @@ class CliqueStack {
   const double* getChild(Int& child_sn) const;
   void popChild();
   void pushWork(Int sn);
+
+  // memory held, in bytes
+  Int64 heldBytes() const {
+    return capacity_ > 0
+               ? allocateAlignedSize<double>(capacity_, kCacheAlignBytes) *
+                     sizeof(double)
+               : 0;
+  }
 };
 
 }  // namespace hipo

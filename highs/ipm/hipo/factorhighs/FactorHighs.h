@@ -146,6 +146,9 @@ class FHsolver {
   // Extract the regularisation values used, including static and dynamic.
   void getRegularisation(double* reg);
 
+  // Memory held for the factorisation and the solves, in bytes
+  Int64 memoryHeld() const { return memory_.heldBytes(); }
+
   // Extract information about the last factorisation, see FHinfo. The inertia
   // uses zero_tol as tolerance for zero.
   void getInfo(FHinfo& info, double zero_tol = 1e-16) const;

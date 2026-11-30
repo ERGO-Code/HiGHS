@@ -36,6 +36,15 @@ struct FactoriseMemory {
 
   // scratch memory of the dense kernels and solves
   ScratchArena scratch;
+
+  // memory held, in bytes; call it only while no factorisation or solve runs
+  Int64 heldBytes() const {
+    return matrix.heldBytes() +
+           (static_reg.capacity() + static_reg_permuted.capacity()) *
+               sizeof(double) +
+           factor.heldBytes() + serial_stack.heldBytes() +
+           parallel_cliques.heldBytes() + scratch.heldBytes();
+  }
 };
 
 }  // namespace hipo

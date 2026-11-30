@@ -75,4 +75,13 @@ void ScratchArena::pop(Int thread, const void* ptr, Int64 bytes) {
   if (chunk.used == 0 && stack.top > 0) --stack.top;
 }
 
+Int64 ScratchArena::heldBytes() const {
+  Int64 bytes = 0;
+  for (const Stack& stack : stacks_)
+    for (const Chunk& chunk : stack.chunks)
+      if (chunk.capacity > 0)
+        bytes += allocateAlignedSize<unsigned char>(chunk.capacity, kAlignment);
+  return bytes;
+}
+
 }  // namespace hipo

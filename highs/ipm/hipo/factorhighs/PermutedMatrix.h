@@ -42,6 +42,11 @@ class PermutedMatrix {
   Int nz() const { return src_.size(); }
   const std::vector<Int>& ptr() const { return ptr_; }
   const std::vector<Int>& src() const { return src_; }
+
+  // memory held, in bytes
+  Int64 heldBytes() const {
+    return (ptr_.capacity() + src_.capacity()) * sizeof(Int);
+  }
 };
 
 }  // namespace hipo

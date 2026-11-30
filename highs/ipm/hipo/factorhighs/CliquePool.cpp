@@ -64,6 +64,7 @@ CliquePool::Handle CliquePool::take(Int64 size) {
   Handle handle;
   handle.id = id;
   handle.data = block.data;
+  handle.bytes = block.bytes;
   return handle;
 }
 

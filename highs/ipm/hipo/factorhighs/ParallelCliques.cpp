@@ -22,6 +22,7 @@ double* ParallelCliques::take(Int sn, Int64 size) {
     const CliquePool::Handle handle = pool_.take(size);
     clique.data = handle.data;
     clique.pool_id = handle.id;
+    clique.bytes = handle.bytes;
   } else {
     clique.data = allocateAligned(clique.alloc, size, kCacheAlignBytes);
     clique.pool_id = -1;
@@ -29,6 +30,8 @@ double* ParallelCliques::take(Int sn, Int64 size) {
         allocateAlignedSize<double>(size, kCacheAlignBytes) * sizeof(double);
     small_bytes_ += clique.bytes;
   }
+
+  live_bytes_ += clique.bytes;
 
   std::memset(clique.data, 0, size * sizeof(double));
   return clique.data;
@@ -44,6 +47,7 @@ void ParallelCliques::give(Int sn) {
     clique.alloc.reset();
     small_bytes_ -= clique.bytes;
   }
+  live_bytes_ -= clique.bytes;
   clique.data = nullptr;
   clique.pool_id = -1;
   clique.bytes = 0;
@@ -53,8 +57,8 @@ void ParallelCliques::giveAll() {
   for (Int sn = 0; sn < (Int)cliques_.size(); ++sn) give(sn);
 }
 
-Int64 ParallelCliques::liveBytes() const {
-  return pool_.liveBytes() + small_bytes_.load();
+Int64 ParallelCliques::heldBytes() const {
+  return pool_.heldBytes() + small_bytes_.load();
 }
 
 }  // namespace hipo
