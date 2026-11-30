@@ -1425,8 +1425,8 @@ class HighsOptions : public HighsOptionsStruct {
 
     record_double = new OptionRecordDouble(
         "hipo_memory_limit",
-        "Limit on the memory used by the HiPO factorisation, in GB",
-        advanced, &hipo_memory_limit, 0, kHighsInf, kHighsInf);
+        "Limit on the memory used by the HiPO factorisation, in GB", advanced,
+        &hipo_memory_limit, 0, kHighsInf, kHighsInf);
     records.push_back(record_double);
 
     record_bool = new OptionRecordBool(
