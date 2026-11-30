@@ -47,8 +47,9 @@ Int Numeric::prepare() {
                      SH_parallel_forward_ == options_->parallel_forward &&
                      SH_parallel_backward_ == options_->parallel_backward;
   if (!reuse) {
-    SH_.reset(new HybridSolveHandler(*S_, *factor_, swaps_, any_swaps_,
-                                     pivot_2x2_, *data_, *options_, *scratch_));
+    const FactorPivots pivots{swaps_, any_swaps_, pivot_2x2_};
+    SH_.reset(new HybridSolveHandler(*S_, *factor_, pivots, *data_, *options_,
+                                     *scratch_));
     SH_symbolic_ = S_;
     SH_symbolic_id_ = S_->id();
     SH_parallel_forward_ = options_->parallel_forward;

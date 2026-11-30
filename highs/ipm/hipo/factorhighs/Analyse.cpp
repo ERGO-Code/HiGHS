@@ -992,8 +992,8 @@ void Analyse::computeCriticalPathSolve() {
   std::vector<double> critical_ops(schedule_solve_.count());
 
   // linked lists of children
-  std::vector<Int> head, next;
-  childrenLinkedList(schedule_solve_.task_parent, head, next);
+  const std::vector<Int>& head = schedule_solve_.first_child;
+  const std::vector<Int>& next = schedule_solve_.next_child;
 
   ops_solve_ = 0.0;
   critical_ops_solve_ = 0.0;
@@ -1400,9 +1400,12 @@ void Analyse::computeTreeScheduleSolve() {
     if (this_parent != -1 && this_parent <= task) {
       schedule_solve_.clear();
       logger_.printInfo("Task tree does not have topological ordering\n");
-      break;
+      return;
     }
   }
+
+  childrenLinkedList(schedule_solve_.task_parent, schedule_solve_.first_child,
+                     schedule_solve_.next_child);
 }
 
 void Analyse::computeDepthParity() {

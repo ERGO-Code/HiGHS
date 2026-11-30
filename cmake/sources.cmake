@@ -314,7 +314,6 @@ set(factor_highs_sources
     ipm/hipo/factorhighs/ParallelCliques.cpp
     ipm/hipo/factorhighs/PermutedMatrix.cpp
     ipm/hipo/factorhighs/ScratchArena.cpp
-    ipm/hipo/factorhighs/SolveHandler.cpp
     ipm/hipo/factorhighs/Swaps.cpp
     ipm/hipo/factorhighs/Symbolic.cpp)
 

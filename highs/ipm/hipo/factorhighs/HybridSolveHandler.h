@@ -6,8 +6,16 @@
 
 namespace hipo {
 
-class HybridSolveHandler : public SolveHandler {
-  // swaps, 2x2 pivots and any_swaps: one entry per column, from snStart(sn)
+// Pivoting information of the factorisation, one entry per column; supernode sn
+// owns the entries from snStart(sn).
+struct FactorPivots {
+  const std::vector<Int>& swaps;
+  // any_swaps[snStart(sn) + j] is nonzero if block j of supernode sn has a swap
+  const std::vector<char>& any_swaps;
+  const std::vector<double>& pivot_2x2;
+};
+
+class HybridSolveHandler final : public SolveHandler {
   const std::vector<Int>& swaps_;
   const std::vector<char>& any_swaps_;
   const std::vector<double>& pivot_2x2_;
@@ -16,7 +24,6 @@ class HybridSolveHandler : public SolveHandler {
   // so each thread holds at most one at a time
   ScratchArena& scratch_;
 
-  std::vector<Int> first_child_, next_child_;
   mutable std::vector<std::vector<Int>> task_rows_;
   mutable std::vector<std::vector<double>> task_vals_;
 
@@ -35,9 +42,7 @@ class HybridSolveHandler : public SolveHandler {
   void inertia(Int& pos, Int& neg, Int& zero, double tol) const override;
 
   HybridSolveHandler(const Symbolic& S, const FactorStorage& factor,
-                     const std::vector<Int>& swaps,
-                     const std::vector<char>& any_swap,
-                     const std::vector<double>& pivot_2x2, DataCollector& data,
+                     const FactorPivots& pivots, DataCollector& data,
                      const FHoptions& options, ScratchArena& scratch);
 };
 

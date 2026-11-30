@@ -9,6 +9,8 @@ namespace hipo {
 void TreeSchedule::clear() {
   sn_per_task.clear();
   task_parent.clear();
+  first_child.clear();
+  next_child.clear();
   valid = false;
 }
 

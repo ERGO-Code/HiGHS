@@ -28,7 +28,8 @@ class SolveHandler {
 
  public:
   SolveHandler(const Symbolic& S, const FactorStorage& factor,
-               DataCollector& data, const FHoptions& options);
+               DataCollector& data, const FHoptions& options)
+      : S_{S}, factor_{factor}, data_{data}, options_{options} {}
 
   // avoid copies
   SolveHandler(const SolveHandler&) = delete;

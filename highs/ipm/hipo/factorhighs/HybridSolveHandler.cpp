@@ -3,29 +3,23 @@
 #include "CallAndTimeBlas.h"
 #include "DataCollector.h"
 #include "FactorHighsSettings.h"
-#include "FormatHandler.h"
 #include "Swaps.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 
 namespace hipo {
 
 HybridSolveHandler::HybridSolveHandler(
-    const Symbolic& S, const FactorStorage& factor,
-    const std::vector<Int>& swaps, const std::vector<char>& any_swap,
-    const std::vector<double>& pivot_2x2, DataCollector& data,
-    const FHoptions& options, ScratchArena& scratch)
+    const Symbolic& S, const FactorStorage& factor, const FactorPivots& pivots,
+    DataCollector& data, const FHoptions& options, ScratchArena& scratch)
     : SolveHandler(S, factor, data, options),
-      swaps_{swaps},
-      any_swaps_{any_swap},
-      pivot_2x2_{pivot_2x2},
-      scratch_{scratch} {
-  childrenLinkedList(S_.schedule().task_parent, first_child_, next_child_);
-}
+      swaps_{pivots.swaps},
+      any_swaps_{pivots.any_swaps},
+      pivot_2x2_{pivots.pivot_2x2},
+      scratch_{scratch} {}
 
 void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
                                           Int task, Int end_col_in_task) const {
   // Blas calls: dtrsv, dgemv
-  // supernode columns in format FH
 
   HIPO_CLOCK_CREATE;
   const Int nb = options_.nb;
@@ -186,10 +180,10 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
 void HybridSolveHandler::processForwardTask(Int task, double* x) const {
   // wait for children to complete
   highs::parallel::TaskGroup tg;
-  Int child = first_child_[task];
+  Int child = S_.schedule().first_child[task];
   while (child != -1) {
     tg.spawn([=, &x]() { processForwardTask(child, x); });
-    child = next_child_[child];
+    child = S_.schedule().next_child[child];
   }
   tg.taskWait();
 
@@ -200,7 +194,7 @@ void HybridSolveHandler::processForwardTask(Int task, double* x) const {
   Int end_col_in_task = S_.snStart(lead_sn + 1);
 
   // assembel contributions of children
-  child = first_child_[task];
+  child = S_.schedule().first_child[task];
   while (child != -1) {
     for (Int i = 0; i < static_cast<Int>(task_rows_[child].size()); ++i) {
       if (task_rows_[child][i] < end_col_in_task)
@@ -210,7 +204,7 @@ void HybridSolveHandler::processForwardTask(Int task, double* x) const {
         task_vals_[task].push_back(task_vals_[child][i]);
       }
     }
-    child = next_child_[child];
+    child = S_.schedule().next_child[child];
   }
 
   // taken after waiting for the children
@@ -247,7 +241,6 @@ void HybridSolveHandler::forwardSolve(double* x) const {
 void HybridSolveHandler::processBackwardSn(Int sn, double* x,
                                            double* work) const {
   // Blas calls: dtrsv, dgemv
-  // supernode columns in format FH
 
   HIPO_CLOCK_CREATE;
   const Int nb = options_.nb;
@@ -385,10 +378,10 @@ void HybridSolveHandler::processBackwardTask(Int task, double* x) const {
 
   // wait for children to complete
   highs::parallel::TaskGroup tg;
-  Int child = first_child_[task];
+  Int child = S_.schedule().first_child[task];
   while (child != -1) {
     tg.spawn([=, &x]() { processBackwardTask(child, x); });
-    child = next_child_[child];
+    child = S_.schedule().next_child[child];
   }
   tg.taskWait();
 }
@@ -416,8 +409,6 @@ void HybridSolveHandler::backwardSolve(double* x) const {
 }
 
 void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
-  // supernode columns in format FH
-
   HIPO_CLOCK_CREATE;
   const Int nb = options_.nb;
 

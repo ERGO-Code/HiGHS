@@ -20,6 +20,11 @@ struct TreeSchedule {
   // task elimination tree, giving the tree of dependencies among tasks
   std::vector<Int> task_parent;
 
+  // linked lists of children in the task tree: first and next child of a task,
+  // -1 if none
+  std::vector<Int> first_child;
+  std::vector<Int> next_child;
+
   void clear();
   Int count() const { return task_parent.size(); }
 };
