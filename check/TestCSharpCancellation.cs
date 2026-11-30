@@ -9,6 +9,23 @@ class TestCSharpCancellation
     {
         interruptWithIncumbent();
         interruptWithoutIncumbent();
+        interruptPdlp();
+    }
+
+    static void interruptPdlp()
+    {
+        using (var solver = new HighsLpSolver())
+        using (var cancellation = new CancellationTokenSource())
+        {
+            passKnapsack(solver);
+            require(solver.setBoolOptionValue("solve_relaxation", 1) == HighsStatus.kOk,
+                "Could not set solve_relaxation.");
+            require(solver.setStringOptionValue("solver", "hipdlp") == HighsStatus.kOk,
+                "Could not select HiPDLP.");
+            cancellation.Cancel();
+            require(solver.run(cancellation.Token) == HighsStatus.kWarning, "Expected a solve warning.");
+            require(solver.GetModelStatus() == HighsModelStatus.kInterrupt, "Expected a user interrupt.");
+        }
     }
 
     static void passKnapsack(HighsLpSolver solver)
@@ -41,7 +58,8 @@ class TestCSharpCancellation
             cancellation.Cancel();
             require(solver.run(cancellation.Token) == HighsStatus.kWarning, "Expected a solve warning.");
             require(solver.GetModelStatus() == HighsModelStatus.kInterrupt, "Expected a user interrupt.");
-            require(solver.getInfo().HasFeasibleSolution, "Expected a feasible incumbent.");
+            require(solver.getInfo().PrimalSolutionStatus == HighsSolutionStatus.kFeasible,
+                "Expected a feasible incumbent.");
             HighsSolution incumbent = solver.getSolution();
             require(incumbent.colvalue[0] == 0 && incumbent.colvalue[1] == 1,
                 "Expected the MIP start as the incumbent.");
@@ -62,7 +80,8 @@ class TestCSharpCancellation
             cancellation.Cancel();
             require(solver.run(cancellation.Token) == HighsStatus.kWarning, "Expected a solve warning.");
             require(solver.GetModelStatus() == HighsModelStatus.kInterrupt, "Expected a user interrupt.");
-            require(!solver.getInfo().HasFeasibleSolution, "Expected no incumbent.");
+            require(solver.getInfo().PrimalSolutionStatus == HighsSolutionStatus.kNone,
+                "Expected no incumbent.");
         }
     }
 

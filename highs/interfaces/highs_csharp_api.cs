@@ -194,12 +194,19 @@ public class HighsLpSolver : IDisposable
     private const string highslibname = "highs";
 
     // Interrupt callback types from highs_c_api.h.
+    private const int kHighsCallbackSimplexInterrupt = 1;
+    private const int kHighsCallbackIpmInterrupt = 2;
+    private const int kHighsCallbackMipInterrupt = 6;
+    private const int kHighsCallbackQpInterrupt = 11;
+    private const int kHighsCallbackPdlpInterrupt = 12;
+
     private static readonly int[] interruptCallbackTypes =
     {
-        1,  // Simplex
-        2,  // IPM
-        6,  // MIP
-        11  // QP
+        kHighsCallbackSimplexInterrupt,
+        kHighsCallbackIpmInterrupt,
+        kHighsCallbackMipInterrupt,
+        kHighsCallbackQpInterrupt,
+        kHighsCallbackPdlpInterrupt
     };
 
 #if HIGHS_STDCALL
@@ -795,8 +802,8 @@ public class HighsLpSolver : IDisposable
         {
             // Setting the callback also disables all active callback types.
             Highs_setCallback(this.highs, null, IntPtr.Zero);
+            // Native code holds only a function pointer, so keep the delegate alive until it is cleared.
             GC.KeepAlive(callback);
-            GC.KeepAlive(this);
         }
     }
 
@@ -1144,8 +1151,8 @@ public class HighsLpSolver : IDisposable
             MipGap = this.GetValueOrFallback(HighsLpSolver.Highs_getDoubleInfoValue, "mip_gap", double.NaN),
             DualBound = this.GetValueOrFallback(HighsLpSolver.Highs_getDoubleInfoValue, "mip_dual_bound", double.NaN),
             ObjectiveValue = this.GetValueOrFallback(HighsLpSolver.Highs_getDoubleInfoValue, "objective_function_value", double.NaN),
-            HasFeasibleSolution = this.GetValueOrFallback(HighsLpSolver.Highs_getIntInfoValue,
-                "primal_solution_status", (int)HighsSolutionStatus.kNone) == (int)HighsSolutionStatus.kFeasible,
+            PrimalSolutionStatus = (HighsSolutionStatus)this.GetValueOrFallback(HighsLpSolver.Highs_getIntInfoValue,
+                "primal_solution_status", (int)HighsSolutionStatus.kNone),
             NodeCount = this.GetValueOrFallback(HighsLpSolver.Highs_getInt64InfoValue, "mip_node_count", 0L),
             IpmIterationCount = this.GetValueOrFallback(HighsLpSolver.Highs_getIntInfoValue, "ipm_iteration_count", 0),
             SimplexIterationCount = this.GetValueOrFallback(HighsLpSolver.Highs_getIntInfoValue, "simplex_iteration_count", 0),
@@ -1299,11 +1306,6 @@ public class HighsLpSolver : IDisposable
 public class SolutionInfo
 {
     /// <summary>
-    /// Gets or sets whether HiGHS reports a feasible primal solution.
-    /// </summary>
-    public bool HasFeasibleSolution { get; set; }
-
-    /// <summary>
     /// Gets or sets the simplex iteration count.
     /// </summary>
     public int SimplexIterationCount { get; set; }
@@ -1337,5 +1339,10 @@ public class SolutionInfo
     /// Gets or sets the objective value.
     /// </summary>
     public double ObjectiveValue { get; set; }
+
+    /// <summary>
+    /// Gets or sets the primal solution status.
+    /// </summary>
+    public HighsSolutionStatus PrimalSolutionStatus { get; set; }
 }
 }
