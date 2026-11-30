@@ -11,6 +11,7 @@
 #include "Highs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <csignal>
 #include <functional>
@@ -4973,13 +4974,11 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
 // End of public methods
 void Highs::logHeader() const {
   if (!options_.output_flag) return;
-  //  if (!*options_.log_options.output_flag) return;
-  static std::once_flag flag;
-
-  std::call_once(flag, [this]() {
-    highsLogHeader(options_.log_options, options_.log_githash);
-  });
-  return;
+  // Mark the header as written before writing it: it goes through the
+  // user's logging callback, which may call back into Highs (#3822)
+  static std::atomic<bool> header_logged{false};
+  if (header_logged.exchange(true)) return;
+  highsLogHeader(options_.log_options, options_.log_githash);
 }
 
 void Highs::reportModel(const HighsModel& model) {
