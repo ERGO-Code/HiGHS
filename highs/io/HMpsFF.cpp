@@ -8,6 +8,8 @@
 
 #include "io/HMpsFF.h"
 
+#include <cstdint>
+
 #include "lp_data/HighsModelUtils.h"
 
 #ifdef ZLIB_FOUND
@@ -219,6 +221,67 @@ bool HMpsFF::timeout() {
 }
 
 namespace {
+// Parses a whole word as a decimal number when the result is certain
+// to be the same as strtod: a mantissa of at most 2^53 times a power
+// of ten that a double holds exactly, so one multiply or divide rounds
+// once, as strtod does. Returns false, leaving the word to strtod, for
+// anything else: more digits, a large exponent, inf, nan, hex, or
+// trailing characters.
+bool parseDoubleFast(const char* p, size_t n, double& value) {
+  static const double kPow10[] = {
+      1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
+      1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+  size_t i = 0;
+  bool negative = false;
+  if (i < n && (p[i] == '+' || p[i] == '-')) negative = p[i++] == '-';
+
+  uint64_t mantissa = 0;
+  int num_digits = 0;  // digits in mantissa, leading zeros not counted
+  int exponent = 0;    // decimal exponent of mantissa
+  bool any_digit = false;
+  for (; i < n && p[i] >= '0' && p[i] <= '9'; i++) {
+    any_digit = true;
+    if (mantissa == 0 && p[i] == '0') continue;
+    if (++num_digits > 19) return false;
+    mantissa = mantissa * 10 + (p[i] - '0');
+  }
+  if (i < n && p[i] == '.') {
+    for (i++; i < n && p[i] >= '0' && p[i] <= '9'; i++) {
+      any_digit = true;
+      exponent--;
+      if (mantissa == 0 && p[i] == '0') continue;
+      if (++num_digits > 19) return false;
+      mantissa = mantissa * 10 + (p[i] - '0');
+    }
+  }
+  if (!any_digit) return false;  // "", ".", "inf", "nan", ...
+
+  if (i < n && (p[i] == 'e' || p[i] == 'E' || p[i] == 'd' || p[i] == 'D')) {
+    i++;
+    bool exp_negative = false;
+    if (i < n && (p[i] == '+' || p[i] == '-')) exp_negative = p[i++] == '-';
+    if (i == n || p[i] < '0' || p[i] > '9') return false;  // "1e", "1e+"
+    int e = 0;
+    for (; i < n && p[i] >= '0' && p[i] <= '9'; i++) {
+      if (e > 10000) return false;
+      e = e * 10 + (p[i] - '0');
+    }
+    exponent += exp_negative ? -e : e;
+  }
+  if (i != n) return false;  // anything left over: let atof decide
+
+  if (mantissa > (uint64_t{1} << 53)) return false;
+  if (mantissa == 0) {
+    value = negative ? -0.0 : 0.0;
+    return true;
+  }
+  if (exponent < -22 || exponent > 22) return false;
+  double v = static_cast<double>(mantissa);
+  v = exponent < 0 ? v / kPow10[-exponent] : v * kPow10[exponent];
+  value = negative ? -v : v;
+  return true;
+}
+
 // Any byte <= ' ' separates words: one comparison per byte
 inline bool isSep(char c) { return static_cast<unsigned char>(c) <= ' '; }
 
@@ -269,8 +332,12 @@ inline bool equalsKeyword(const StrView& word, const char* keyword,
   return true;
 }
 
-// wordIsFiniteDouble for a word that is a view into the line buffer
+// wordIsFiniteDouble for a word that is a view into the line buffer.
+// A number that parseDoubleFast reads is finite and needs no copy;
+// any other word is copied and left to ::wordIsFiniteDouble (strtod)
 HighsInt wordIsFiniteDouble(const StrView& word, double& value) {
+  if (parseDoubleFast(word.data(), word.size(), value))
+    return kDoubleStatusFinite;
   return ::wordIsFiniteDouble(word.str(), value);
 }
 
