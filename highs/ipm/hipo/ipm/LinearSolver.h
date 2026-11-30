@@ -102,7 +102,8 @@ class LinearSolver {
   // =================================================================
   virtual Int setup() { return 0; }
   // Warns if this solver is predicted not to fit in memory. Throws
-  // std::bad_alloc if the stop_if_no_memory option is set
+  // std::bad_alloc if the stop_if_no_memory option is set, or if it is
+  // predicted not to fit within the memory_limit option
   virtual void checkMemory() const {}
   virtual double flops() const { return 0; }
   virtual double spops() const { return 0; }

@@ -231,6 +231,19 @@ Int FactorHighsSolver::setup() {
 }
 
 void FactorHighsSolver::checkMemory() const {
+  const double bytes_per_GB = 1024.0 * 1024.0 * 1024.0;
+
+  // The serial factorisation is the least memory that the factorisation can
+  // use, so stop now if even that is above the limit set by the user
+  const double estimate = kkt_.S.memoryEstimate();
+  if (estimate > options_.memory_limit) {
+    logger_.printw(
+        "HiPO requires an estimated %.1f GB, above the memory limit of %.1f "
+        "GB\n",
+        estimate / bytes_per_GB, options_.memory_limit / bytes_per_GB);
+    throw HighsPredictedOutOfMemory();
+  }
+
   // memoryEstimate() is the serial factorisation only, so allow a margin over
   // it
   const double margin = options_.getParallel(ParallelTechnique::kTree)
@@ -241,7 +254,6 @@ void FactorHighsSolver::checkMemory() const {
     return;
   const double available = availableMemoryBytes();
   if (available < 0 || required <= available) return;
-  const double bytes_per_GB = 1024.0 * 1024.0 * 1024.0;
   logger_.printw("HiPO requires %.1f GB but %.1f GB is available\n",
                  required / bytes_per_GB, available / bytes_per_GB);
   // Allocation can succeed and the process still be killed when the memory is
