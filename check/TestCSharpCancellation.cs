@@ -10,6 +10,26 @@ class TestCSharpCancellation
         interruptWithIncumbent();
         interruptWithoutIncumbent();
         interruptPdlp();
+        interruptCuPDLPC();
+    }
+
+    static void interruptCuPDLPC()
+    {
+        using (var solver = new HighsLpSolver())
+        using (var cancellation = new CancellationTokenSource())
+        {
+            passKnapsack(solver);
+            require(solver.setBoolOptionValue("solve_relaxation", 1) == HighsStatus.kOk,
+                "Could not set solve_relaxation.");
+            require(solver.setStringOptionValue("solver", "pdlp") == HighsStatus.kOk,
+                "Could not select cuPDLP-C.");
+            cancellation.Cancel();
+            require(solver.run(cancellation.Token) == HighsStatus.kOk, "Expected a finished solve.");
+            require(solver.GetModelStatus() == HighsModelStatus.kOptimal, "Expected an optimal LP relaxation.");
+            SolutionInfo info = solver.getInfo();
+            require(info.PrimalSolutionStatus == HighsSolutionStatus.kFeasible, "Expected a feasible primal solution.");
+            require(info.PdlpIterationCount > 0, "Expected cuPDLP-C to perform iterations.");
+        }
     }
 
     static void interruptPdlp()
