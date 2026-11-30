@@ -1614,40 +1614,38 @@ const void* Highs_getCallbackDataOutItem(const HighsCallbackDataOut* data_out,
   return nullptr;
 }
 
+// Every C API function that modifies the HighsCallbackInput behind
+// data_in->cbdata must go through this, since data_in is copied back
+// over it when the C callback returns (see Highs::setCallback)
+template <typename F>
+static HighsInt callbackInputCall(HighsCallbackDataIn* data_in, F f) {
+  if (data_in == nullptr || data_in->cbdata == nullptr)
+    return static_cast<HighsInt>(HighsStatus::kError);
+  HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
+  const HighsStatus status = f(*obj);
+  data_in->user_has_solution = obj->user_has_solution ? 1 : 0;
+  return static_cast<HighsInt>(status);
+}
+
 HighsInt Highs_setCallbackSolution(HighsCallbackDataIn* data_in,
                                    HighsInt num_entries, const double* value) {
-  if (data_in != nullptr && data_in->cbdata != nullptr) {
-    HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    const HighsStatus status = obj->setSolution(num_entries, value);
-    // data_in is copied back over obj when the C callback returns, so
-    // it must reflect the flag set on obj
-    data_in->user_has_solution = obj->user_has_solution ? 1 : 0;
-    return static_cast<int>(status);
-  } else
-    return static_cast<int>(HighsStatus::kError);
+  return callbackInputCall(data_in, [&](HighsCallbackInput& obj) {
+    return obj.setSolution(num_entries, value);
+  });
 }
 
 HighsInt Highs_setCallbackSparseSolution(HighsCallbackDataIn* data_in,
                                          HighsInt num_entries,
                                          const HighsInt* index,
                                          const double* value) {
-  if (data_in != nullptr && data_in->cbdata != nullptr) {
-    HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    const HighsStatus status = obj->setSolution(num_entries, index, value);
-    data_in->user_has_solution = obj->user_has_solution ? 1 : 0;
-    return static_cast<int>(status);
-  } else
-    return static_cast<int>(HighsStatus::kError);
+  return callbackInputCall(data_in, [&](HighsCallbackInput& obj) {
+    return obj.setSolution(num_entries, index, value);
+  });
 }
 
 HighsInt Highs_repairCallbackSolution(HighsCallbackDataIn* data_in) {
-  if (data_in != nullptr && data_in->cbdata != nullptr) {
-    HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    const HighsStatus status = obj->repairSolution();
-    data_in->user_has_solution = obj->user_has_solution ? 1 : 0;
-    return static_cast<int>(status);
-  } else
-    return static_cast<int>(HighsStatus::kError);
+  return callbackInputCall(
+      data_in, [](HighsCallbackInput& obj) { return obj.repairSolution(); });
 }
 
 // *********************

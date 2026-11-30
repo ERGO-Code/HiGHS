@@ -3072,7 +3072,10 @@ HighsStatus Highs::setCallback(HighsCCallbackType c_callback,
     HighsCallbackDataIn cc_in{};  // cbdata is null when there is no cb_in
     if (cb_in) cc_in = static_cast<HighsCallbackDataIn>(*cb_in);
     c_callback(a, b.c_str(), &cc_out, &cc_in, e);
-    if (cb_in) *cb_in = cc_in;  // copy the data in
+    // Copy the data in. C API functions that modify *cb_in through
+    // cc_in.cbdata keep cc_in in sync (see callbackInputCall in
+    // highs_c_api.cpp)
+    if (cb_in) *cb_in = cc_in;
   };
   this->callback_.user_callback_data = user_callback_data;
 
