@@ -140,7 +140,6 @@ TEST_CASE("filereader-edge-cases", "[highs_filereader]") {
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
   REQUIRE(highs.getInfo().objective_function_value == 9);
 
-  std::remove(model_file.c_str());
   std::remove(mps_file.c_str());
   std::remove(lp_file.c_str());
 
@@ -178,8 +177,8 @@ TEST_CASE("filereader-free-format-parser-qp", "[highs_filereader]") {
 }
 
 TEST_CASE("filereader-free-format-parser-lp", "[highs_filereader]") {
-  std::string filename;
-  filename = std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  std::string filename =
+      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
   HighsStatus status;
 
   Highs highs;
@@ -204,8 +203,8 @@ TEST_CASE("filereader-free-format-parser-lp", "[highs_filereader]") {
 // No commas in test case name.
 TEST_CASE("filereader-read-mps-lp", "[highs_filereader]") {
   const std::string test_name = Catch::getResultCapture().getCurrentTestName();
-  std::string filename;
-  filename = std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  std::string filename =
+      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
 
   HighsStatus status;
 
@@ -736,8 +735,8 @@ inline double getWallTime() {
 }
 
 TEST_CASE("efficient-add-row", "[highs_filereader]") {
-  std::string filename;
-  filename = std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  std::string filename =
+      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
   //    "/srv/mps_da/neos.mps.gz";
   Highs h;
   h.setOptionValue("output_flag", dev_run);
