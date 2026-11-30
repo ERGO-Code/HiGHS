@@ -206,6 +206,7 @@ _hipo_srcs = [
     'ipm/hipo/ipm/UpLookingSolver.cpp',
     'ipm/hipo/factorhighs/Analyse.cpp',
     'ipm/hipo/factorhighs/CallAndTimeBlas.cpp',
+    'ipm/hipo/factorhighs/CliquePool.cpp',
     'ipm/hipo/factorhighs/CliqueStack.cpp',
     'ipm/hipo/factorhighs/DataCollector.cpp',
     'ipm/hipo/factorhighs/DenseFactHybrid.cpp',
