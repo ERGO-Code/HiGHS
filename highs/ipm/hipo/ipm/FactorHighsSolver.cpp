@@ -7,6 +7,7 @@
 #include "Status.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/auxiliary/Logger.h"
+#include "ipm/hipo/factorhighs/ReturnValues.h"
 #include "parallel/HighsParallel.h"
 #include "util/HighsAvailableMemory.h"
 #include "util/stringutil.h"
@@ -100,6 +101,36 @@ Int FactorHighsSolver::analyseNE(Symbolic& S) {
 // Factorise phase
 // =========================================================================
 
+Int FactorHighsSolver::factorise(const Int* rows, const Int* ptr,
+                                 const double* vals) {
+  Int status = FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), rows, ptr, vals);
+
+  // If the factorisation ran out of memory with parallel tree, retry with
+  // serial tree, for the rest of the solve. Release all memory that is kept
+  // only to be reused, to lower the peak. With serial tree, there is nothing
+  // to retry.
+  if (status == kRetOutOfMemory &&
+      options_.getParallel(ParallelTechnique::kTree)) {
+    logger_.printw(
+        "HiPO memory limit reached: switching to memory-saving "
+        "factorisation\n");
+    options_.setParallel(ParallelTechnique::kTree, ParallelType::kOff);
+    FH_.setParallel(false, options_.getParallel(ParallelTechnique::kNode));
+    FH_.releaseReusableMemory();
+
+    status = FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), rows, ptr, vals);
+  }
+
+  if (status == kRetOutOfMemory) {
+    // Stop as when the memory is predicted not to fit before factorising, so
+    // that the caller handles both in the same way
+    logger_.printw("HiPO serial factorisation exceeds the memory limit\n");
+    throw HighsMemoryLimitReached();
+  }
+
+  return status;
+}
+
 Int FactorHighsSolver::factorAS(const std::vector<double>& scaling) {
   assert(!this->valid_);
   if (!kkt_.isAS()) return kErrorFactorise;
@@ -113,8 +144,7 @@ Int FactorHighsSolver::factorAS(const std::vector<double>& scaling) {
                                static_cast<Int>(static_reg.size()));
 
   Clock clock;
-  if (FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), kkt_.rowsAS.data(),
-                    kkt_.ptrAS.data(), kkt_.valAS.data()))
+  if (factorise(kkt_.rowsAS.data(), kkt_.ptrAS.data(), kkt_.valAS.data()))
     return kErrorFactorise;
   info_.times[kFactoriseTime] += clock.stop();
   info_.factor_number++;
@@ -136,8 +166,7 @@ Int FactorHighsSolver::factorNE(const std::vector<double>& scaling) {
                                static_cast<Int>(static_reg.size()));
 
   Clock clock;
-  if (FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), kkt_.rowsNE.data(),
-                    kkt_.ptrNE.data(), kkt_.valNE.data()))
+  if (factorise(kkt_.rowsNE.data(), kkt_.ptrNE.data(), kkt_.valNE.data()))
     return kErrorFactorise;
   info_.times[kFactoriseTime] += clock.stop();
   info_.factor_number++;

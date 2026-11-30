@@ -31,4 +31,10 @@ struct HighsPredictedOutOfMemory : std::bad_alloc {
   }
 };
 
+// Thrown when a solver stops because the memory it uses reached a limit set by
+// the user. This is planned, so it's logged as a warning rather than an error
+struct HighsMemoryLimitReached : std::bad_alloc {
+  const char* what() const noexcept override { return "memory limit reached"; }
+};
+
 #endif  // UTIL_HIGHSAVAILABLEMEMORY_H_
