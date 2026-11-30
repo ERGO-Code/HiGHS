@@ -134,44 +134,12 @@ FreeFormatParserReturnCode HMpsFF::loadProblem(const std::string& filename,
 }
 
 HighsInt HMpsFF::fillMatrix() {
-  size_t num_entries = entries.size();
-  if (num_entries != static_cast<size_t>(num_nz)) return 1;
-
-  a_value.resize(num_nz);
-  a_index.resize(num_nz);
-  a_start.assign(num_col + 1, 0);
-  // Nothing to do if there are no entries in the matrix
-  if (!num_entries) return 0;
-
-  HighsInt newColIndex = std::get<0>(entries.at(0));
-
-  for (HighsInt k = 0; k < num_nz; k++) {
-    a_value.at(k) = std::get<2>(entries.at(k));
-    a_index.at(k) = std::get<1>(entries.at(k));
-
-    if (std::get<0>(entries.at(k)) != newColIndex) {
-      HighsInt nEmptyCols = std::get<0>(entries.at(k)) - newColIndex;
-      newColIndex = std::get<0>(entries.at(k));
-      if (newColIndex >= num_col) return 1;
-
-      a_start.at(newColIndex) = k;
-      for (HighsInt i = 1; i < nEmptyCols; i++) {
-        a_start.at(newColIndex - i) = k;
-      }
-    }
-  }
-
-  for (HighsInt col = newColIndex + 1; col <= num_col; col++)
-    a_start[col] = num_nz;
-
-  for (HighsInt i = 0; i < num_col; i++) {
-    if (a_start[i] > a_start[i + 1]) {
-      highsLogUser(log_options_, HighsLogType::kError,
-                   "Non-monotonic starts in MPS file reader\n");
-      return 1;
-    }
-  }
-
+  // parseCols has filled a_start, a_index and a_value for the columns
+  // in the COLUMNS section. Columns added after it (by BOUNDS, say)
+  // have no nonzeros, so their starts are num_nz
+  if (a_index.size() != static_cast<size_t>(num_nz)) return 1;
+  if (a_start.empty()) a_start.push_back(0);
+  a_start.resize(num_col + 1, num_nz);
   return 0;
 }
 
@@ -939,6 +907,27 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(MpsLineReader& reader) {
       assert(-1 == rowidx || -2 == rowidx);
   };
 
+  // Append the nonzeros of the column just read to the CSC arrays and
+  // its cost to coeffobj, and clear col_value for the next column
+  a_start.assign(1, 0);
+  a_index.clear();
+  a_value.clear();
+  auto finishColumn = [&]() {
+    if (col_cost) {
+      coeffobj.push_back(std::make_pair(num_col - 1, col_cost));
+      col_cost = 0;
+    }
+    for (HighsInt iEl = 0; iEl < col_count; iEl++) {
+      const HighsInt iRow = col_index[iEl];
+      assert(col_value[iRow]);
+      a_index.push_back(iRow);
+      a_value.push_back(col_value[iRow]);
+      col_value[iRow] = 0;
+    }
+    col_count = 0;
+    a_start.push_back(static_cast<HighsInt>(a_index.size()));
+  };
+
   bool skip;
   size_t num_ignored_row_name = 0;
   size_t report_ignored_row_name_frequency = 1;
@@ -954,20 +943,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(MpsLineReader& reader) {
 
     // start of new section?
     if (key != Parsekey::kNone) {
-      if (num_col) {
-        if (col_cost) {
-          coeffobj.push_back(std::make_pair(num_col - 1, col_cost));
-          col_cost = 0;
-        }
-        for (HighsInt iEl = 0; iEl < col_count; iEl++) {
-          const HighsInt iRow = col_index[iEl];
-          assert(col_value[iRow]);
-          entries.push_back(
-              std::make_tuple(num_col - 1, iRow, col_value[iRow]));
-          col_value[iRow] = 0;
-        }
-        col_count = 0;
-      }
+      if (num_col) finishColumn();
 
       const bool unlogged_warning = num_ignored_row_name > 0 ||
                                     num_ignored_duplicate_cost_nz > 0 ||
@@ -1043,20 +1019,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(MpsLineReader& reader) {
     // Test for new column
     if (!(word == colname)) {
       // Record the nonzeros in any previous column
-      if (num_col) {
-        if (col_cost) {
-          coeffobj.push_back(std::make_pair(num_col - 1, col_cost));
-          col_cost = 0;
-        }
-        for (HighsInt iEl = 0; iEl < col_count; iEl++) {
-          const HighsInt iRow = col_index[iEl];
-          assert(col_value[iRow]);
-          entries.push_back(
-              std::make_tuple(num_col - 1, iRow, col_value[iRow]));
-          col_value[iRow] = 0;
-        }
-        col_count = 0;
-      }
+      if (num_col) finishColumn();
       assert(!col_cost);
       colname.assign(word.data(), word.size());
       auto ret = colname2idx.emplace(colname, num_col++);

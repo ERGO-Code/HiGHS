@@ -236,7 +236,6 @@ class HMpsFF {
   std::vector<Boundtype> row_type;
   std::vector<HighsInt> integer_column;
 
-  std::vector<Triplet> entries;
   HessianFormat q_format;
   std::vector<Triplet> q_entries;
   std::vector<std::vector<Triplet>> qrows_entries;
