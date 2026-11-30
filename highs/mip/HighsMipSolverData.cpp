@@ -2737,9 +2737,12 @@ restart:
     }
 
     // add the root node to the nodequeue to initialize the search
-    nodequeue.emplaceNode(
-        std::vector<HighsDomainChange>(), std::vector<HighsInt>(), lower_bound,
-        getLp().computeBestEstimate(worker.getPseudocost()), 1);
+    const double estimate =
+        getLp().scaledOptimal(status)
+            ? getLp().computeBestEstimate(worker.getPseudocost())
+            : lower_bound;
+    nodequeue.emplaceNode(std::vector<HighsDomainChange>(),
+                          std::vector<HighsInt>(), lower_bound, estimate, 1);
   }
   // End of HighsMipSolverData::evaluateRootNode()
   clockOff(profiling);
