@@ -60,7 +60,8 @@ TEST_CASE("qp-unbounded", "[qpsolver]") {
   const std::string test_name = Catch::getResultCapture().getCurrentTestName();
   std::string model_file = test_name + ".lp";
   FILE* file = fopen(model_file.c_str(), "w");
-  fprintf(file, "%s", "Maximize\nobj: x2 + [ - x1^2 ]/2\nBounds\n 0 <= x1 <= 40\nEnd\n");
+  fprintf(file, "%s",
+          "Maximize\nobj: x2 + [ - x1^2 ]/2\nBounds\n 0 <= x1 <= 40\nEnd\n");
   fclose(file);
   Highs h;
   h.setOptionValue("output_flag", dev_run);
@@ -79,11 +80,9 @@ TEST_CASE("qp-unbounded", "[qpsolver]") {
     }
     // Now flip the cost and bounds of x2 (which has index 0 since it
     // appears first in LP file objective) for code coverage
-    REQUIRE(h.changeColCost(0, -h.getLp().col_cost_[0]) ==
-            HighsStatus::kOk);
+    REQUIRE(h.changeColCost(0, -h.getLp().col_cost_[0]) == HighsStatus::kOk);
     REQUIRE(h.changeColBounds(0, -h.getLp().col_upper_[0],
-                                  -h.getLp().col_lower_[0]) ==
-            HighsStatus::kOk);
+                              -h.getLp().col_lower_[0]) == HighsStatus::kOk);
     h.clearSolver();
   }
 
@@ -96,7 +95,9 @@ TEST_CASE("qp-infeasible", "[qpsolver]") {
   const std::string test_name = Catch::getResultCapture().getCurrentTestName();
   std::string model_file = test_name + ".lp";
   FILE* file = fopen(model_file.c_str(), "w");
-  fprintf(file, "%s", "Maximize\n obj: x2 + [ - x1^2 ]/2\ns.t.\n x1 + x2 >= 42\nBounds\n 0 <= x1 <= 10\n 0 <= x2 <= 10\nEnd\n");
+  fprintf(file, "%s",
+          "Maximize\n obj: x2 + [ - x1^2 ]/2\ns.t.\n x1 + x2 >= 42\nBounds\n 0 "
+          "<= x1 <= 10\n 0 <= x2 <= 10\nEnd\n");
   fclose(file);
 
   Highs h;
@@ -1715,11 +1716,11 @@ TEST_CASE("test-assess-model", "[qpsolver]") {
 
 TEST_CASE("issue-3835", "[qpsolver]") {
   std::string filename = std::string(HIGHS_DIR) + "/check/instances/3835.mps";
-   Highs h;
-   //  h.setOptionValue("output_flag", dev_run);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
   REQUIRE(h.readModel(filename) == HighsStatus::kOk);
 
   REQUIRE(h.run() == HighsStatus::kOk);
-  h.resetGlobalScheduler(true);
 
+  h.resetGlobalScheduler(true);
 }
