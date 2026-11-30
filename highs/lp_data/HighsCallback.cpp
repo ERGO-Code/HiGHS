@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <numeric>
 #include <utility>
 
 #include "Highs.h"
@@ -174,6 +175,13 @@ HighsCallbackInput HighsCallbackInput::operator=(
 // User provides a full solution
 HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
                                             const double* value) {
+  // A dense prefix of fewer than num_col values is allowed, so pass
+  // it as a packed solution for columns 0..num_entries-1
+  if (num_entries > 0 && num_entries < highs->getNumCol()) {
+    std::vector<HighsInt> index(num_entries);
+    std::iota(index.begin(), index.end(), 0);
+    return this->setSolution(num_entries, index.data(), value);
+  }
   return this->setSolution(num_entries, nullptr, value);
 }
 
@@ -188,14 +196,24 @@ HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
 
   assert(user_solution.size() == static_cast<size_t>(lp.num_col_));
 
+  // Warnings (duplicate indices, values infeasible for bounds) don't
+  // prevent the values being used: feasibility is checked when the
+  // MIP solver queries the solution
   HighsStatus return_status =
       assessUserColValues(lp, options, num_entries, index, value);
-  if (return_status != HighsStatus::kOk) return return_status;
+  if (return_status == HighsStatus::kError || num_entries == 0)
+    return return_status;
 
-  assignUserColValues(lp.num_col_, user_solution, num_entries, index, value);
+  // Don't use assignUserColValues, since it clears col_value:
+  // user_solution is cleared before each callback, so values from
+  // repeated calls within one callback are combined
+  const bool packed = index != nullptr;
+  const HighsInt to_ix = packed ? num_entries : lp.num_col_;
+  for (HighsInt iX = 0; iX < to_ix; iX++)
+    user_solution[packed ? index[iX] : iX] = value[iX];
 
   user_has_solution = true;
-  return HighsStatus::kOk;
+  return return_status;
 }
 
 HighsStatus HighsCallbackInput::repairSolution() {

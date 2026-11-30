@@ -826,3 +826,81 @@ TEST_CASE("issue-3340", "[highs_callback]") {
 
   highs.resetThreadScheduler(true);
 }
+
+TEST_CASE("issue-3821", "[highs_callback]") {
+  // min x0 + x1 s.t. x0 + x1 >= 3, x0, x1 integer in [0, 10]
+  struct Result {
+    HighsInt mode;
+    bool done = false;
+    HighsStatus status = HighsStatus::kOk;
+    bool user_has_solution = false;
+    std::vector<double> user_solution;
+  };
+  const double inf = kHighsInf;
+  for (HighsInt mode = 0; mode < 4; mode++) {
+    Highs highs;
+    highs.setOptionValue("output_flag", dev_run);
+    highs.setOptionValue("presolve", kHighsOffString);
+    HighsLp lp;
+    lp.num_col_ = 2;
+    lp.num_row_ = 1;
+    lp.col_cost_ = {1, 1};
+    lp.col_lower_ = {0, 0};
+    lp.col_upper_ = {10, 10};
+    lp.row_lower_ = {3};
+    lp.row_upper_ = {inf};
+    lp.a_matrix_.start_ = {0, 1, 2};
+    lp.a_matrix_.index_ = {0, 0};
+    lp.a_matrix_.value_ = {1, 1};
+    lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+    REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+    Result result;
+    result.mode = mode;
+    highs.setCallback(
+        [](int, const std::string&, const HighsCallbackOutput*,
+           HighsCallbackInput* data_in, void* user_data) {
+          auto& result = *static_cast<Result*>(user_data);
+          if (result.done) return;
+          result.done = true;
+          if (result.mode == 0) {
+            // Dense call with num_entries < num_col
+            std::vector<double> value = {1};
+            result.status = data_in->setSolution(1, value.data());
+          } else if (result.mode == 1) {
+            // Two partial sparse calls are combined
+            std::vector<HighsInt> index0 = {0}, index1 = {1};
+            std::vector<double> value0 = {1}, value1 = {2};
+            data_in->setSolution(1, index0.data(), value0.data());
+            result.status =
+                data_in->setSolution(1, index1.data(), value1.data());
+          } else if (result.mode == 2) {
+            // Duplicate index: warning, last value used
+            std::vector<HighsInt> index = {0, 0, 1};
+            std::vector<double> value = {0, 1, 2};
+            result.status =
+                data_in->setSolution(3, index.data(), value.data());
+          } else {
+            // Value infeasible for bounds: warning, value still used
+            std::vector<HighsInt> index = {0, 1};
+            std::vector<double> value = {11, 2};
+            result.status =
+                data_in->setSolution(2, index.data(), value.data());
+          }
+          result.user_has_solution = data_in->user_has_solution;
+          result.user_solution = data_in->user_solution;
+        },
+        &result);
+    highs.startCallback(kCallbackMipUserSolution);
+    highs.run();
+    REQUIRE(result.done);
+    const std::vector<std::vector<double>> expected = {
+        {1, kHighsUndefined}, {1, 2}, {1, 2}, {11, 2}};
+    const std::vector<HighsStatus> expected_status = {
+        HighsStatus::kOk, HighsStatus::kOk, HighsStatus::kWarning,
+        HighsStatus::kWarning};
+    REQUIRE(result.status == expected_status[mode]);
+    REQUIRE(result.user_has_solution);
+    REQUIRE(result.user_solution == expected[mode]);
+    highs.resetThreadScheduler(true);
+  }
+}
