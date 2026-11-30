@@ -58,7 +58,7 @@ class FactorHighsSolver : public LinearSolver {
               const std::vector<double>& rhs_y, std::vector<double>& lhs_x,
               std::vector<double>& lhs_y) override;
   Int setup() override;
-  void checkMemory() const override;
+  void checkMemory() override;
   void clear() override;
   double flops() const override;
   double spops() const override;

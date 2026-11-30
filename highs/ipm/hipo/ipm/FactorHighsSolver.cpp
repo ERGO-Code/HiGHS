@@ -259,7 +259,7 @@ Int FactorHighsSolver::setup() {
   return kOk;
 }
 
-void FactorHighsSolver::checkMemory() const {
+void FactorHighsSolver::checkMemory() {
   const double bytes_per_GB = 1024.0 * 1024.0 * 1024.0;
 
   // The serial factorisation is the least memory that the factorisation can
@@ -273,21 +273,31 @@ void FactorHighsSolver::checkMemory() const {
     throw HighsPredictedOutOfMemory();
   }
 
-  // memoryEstimate() is the serial factorisation only, so allow a margin over
-  // it
-  const double margin = options_.getParallel(ParallelTechnique::kTree)
-                            ? kMemoryMarginParallelTree
-                            : kMemoryMarginSerial;
-  const double required = margin * kkt_.S.memoryEstimate();
-  if (required < kMemoryCheckMinBytes && !availableMemoryBytesSetForTesting())
+  // The rest applies only if HiPO is limited to the available memory
+  if (!options_.limit_to_available_memory) return;
+
+  // The serial factorisation must also fit in the available memory
+  if (estimate < kMemoryCheckMinBytes && !availableMemoryBytesSetForTesting())
     return;
   const double available = availableMemoryBytes();
-  if (available < 0 || required <= available) return;
-  logger_.printw("HiPO requires %.1f GB but %.1f GB is available\n",
-                 required / bytes_per_GB, available / bytes_per_GB);
-  // Allocation can succeed and the process still be killed when the memory is
-  // used, so stop now. The caller handles this like any failed allocation
-  if (options_.stop_if_no_memory) throw HighsPredictedOutOfMemory();
+  if (available < 0) return;
+  if (estimate > available) {
+    logger_.printw(
+        "HiPO requires an estimated %.1f GB but %.1f GB is "
+        "available\n",
+        estimate / bytes_per_GB, available / bytes_per_GB);
+    // Allocation can succeed and the process still be killed when the memory
+    // is used, so stop now. The caller handles this like any failed allocation
+    throw HighsPredictedOutOfMemory();
+  }
+
+  // A parallel tree may need more memory than the estimate, which can only be
+  // measured during the factorisation, so the available memory also limits
+  // the factorisation, which then switches to serial tree or stops if needed.
+  // It is stored in the options, so that a later multifrontal solver uses it
+  // too.
+  options_.memory_limit = std::min(options_.memory_limit, available);
+  FH_.setMemoryLimit(options_.memory_limit);
 }
 
 Int FactorHighsSolver::chooseNla() {

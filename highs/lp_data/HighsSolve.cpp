@@ -68,16 +68,10 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
   const bool selected_ipm = selected_solver != HighsSolverSelect::kDualSimplex;
 
   // Restore the user's options however this returns, even by an exception
-  struct RestoreOptions {
-    HighsOptions& options;
-    const bool hipo_stop_if_no_memory;
-    ~RestoreOptions() {
-      options.solver = kHighsChooseString;
-      options.hipo_stop_if_no_memory = hipo_stop_if_no_memory;
-    }
-  } restore{options, options.hipo_stop_if_no_memory};
+  HighsUndoStack options_undo;
+  options_undo.save(options.solver);
   // With IPX to fall back on, HiPO shouldn't try what won't fit in memory
-  options.hipo_stop_if_no_memory = true;
+  options_undo.set(options.hipo_limit_to_available_memory, true);
   auto solveWith = [&](const std::string& solver) {
     options.solver = solver;
     return solveLp(solver_object, message);
