@@ -40,7 +40,7 @@ Int FHsolver::factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
   memory_.parallel_cliques.pool().resetPeak();
   Factorise fact_obj(S, N_, n, nz, rows, ptr, vals, memory_, options_, *logger_,
                      data_);
-  const bool failed = fact_obj.run();
+  const Int status = fact_obj.run();
 
   logger_->printDetailed(
       "Memory held %.1f MB, estimate %.1f MB, peak of large parallel cliques "
@@ -48,7 +48,7 @@ Int FHsolver::factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
       memoryHeld() / 1e6, S.memoryEstimate() / 1e6,
       memory_.parallel_cliques.pool().peakBytes() / 1e6);
 
-  return failed;
+  return status;
 }
 
 void FHsolver::releaseReusableMemory() {

@@ -69,6 +69,9 @@ class Factorise {
   // flag to stop computation
   std::atomic<bool> flag_stop_{false};
 
+  // the computation stopped because the memory limit was reached
+  std::atomic<bool> out_of_memory_{false};
+
   // the input is not compatible with the symbolic factorisation
   bool invalid_input_ = false;
 
@@ -81,6 +84,12 @@ class Factorise {
   // scratch memory of the dense kernels, managed outside of Factorise
   ScratchArena& scratch_;
 
+  // all the memory of the factorisation, to check it against the limit
+  const FactoriseMemory& memory_;
+
+  // true if holding extra_bytes more would exceed the memory limit
+  bool exceedsMemoryLimit(Int64 extra_bytes) const;
+
   void processTreeSerial();
   void processTreeParallel();
   void processSupernode(Int sn);
@@ -90,7 +99,8 @@ class Factorise {
             const Int* ptr, const double* val, FactoriseMemory& memory,
             const FHoptions& FH_opt, const Logger& logger, DataCollector& data);
 
-  bool run();
+  // see ReturnValues.h
+  Int run();
 };
 
 }  // namespace hipo

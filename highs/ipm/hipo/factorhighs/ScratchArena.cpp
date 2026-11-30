@@ -46,6 +46,9 @@ void* ScratchArena::push(Int thread, Int64 bytes) {
     if (chunk->capacity < bytes) {
       // the old chunk is freed first, and capacity is reset so that it is
       // correct if new throws
+      if (chunk->capacity > 0)
+        held_bytes_ -=
+            allocateAlignedSize<unsigned char>(chunk->capacity, kAlignment);
       chunk->data.reset();
       chunk->base = nullptr;
       chunk->capacity = 0;
@@ -54,6 +57,7 @@ void* ScratchArena::push(Int thread, Int64 bytes) {
       // aligned.
       chunk->base = allocateAligned(chunk->data, bytes, kAlignment);
       chunk->capacity = bytes;
+      held_bytes_ += allocateAlignedSize<unsigned char>(bytes, kAlignment);
     }
   }
 
@@ -75,15 +79,6 @@ void ScratchArena::pop(Int thread, const void* ptr, Int64 bytes) {
   if (chunk.used == 0 && stack.top > 0) --stack.top;
 }
 
-Int64 ScratchArena::heldBytes() const {
-  Int64 bytes = 0;
-  for (const Stack& stack : stacks_)
-    for (const Chunk& chunk : stack.chunks)
-      if (chunk.capacity > 0)
-        bytes += allocateAlignedSize<unsigned char>(chunk.capacity, kAlignment);
-  return bytes;
-}
-
 void ScratchArena::releaseAll() {
   for (Stack& stack : stacks_) {
     for (const Chunk& chunk : stack.chunks) {
@@ -93,6 +88,7 @@ void ScratchArena::releaseAll() {
     stack.chunks.clear();
     stack.top = 0;
   }
+  held_bytes_ = 0;
 }
 
 }  // namespace hipo

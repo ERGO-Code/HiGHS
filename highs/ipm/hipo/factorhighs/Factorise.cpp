@@ -33,7 +33,8 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
       data_{data},
       FH_opt_{FH_opt},
       stack_{memory.serial_stack},
-      scratch_{memory.scratch} {
+      scratch_{memory.scratch},
+      memory_{memory} {
   // Input the symmetric matrix to be factorised in CSC format and the symbolic
   // factorisation coming from Analyse.
   // Only the lower triangular part of the matrix is used.
@@ -124,6 +125,17 @@ void Factorise::processSupernode(Int sn) {
   const Int sn_begin = S_.snStart(sn);
   const Int sn_end = S_.snStart(sn + 1);
   const Int sn_size = sn_end - sn_begin;
+
+  // Stop if the memory held, with the new clique of this sn when the tree is
+  // processed in parallel, would exceed the memory limit. In serial, the clique
+  // goes in the stack, which is already allocated.
+  const Int64 clique_bytes =
+      parallel ? S_.cliqueSize(sn) * (Int64)sizeof(double) : 0;
+  if (exceedsMemoryLimit(clique_bytes)) {
+    out_of_memory_.store(true, std::memory_order_relaxed);
+    flag_stop_.store(true, std::memory_order_relaxed);
+    return;
+  }
 
   // The clique is stored in CliqueStack when the tree is processed in serial,
   // in ParallelCliques otherwise.
@@ -243,6 +255,11 @@ void Factorise::processSupernode(Int sn) {
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseTerminate);
 }
 
+bool Factorise::exceedsMemoryLimit(Int64 extra_bytes) const {
+  if (FH_opt_.memory_limit >= kHighsInf) return false;
+  return memory_.heldBytes() + extra_bytes > FH_opt_.memory_limit;
+}
+
 void Factorise::processTreeSerial() {
   stack_.init(S_.maxStackSize());
   for (Int sn = 0; sn < S_.sn(); ++sn) {
@@ -261,8 +278,8 @@ void Factorise::processTreeParallel() {
   tg.taskWait();
 }
 
-bool Factorise::run() {
-  if (invalid_input_) return true;
+Int Factorise::run() {
+  if (invalid_input_) return kRetInvalidInput;
 
   HIPO_CLOCK_CREATE;
 
@@ -295,7 +312,7 @@ bool Factorise::run() {
   if (flag_stop_.load(std::memory_order_relaxed)) {
     // give back the cliques that were not assembled
     cliques_.giveAll();
-    return true;
+    return out_of_memory_.load() ? kRetOutOfMemory : kRetGeneric;
   }
 
   permuteVector(total_reg_, S_.iperm());
@@ -308,11 +325,11 @@ bool Factorise::run() {
   num_.options_ = &FH_opt_;
   num_.scratch_ = &scratch_;
 
-  if (num_.prepare()) return true;
+  if (Int status = num_.prepare()) return status;
 
   HIPO_CLOCK_STOP(1, data_, kTimeFactorise);
 
-  return false;
+  return kRetOk;
 }
 
 }  // namespace hipo

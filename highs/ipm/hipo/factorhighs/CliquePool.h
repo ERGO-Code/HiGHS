@@ -1,6 +1,7 @@
 #ifndef FACTORHIGHS_CLIQUE_POOL_H
 #define FACTORHIGHS_CLIQUE_POOL_H
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -63,7 +64,7 @@ class CliquePool {
 
   Int64 live_bytes_ = 0;
   Int64 peak_bytes_ = 0;
-  Int64 held_bytes_ = 0;
+  std::atomic<Int64> held_bytes_{0};
 
   mutable std::mutex mutex_;
 };

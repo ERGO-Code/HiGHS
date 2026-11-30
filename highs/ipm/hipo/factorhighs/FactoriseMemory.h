@@ -37,7 +37,7 @@ struct FactoriseMemory {
   // scratch memory of the dense kernels and solves
   ScratchArena scratch;
 
-  // memory held, in bytes; call it only while no factorisation or solve runs
+  // memory held, in bytes; it can be read during a factorisation
   Int64 heldBytes() const {
     return matrix.heldBytes() +
            (static_reg.capacity() + static_reg_permuted.capacity()) *

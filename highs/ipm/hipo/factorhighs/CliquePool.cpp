@@ -103,10 +103,7 @@ Int64 CliquePool::peakBytes() const {
   return peak_bytes_;
 }
 
-Int64 CliquePool::heldBytes() const {
-  std::lock_guard<std::mutex> lock(mutex_);
-  return held_bytes_;
-}
+Int64 CliquePool::heldBytes() const { return held_bytes_.load(); }
 
 void CliquePool::resetPeak() {
   std::lock_guard<std::mutex> lock(mutex_);

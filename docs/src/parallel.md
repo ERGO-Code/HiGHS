@@ -104,9 +104,10 @@ much larger than the estimate, and can only be measured at run-time.
 Option [hipo\_memory\_limit](@ref option-hipo-memory-limit) can be used to set a threshold
 for the memory used by the factorisation, in GB. If at run-time HiPO detects that the 
 factorisation requires more memory than the threshold allows, it switches off some features 
-in an attempt to reduce the memory footprint. If memory still exceeds the limit, HiPO stops 
-and IPX is tried instead. Notice that the limit only applies to the factorisation and not 
-to other data held by HiGHS or by HiPO outside of the factorisation.
+in an attempt to reduce the memory footprint. If memory still exceeds the limit, HiPO stops. 
+Notice that the limit only applies to the factorisation and not to other data held by HiGHS 
+or by HiPO outside of the factorisation. The limit is approximate: the memory is checked as
+the factorisation proceeds, so it may be exceeded by a small amount.
 When the limit is close to the memory actually required, whether HiPO switches to the 
 memory-saving factorisation may depend on the scheduling of the threads, so repeated runs 
 may in rare cases differ in run time and results.

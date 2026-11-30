@@ -1,6 +1,7 @@
 #ifndef FACTORHIGHS_SCRATCH_ARENA_H
 #define FACTORHIGHS_SCRATCH_ARENA_H
 
+#include <atomic>
 #include <memory>
 #include <new>
 #include <type_traits>
@@ -36,6 +37,9 @@ class ScratchArena {
   };
   std::vector<Stack> stacks_{};
 
+  // memory held by the chunks of all threads, in bytes
+  std::atomic<Int64> held_bytes_{0};
+
  public:
   // Every buffer starts on a kAlignment boundary (see AlignedMemory.h).
   static constexpr Int64 kAlignment = kCacheAlignBytes;
@@ -59,9 +63,8 @@ class ScratchArena {
   // stack of thread.
   void pop(Int thread, const void* ptr, Int64 bytes);
 
-  // Memory held by the chunks of all threads, in bytes. Call it only while no
-  // task uses the arena.
-  Int64 heldBytes() const;
+  // Memory held by the chunks of all threads, in bytes
+  Int64 heldBytes() const { return held_bytes_.load(); }
 
   // Release the chunks of all threads. No buffer may be in use.
   void releaseAll();
