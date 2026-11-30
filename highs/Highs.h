@@ -286,7 +286,7 @@ class Highs {
    * returns HighsStatus::kWarning.
    */
   HighsStatus assessPrimalSolution(bool& valid, bool& integral,
-                                   bool& feasible) const;
+                                   bool& feasible);
 
   /**
    * Methods for HiGHS option input/output
