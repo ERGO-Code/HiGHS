@@ -3069,7 +3069,7 @@ HighsStatus Highs::setCallback(HighsCCallbackType c_callback,
                                       const HighsCallbackOutput* cb_out,
                                       HighsCallbackInput* cb_in, void* e) {
     HighsCallbackDataOut cc_out = static_cast<HighsCallbackDataOut>(*cb_out);
-    HighsCallbackDataIn cc_in;
+    HighsCallbackDataIn cc_in{};  // cbdata is null when there is no cb_in
     if (cb_in) cc_in = static_cast<HighsCallbackDataIn>(*cb_in);
     c_callback(a, b.c_str(), &cc_out, &cc_in, e);
     if (cb_in) *cb_in = cc_in;  // copy the data in

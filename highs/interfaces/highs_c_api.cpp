@@ -1618,7 +1618,11 @@ HighsInt Highs_setCallbackSolution(HighsCallbackDataIn* data_in,
                                    HighsInt num_entries, const double* value) {
   if (data_in != nullptr && data_in->cbdata != nullptr) {
     HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    return static_cast<int>(obj->setSolution(num_entries, value));
+    const HighsStatus status = obj->setSolution(num_entries, value);
+    // data_in is copied back over obj when the C callback returns, so
+    // it must reflect the flag set on obj
+    data_in->user_has_solution = obj->user_has_solution ? 1 : 0;
+    return static_cast<int>(status);
   } else
     return static_cast<int>(HighsStatus::kError);
 }
@@ -1629,7 +1633,9 @@ HighsInt Highs_setCallbackSparseSolution(HighsCallbackDataIn* data_in,
                                          const double* value) {
   if (data_in != nullptr && data_in->cbdata != nullptr) {
     HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    return static_cast<int>(obj->setSolution(num_entries, index, value));
+    const HighsStatus status = obj->setSolution(num_entries, index, value);
+    data_in->user_has_solution = obj->user_has_solution ? 1 : 0;
+    return static_cast<int>(status);
   } else
     return static_cast<int>(HighsStatus::kError);
 }
@@ -1637,7 +1643,9 @@ HighsInt Highs_setCallbackSparseSolution(HighsCallbackDataIn* data_in,
 HighsInt Highs_repairCallbackSolution(HighsCallbackDataIn* data_in) {
   if (data_in != nullptr && data_in->cbdata != nullptr) {
     HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    return static_cast<int>(obj->repairSolution());
+    const HighsStatus status = obj->repairSolution();
+    data_in->user_has_solution = obj->user_has_solution ? 1 : 0;
+    return static_cast<int>(status);
   } else
     return static_cast<int>(HighsStatus::kError);
 }
