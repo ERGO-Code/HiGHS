@@ -62,6 +62,9 @@ class ScratchArena {
   // Memory held by the chunks of all threads, in bytes. Call it only while no
   // task uses the arena.
   Int64 heldBytes() const;
+
+  // Release the chunks of all threads. No buffer may be in use.
+  void releaseAll();
 };
 
 template <typename T>

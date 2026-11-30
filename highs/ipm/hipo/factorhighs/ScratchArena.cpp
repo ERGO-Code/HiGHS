@@ -84,4 +84,15 @@ Int64 ScratchArena::heldBytes() const {
   return bytes;
 }
 
+void ScratchArena::releaseAll() {
+  for (Stack& stack : stacks_) {
+    for (const Chunk& chunk : stack.chunks) {
+      assert(chunk.used == 0);
+      (void)chunk;
+    }
+    stack.chunks.clear();
+    stack.top = 0;
+  }
+}
+
 }  // namespace hipo

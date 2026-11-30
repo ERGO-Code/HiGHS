@@ -42,6 +42,9 @@ class ParallelCliques {
   // memory held by the pool and by the small cliques, in bytes
   Int64 heldBytes() const;
 
+  // release the memory of the pool that is not in use
+  void releaseFree() { pool_.releaseFree(); }
+
   // the pool of the large cliques, to read and reset its peak
   CliquePool& pool() { return pool_; }
   const CliquePool& pool() const { return pool_; }
