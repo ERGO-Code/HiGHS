@@ -831,13 +831,15 @@ TEST_CASE("issue-3821", "[highs_callback]") {
   // min x0 + x1 s.t. x0 + x1 >= 3, x0, x1 integer in [0, 10]
   struct Result {
     HighsInt mode;
+    HighsInt num_call = 0;
     bool done = false;
     HighsStatus status = HighsStatus::kOk;
     bool user_has_solution = false;
     std::vector<double> user_solution;
   };
   const double inf = kHighsInf;
-  for (HighsInt mode = 0; mode < 4; mode++) {
+  for (HighsInt mode = 0; mode < 5; mode++) {
+    INFO("mode " << mode);
     Highs highs;
     highs.setOptionValue("output_flag", dev_run);
     highs.setOptionValue("presolve", kHighsOffString);
@@ -861,6 +863,15 @@ TEST_CASE("issue-3821", "[highs_callback]") {
            HighsCallbackInput* data_in, void* user_data) {
           auto& result = *static_cast<Result*>(user_data);
           if (result.done) return;
+          if (result.mode == 4 && result.num_call++ == 0) {
+            // Values set, then withdrawn, in one callback mustn't
+            // leak into the next callback
+            std::vector<HighsInt> index = {0};
+            std::vector<double> value = {1};
+            data_in->setSolution(1, index.data(), value.data());
+            data_in->user_has_solution = false;
+            return;
+          }
           result.done = true;
           if (result.mode == 0) {
             // Dense call with num_entries < num_col
@@ -879,12 +890,17 @@ TEST_CASE("issue-3821", "[highs_callback]") {
             std::vector<double> value = {0, 1, 2};
             result.status =
                 data_in->setSolution(3, index.data(), value.data());
-          } else {
+          } else if (result.mode == 3) {
             // Value infeasible for bounds: warning, value still used
             std::vector<HighsInt> index = {0, 1};
             std::vector<double> value = {11, 2};
             result.status =
                 data_in->setSolution(2, index.data(), value.data());
+          } else {
+            std::vector<HighsInt> index = {1};
+            std::vector<double> value = {2};
+            result.status =
+                data_in->setSolution(1, index.data(), value.data());
           }
           result.user_has_solution = data_in->user_has_solution;
           result.user_solution = data_in->user_solution;
@@ -894,10 +910,10 @@ TEST_CASE("issue-3821", "[highs_callback]") {
     highs.run();
     REQUIRE(result.done);
     const std::vector<std::vector<double>> expected = {
-        {1, kHighsUndefined}, {1, 2}, {1, 2}, {11, 2}};
+        {1, kHighsUndefined}, {1, 2}, {1, 2}, {11, 2}, {kHighsUndefined, 2}};
     const std::vector<HighsStatus> expected_status = {
         HighsStatus::kOk, HighsStatus::kOk, HighsStatus::kWarning,
-        HighsStatus::kWarning};
+        HighsStatus::kWarning, HighsStatus::kOk};
     REQUIRE(result.status == expected_status[mode]);
     REQUIRE(result.user_has_solution);
     REQUIRE(result.user_solution == expected[mode]);

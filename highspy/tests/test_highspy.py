@@ -1554,8 +1554,8 @@ class TestHighsPy(unittest.TestCase):
             self.assertEqual(list(e.data_in.user_solution[0:8]), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])
             self.assertEqual(e.data_in.user_has_solution, True)
 
-            # set partial solution with fractional value
-            self.assertEqual(e.data_in.setSolution([0.0, 0.5]), highspy.HighsStatus.kOk)
+            # set partial solution with fractional value: kept, with a warning
+            self.assertEqual(e.data_in.setSolution([0.0, 0.5]), highspy.HighsStatus.kWarning)
             self.assertEqual(e.data_in.repairSolution(), highspy.HighsStatus.kError)
 
         # verify partial solution
@@ -1566,7 +1566,8 @@ class TestHighsPy(unittest.TestCase):
         h.cbMipUserSolution += lambda e: self.assertEqual(e.data_in.setSolution(sol), highspy.HighsStatus.kOk)
 
         h.clearSolver()
-        h.solve()
+        # an assertion failing in a callback makes solve() return kError
+        self.assertEqual(h.solve(), highspy.HighsStatus.kOk)
         self.assertEqual(check_called[0], True)
 
     def test_releaseMemory(self):

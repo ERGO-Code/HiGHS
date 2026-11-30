@@ -45,11 +45,9 @@ void HighsCallback::clearHighsCallbackOutput() {
 void HighsCallback::clearHighsCallbackInput() {
   size_t num_col = highs != nullptr ? highs->getNumCol() : 0;
 
-  // make sure buffer size is correct and reset the contents if previously used
-  if (this->data_in.user_has_solution ||
-      num_col != this->data_in.user_solution.size()) {
-    this->data_in.user_solution.assign(num_col, kHighsUndefined);
-  }
+  // Always reset: setSolution accumulates values into this buffer, and
+  // user_has_solution may be false although values were written
+  this->data_in.user_solution.assign(num_col, kHighsUndefined);
 
   this->data_in.user_interrupt = false;
   this->data_in.user_has_solution = false;
@@ -172,7 +170,7 @@ HighsCallbackInput HighsCallbackInput::operator=(
   return *this;
 }
 
-// User provides a full solution
+// User provides a dense solution: values for columns 0..num_entries-1
 HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
                                             const double* value) {
   // A dense prefix of fewer than num_col values is allowed, so pass
@@ -185,12 +183,13 @@ HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
   return this->setSolution(num_entries, nullptr, value);
 }
 
-// User provides a partial solution which, in a special case could -
-// via the call from setSolution(num_entries, value), or by a user -
-// be a full solution with/without index being nullptr
+// User provides a partial solution, or a full solution if index is
+// nullptr
 HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
                                             const HighsInt* index,
                                             const double* value) {
+  if (num_entries > 0 && !value)
+    return highs->nullArgumentError("setSolution", "value");
   const auto& lp = highs->getLp();
   const auto& options = highs->getOptions();
 
