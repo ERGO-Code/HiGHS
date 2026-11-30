@@ -307,7 +307,6 @@ set(factor_highs_sources
     ipm/hipo/factorhighs/FactorHighs_c_api.cpp
     ipm/hipo/factorhighs/FactorHighs.cpp
     ipm/hipo/factorhighs/Factorise.cpp
-    ipm/hipo/factorhighs/FormatHandler.cpp
     ipm/hipo/factorhighs/HybridHybridFormatHandler.cpp
     ipm/hipo/factorhighs/HybridSolveHandler.cpp
     ipm/hipo/factorhighs/KrylovMethodsIpm.cpp

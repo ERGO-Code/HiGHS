@@ -10,19 +10,28 @@ namespace hipo {
 
 class ScratchArena;
 
+// Outputs of the factorisation, one entry per column of the whole matrix
+struct FactoriseOutputs {
+  double* reg;
+  double* unreg_pivots;
+  Int* swaps;
+  double* pivot_2x2;
+};
+
 // Interface class to handle different formats of dense matrices during the
-// factorise phase.
+// factorise phase. The storage of the frontal matrix and of the clique of the
+// supernode is given; a format decides how the entries are laid out in it.
 // Any implementation of a specific format needs to define:
-// - initFrontal: to set to zero the entries of the frontal matrix, whose
-//                storage within the factor is given.
+// - initFrontal: to set to zero the entries of the frontal matrix.
 // - assembleFrontal: to set a specific entry of frontal (used to assemble the
-//                original matrix)
-// - assembleFrontalMultiple: to sum a given number of consecutive entries into
-//                frontal (used to assemble the child supernodes)
-// - assembleClique: to sum the contributions of a given child supernode into
+//                original matrix).
+// - assembleChild: to sum the clique of a child supernode into frontal and
 //                clique.
 // - denseFactorise: to perform the dense partial factorisation of frontal,
 //                storing the Schur complement in clique.
+// and, as a static function, since Factorise lays out the factor before any
+// handler exists:
+// - frontalSize: the number of entries of the frontal matrix of a supernode.
 
 class FormatHandler {
  protected:
@@ -58,9 +67,19 @@ class FormatHandler {
 
  public:
   FormatHandler(const Symbolic& S, Int sn, double* frontal, double* clique_ptr,
-                const FHoptions& FH_opt, double* total_reg,
-                double* total_unreg_pivots, Int* total_swaps,
-                double* total_pivot_2x2);
+                const FHoptions& FH_opt, const FactoriseOutputs& outputs)
+      : S_{&S},
+        sn_{sn},
+        sn_size_{S_->snStart(sn_ + 1) - S_->snStart(sn_)},
+        ldf_{(Int)(S_->ptr(sn_ + 1) - S_->ptr(sn_))},
+        ldc_{ldf_ - sn_size_},
+        FH_opt_{FH_opt},
+        frontal_{frontal},
+        clique_ptr_{clique_ptr},
+        reg_{outputs.reg + S_->snStart(sn_)},
+        unreg_pivots_{outputs.unreg_pivots + S_->snStart(sn_)},
+        swaps_{outputs.swaps + S_->snStart(sn_)},
+        pivot_2x2_{outputs.pivot_2x2 + S_->snStart(sn_)} {}
 
   // avoid copies
   FormatHandler(const FormatHandler&) = delete;
@@ -76,7 +95,6 @@ class FormatHandler {
   virtual void initFrontal() = 0;
   virtual void assembleFrontal(Int i, Int j, double val) = 0;
   virtual void assembleChild(Int child_sn, const double* child) = 0;
-  // static_reg: static regularisation of the pivots of the supernode
   virtual Int denseFactorise(double reg_thresh, const double* static_reg,
                              ScratchArena& scratch) = 0;
 };

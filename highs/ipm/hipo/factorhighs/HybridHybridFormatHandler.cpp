@@ -12,10 +12,9 @@ namespace hipo {
 
 HybridHybridFormatHandler::HybridHybridFormatHandler(
     const Symbolic& S, Int sn, DataCollector& data, double* frontal,
-    double* clique_ptr, const FHoptions& FH_opt, double* total_reg,
-    double* total_unreg_pivots, Int* total_swaps, double* total_pivot_2x2)
-    : FormatHandler(S, sn, frontal, clique_ptr, FH_opt, total_reg,
-                    total_unreg_pivots, total_swaps, total_pivot_2x2),
+    double* clique_ptr, const FHoptions& FH_opt,
+    const FactoriseOutputs& outputs)
+    : FormatHandler(S, sn, frontal, clique_ptr, FH_opt, outputs),
       data_{data},
       nb_{FH_opt_.nb} {
   // initialise frontal; the clique is initialised where it is stored

@@ -6,15 +6,9 @@
 
 namespace hipo {
 
-class HybridHybridFormatHandler : public FormatHandler {
+class HybridHybridFormatHandler final : public FormatHandler {
   DataCollector& data_;
   const Int nb_;
-
-  void initFrontal() override;
-  void assembleFrontal(Int i, Int j, double val) override;
-  void assembleChild(Int child_sn, const double* child) override;
-  Int denseFactorise(double reg_thresh, const double* static_reg,
-                     ScratchArena& scratch) override;
 
   void assembleFrontalMultiple(Int& num, const double* child, Int nc,
                                Int child_sn, Int row, Int col, Int i, Int j);
@@ -27,9 +21,14 @@ class HybridHybridFormatHandler : public FormatHandler {
 
   HybridHybridFormatHandler(const Symbolic& S, Int sn, DataCollector& data,
                             double* frontal, double* clique_ptr,
-                            const FHoptions& FH_opt, double* total_reg,
-                            double* total_unreg_pivots, Int* total_swaps,
-                            double* total_pivot_2x2);
+                            const FHoptions& FH_opt,
+                            const FactoriseOutputs& outputs);
+
+  void initFrontal() override;
+  void assembleFrontal(Int i, Int j, double val) override;
+  void assembleChild(Int child_sn, const double* child) override;
+  Int denseFactorise(double reg_thresh, const double* static_reg,
+                     ScratchArena& scratch) override;
 };
 
 }  // namespace hipo

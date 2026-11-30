@@ -139,10 +139,10 @@ void Factorise::processSupernode(Int sn) {
 
   // initialise the format handler
   // this also initialises the frontal matrix
-  HybridHybridFormatHandler FH_obj(
-      S_, sn, data_, factor_[sn], clique_ptr, FH_opt_, total_reg_.data(),
-      unreg_pivots_.data(), swaps_.data(), pivot_2x2_.data());
-  FormatHandler* FH = &FH_obj;
+  const FactoriseOutputs outputs{total_reg_.data(), unreg_pivots_.data(),
+                                 swaps_.data(), pivot_2x2_.data()};
+  HybridHybridFormatHandler FH(S_, sn, data_, factor_[sn], clique_ptr, FH_opt_,
+                               outputs);
 
   HIPO_CLOCK_STOP(2, data_, kTimeFactorisePrepare);
 
@@ -162,7 +162,7 @@ void Factorise::processSupernode(Int sn) {
       // relative row index in the frontal matrix
       const Int i = S_.relindCols(el);
 
-      FH->assembleFrontal(i, j, val_input_[src[el]]);
+      FH.assembleFrontal(i, j, val_input_[src[el]]);
     }
   }
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleOriginal);
@@ -200,7 +200,7 @@ void Factorise::processSupernode(Int sn) {
       assert(child == child_sn);
     }
 
-    FH->assembleChild(child_sn, child_clique);
+    FH.assembleChild(child_sn, child_clique);
 
     // Schur contribution of the child is no longer needed
     if (parallel) {
@@ -222,8 +222,8 @@ void Factorise::processSupernode(Int sn) {
   // threshold for regularisation
   const double reg_thresh = M_norm1_ * kDynamicDiagCoeff;
 
-  if (Int flag = FH->denseFactorise(reg_thresh, &static_reg_[S_.snStart(sn)],
-                                    scratch_)) {
+  if (Int flag = FH.denseFactorise(reg_thresh, &static_reg_[S_.snStart(sn)],
+                                   scratch_)) {
     flag_stop_.store(true, std::memory_order_relaxed);
 
     if (flag == kRetInvalidInput)
