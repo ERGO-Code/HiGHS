@@ -1189,7 +1189,7 @@ HighsStatus Highs::presolve() {
   if (model_.isEmpty()) {
     model_presolve_status_ = HighsPresolveStatus::kNotReduced;
     reportPresolveReductions(log_options, model_presolve_status_, model_.lp_,
-			     presolve_.getReducedProblem());
+                             presolve_.getReducedProblem());
   } else {
     const bool force_presolve = true;
     // make sure scheduler is initialized before calling presolve, since
@@ -4194,13 +4194,14 @@ HighsStatus Highs::readSolution(const std::string& filename,
 HighsStatus Highs::assessPrimalSolution(bool& valid, bool& integral,
                                         bool& feasible) {
   this->logHeader();
-  HighsStatus status = assessLpPrimalSolution("", options_, model_.lp_, solution_, valid,
-                                 integral, feasible);
+  HighsStatus status = assessLpPrimalSolution(
+      "", options_, model_.lp_, solution_, valid, integral, feasible);
   // Have deduced whether primal solution is valid and feasible, so
   // record this
   solution_.value_valid = valid;
   if (valid) {
-    info_.primal_solution_status = feasible ? kSolutionStatusFeasible : kSolutionStatusInfeasible;
+    info_.primal_solution_status =
+        feasible ? kSolutionStatusFeasible : kSolutionStatusInfeasible;
   } else {
     info_.primal_solution_status = kSolutionStatusNone;
   }
@@ -4365,7 +4366,8 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
       }
       highsLogDev(options_.log_options, HighsLogType::kVerbose,
                   "Time limit set: copying matrix took %.2g, presolve "
-                  "time left: %.2g\n", time_init, left);
+                  "time left: %.2g\n",
+                  time_init, left);
     }
     presolve_return_status = presolve.run();
     // Report reductions here to avoid duplicate reporting in
@@ -4375,7 +4377,7 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
     //
     // Other LP presolve calls report reductions locally
     reportPresolveReductions(options_.log_options, presolve_return_status, lp,
-			     presolve_.getReducedProblem());
+                             presolve_.getReducedProblem());
   }
 
   highsLogDev(options_.log_options, HighsLogType::kVerbose,
