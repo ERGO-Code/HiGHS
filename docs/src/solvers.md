@@ -152,7 +152,9 @@ The following rules apply, whatever the strategy
 * If __solver__ is not "choose", the solver that it names is used.
 * If an LP has an advanced basis, the simplex solver is used.
 * If HiPO is selected but is not available in the build, IPX is used.
-* If HiPO is selected and runs out of memory, IPX is used.
+* If HiPO is selected and reaches its memory limit, the solve stops
+  with model status "Memory limit reached", rather than use another
+  solver. A MIP stops too, and keeps any feasible solution found so far.
 * If the selected IPM solver fails, returns an imprecise result, cannot
   distinguish an unbounded LP from an infeasible one, or does not yield
   a basic solution when one is needed, the simplex solver is used,

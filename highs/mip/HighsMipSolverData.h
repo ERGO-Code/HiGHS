@@ -79,6 +79,9 @@ struct HighsMipSolverData {
   std::deque<HighsMipWorker> workers;
   bool parallel_lock;
   std::atomic<int64_t> worker_lp_iterations_stop;
+  // An LP here or in a sub-MIP reached the memory limit: checkLimits stops
+  // the MIP
+  std::atomic<bool> lp_memory_limit{false};
 
   HighsPrimalHeuristics heuristics;
   HighsCliqueTable cliquetable;

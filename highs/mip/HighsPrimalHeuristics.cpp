@@ -193,6 +193,9 @@ bool HighsPrimalHeuristics::solveSubMip(
   // Ensure that sub-solver call time data accumulate in the sub-MIP record
   mipsolver.profiling_->setSubMip(true);
   submipsolver.run();
+  // A sub-MIP's memory stop ends this MIP too
+  if (submipsolver.modelstatus_ == HighsModelStatus::kMemoryLimit)
+    mipsolver.mipdata_->lp_memory_limit.store(true, std::memory_order_relaxed);
   if (mipsolver.profiling_->sub_solver_)
     printf(
         "HighsPrimalHeuristics::solveSubMip After  run() for %sMIP at depth "

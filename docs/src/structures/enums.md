@@ -91,7 +91,7 @@ This defines the status of the model after a call to `run`
  * `kIterationLimit`: The iteration limit has been reached
  * `kSolutionLimit`: The MIP solver has reached the limit on the number of LPs solved
  * `kInterrupt`: The solver has been interrupted by the user
- * `kMemoryLimit`: The solver has been unable to allocate sufficient memory
+ * `kMemoryLimit`: The solver has been unable to allocate sufficient memory, or has reached a memory limit. A MIP keeps any feasible solution that it has found, and then `run` returns a warning, as for a time limit
  * `kUnknown`: The model status is unknown
 
 ## HighsBasisStatus

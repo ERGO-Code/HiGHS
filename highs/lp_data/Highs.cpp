@@ -5089,6 +5089,11 @@ HighsStatus Highs::returnFromWriteSolution(FILE* file,
 HighsStatus Highs::returnFromOptimizeModel(OptimizeModelContext& context) {
   const HighsStatus run_return_status = context.status;
   HighsStatus return_status = highsStatusFromHighsModelStatus(model_status_);
+  // A MIP stopped by the memory limit keeps its solution, as for a time limit
+  const bool memory_limit_with_solution =
+      model_status_ == HighsModelStatus::kMemoryLimit && model_.isMip() &&
+      solution_.value_valid;
+  if (memory_limit_with_solution) return_status = HighsStatus::kWarning;
   if (return_status != run_return_status) {
     highsLogDev(
         options_.log_options, HighsLogType::kError,
@@ -5101,13 +5106,18 @@ HighsStatus Highs::returnFromOptimizeModel(OptimizeModelContext& context) {
   //  return_status = run_return_status;
   switch (model_status_) {
       // First consider the error returns
+    case HighsModelStatus::kMemoryLimit:
+      if (memory_limit_with_solution) {
+        assert(return_status == HighsStatus::kWarning);
+        break;
+      }
+      // fall through
     case HighsModelStatus::kNotset:
     case HighsModelStatus::kLoadError:
     case HighsModelStatus::kModelError:
     case HighsModelStatus::kPresolveError:
     case HighsModelStatus::kSolveError:
     case HighsModelStatus::kPostsolveError:
-    case HighsModelStatus::kMemoryLimit:
       // Don't clear the model status!
       //      invalidateSolverData();
       invalidateInfo();
@@ -5193,6 +5203,13 @@ HighsStatus Highs::returnFromOptimizeModel(OptimizeModelContext& context) {
   //  const bool have_solution = have_primal_solution && have_dual_solution;
   const bool have_basis = basis_.valid;
   switch (model_status_) {
+    case HighsModelStatus::kMemoryLimit:
+      if (memory_limit_with_solution) {
+        assert(have_info == true);
+        assert(have_primal_solution == true);
+        break;
+      }
+      // fall through
     case HighsModelStatus::kNotset:
     case HighsModelStatus::kLoadError:
     case HighsModelStatus::kModelError:
@@ -5200,7 +5217,6 @@ HighsStatus Highs::returnFromOptimizeModel(OptimizeModelContext& context) {
     case HighsModelStatus::kSolveError:
     case HighsModelStatus::kPostsolveError:
     case HighsModelStatus::kModelEmpty:
-    case HighsModelStatus::kMemoryLimit:
       // No info, primal solution or basis
       assert(have_info == false);
       assert(have_primal_solution == false);

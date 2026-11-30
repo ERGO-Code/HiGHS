@@ -70,7 +70,7 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
   // Restore the user's options however this returns, even by an exception
   HighsUndoStack options_undo;
   options_undo.save(options.solver);
-  // With IPX to fall back on, HiPO shouldn't try what won't fit in memory
+  // HiPO should stop, rather than try what won't fit in memory
   options_undo.set(options.hipo_limit_to_available_memory, true);
   auto solveWith = [&](const std::string& solver) {
     options.solver = solver;
@@ -89,13 +89,10 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
       solver_object.highs_info_.simplex_iteration_count;
   HighsStatus status = solveWith(selected_solver_string);
 
-  // IPX needs far less memory than HiPO, whose factorisation can fill in
+  // No fallback after a memory stop: see HighsSolverSelect.h
   if (selected_solver == HighsSolverSelect::kHipo &&
-      solver_object.model_status_ == HighsModelStatus::kMemoryLimit) {
-    highsLogUser(options.log_options, HighsLogType::kWarning,
-                 "Selected HiPO ran out of memory, so use IPX\n");
-    status = solveWith(kIpxString);
-  }
+      solver_object.model_status_ == HighsModelStatus::kMemoryLimit)
+    return status;
 
   // The user didn't ask for IPM, so its failure must not end the solve. It
   // can also end without a basis, as when crossover isn't run. If one is
@@ -1173,6 +1170,9 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object,
     model_status = HighsModelStatus::kSolveError;
     return_status = HighsStatus::kError;
   }
+  // A MIP stopped by the memory limit keeps its solution, as for a time limit
+  if (model_status == HighsModelStatus::kMemoryLimit && solution.value_valid)
+    return_status = HighsStatus::kWarning;
   // There is no dual solution: should be so by default
   assert(!solution.dual_valid);
   HighsBasis basis;

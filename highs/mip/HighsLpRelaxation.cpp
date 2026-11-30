@@ -185,6 +185,8 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
     : mipsolver(mipsolver), worker_(nullptr) {
   lpsolver.setOptionValue("output_flag", false);
   lpsolver.setOptionValue("random_seed", mipsolver.options_mip_->random_seed);
+  lpsolver.setOptionValue("hipo_memory_limit",
+                          mipsolver.options_mip_->hipo_memory_limit);
   // Set primal feasibility tolerance for LP solves according to
   // mip_feasibility_tolerance, and smaller tolerance for dual
   // feasibility
@@ -1227,7 +1229,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     mipsolver.profiling_->solveCall("LP1", mipsolver.submip);
     callstatus = lpsolver.optimizeLp();
     if (ipm_logging) lpsolver.setOptionValue("output_flag", false);
-    if (callstatus == HighsStatus::kError) {
+    if (callstatus == HighsStatus::kError &&
+        lpsolver.getModelStatus() != HighsModelStatus::kMemoryLimit) {
       highsLogDev(
           mipsolver.options_mip_->log_options, HighsLogType::kInfo,
           "HighsLpRelaxation::run Solver \"%s\" has failed: status = %s, so "
@@ -1284,6 +1287,12 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
   }
 
   if (callstatus == HighsStatus::kError) {
+    // No retry after a memory stop: see HighsSolverSelect.h
+    const bool memory_limit =
+        lpsolver.getModelStatus() == HighsModelStatus::kMemoryLimit;
+    if (memory_limit)
+      mipsolver.mipdata_->lp_memory_limit.store(true,
+                                                std::memory_order_relaxed);
     lpsolver.clearSolver();
 #if 0
     // first try to use the primal simplex solver starting from the last basis
@@ -1297,7 +1306,7 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
     }
 #endif
 
-    if (resolve_on_error) {
+    if (resolve_on_error && !memory_limit) {
       // still an error: now try to solve with presolve from scratch
       lpsolver.setOptionValue("simplex_strategy", kSimplexStrategyDual);
       lpsolver.setOptionValue("presolve", kHighsOnString);
@@ -1423,6 +1432,8 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         const std::string presolve =
             use_presolve ? kHighsChooseString : kHighsOffString;
         ipm.setOptionValue("presolve", presolve);
+        ipm.setOptionValue("hipo_memory_limit",
+                           mipsolver.options_mip_->hipo_memory_limit);
         // Determine the solver
         const std::string mip_ipm_solver =
             mipsolver.options_mip_->mip_ipm_solver;
@@ -1464,6 +1475,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         mipsolver.profiling_->solveCall("LP3", mipsolver.submip);
         ipm.optimizeLp();
         if (ipm_logging) ipm.setOptionValue("output_flag", false);
+        if (ipm.getModelStatus() == HighsModelStatus::kMemoryLimit) {
+          mipsolver.mipdata_->lp_memory_limit.store(true,
+                                                    std::memory_order_relaxed);
+          return Status::kError;
+        }
         if (use_hipo && !ipm.getBasis().valid) {
           // HiPO has failed to get a solution, so try IPX
           highsLogDev(mipsolver.options_mip_->log_options, HighsLogType::kInfo,

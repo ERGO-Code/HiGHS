@@ -1328,7 +1328,8 @@ void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
                "  Status            %s\n",
                utilModelStatusToString(modelstatus_).c_str());
   if (modelstatus_ != HighsModelStatus::kSolveError &&
-      modelstatus_ != HighsModelStatus::kMemoryLimit &&
+      (modelstatus_ != HighsModelStatus::kMemoryLimit ||
+       solution_objective_ != kHighsInf) &&
       modelstatus_ != HighsModelStatus::kPresolveError) {
     highsLogUser(options_mip_->log_options, HighsLogType::kInfo,
                  "  Primal bound      %.12g\n"

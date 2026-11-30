@@ -2752,6 +2752,15 @@ bool HighsMipSolverData::checkLimits(int64_t nodeOffset) const {
   if (terminatorActive())
     if (this->terminatorTerminated()) return true;
 
+  if (lp_memory_limit.load(std::memory_order_relaxed)) {
+    if (mipsolver.modelstatus_ == HighsModelStatus::kNotset) {
+      highsLogDev(options.log_options, HighsLogType::kInfo,
+                  "Reached memory limit\n");
+      mipsolver.modelstatus_ = HighsModelStatus::kMemoryLimit;
+    }
+    return true;
+  }
+
   // Possible user interrupt
   if (!mipsolver.submip && !parallelLockActive() &&
       mipsolver.callback_->user_callback) {

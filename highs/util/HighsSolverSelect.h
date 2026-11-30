@@ -61,12 +61,14 @@ enum class HighsSolverSelect { kDualSimplex, kIpx, kHipo };
 //
 // If HiPO is selected but isn't available in the build, IPX is used
 //
-// A selected IPM solver has fallbacks that an explicit one doesn't
-// (solveLpWithSelection): IPX if HiPO runs out of memory, and simplex if
-// IPM fails, returns an imprecise result, can't tell unbounded from
-// infeasible (unless allow_unbounded_or_infeasible), or yields no basis
-// when one is needed. Simplex isn't run again if solveLp has already used
-// it to clean up. In the MIP solver, IPM is limited to 200 iterations for
+// If a selected HiPO reaches its memory limit, the solve ends with that
+// status, and so does a MIP: another solver would give a result that
+// depends on how much memory was free. Otherwise a selected IPM solver
+// has a fallback that an explicit one doesn't (solveLpWithSelection):
+// simplex if IPM fails, returns an imprecise result, can't tell unbounded
+// from infeasible (unless allow_unbounded_or_infeasible), or yields no
+// basis when one is needed. Simplex isn't run again if solveLp has already
+// used it to clean up. In the MIP solver, IPM is limited to 200 iterations for
 // LPs with a simplex iteration limit
 //
 // Presolve precedes selection, so if the strategy may choose IPM then

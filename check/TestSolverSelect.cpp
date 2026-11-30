@@ -199,39 +199,48 @@ TEST_CASE("solver-select-postsolve-keeps-basis", "[solver_select]") {
   highs1.resetThreadScheduler(true);
 }
 
-// Selected HiPO stops if it is predicted not to fit in memory, and IPX
-// solves the LP instead. The stop is planned, so it is logged as a warning
-TEST_CASE("solver-select-hipo-memory-uses-ipx", "[solver_select]") {
+// Selected HiPO stops if it is predicted not to fit in memory, and the
+// solve ends with that status rather than use another solver, so that the
+// result doesn't depend on how much memory is free
+TEST_CASE("solver-select-hipo-memory-stops", "[solver_select]") {
   if (!HighsExternalApi::isAvailable<HighsExtras::hipo>()) return;
-  struct Log {
-    HighsInt num_error = 0;
-    bool used_ipx = false;
-  } log;
-  HighsCallbackFunctionType logCallback =
-      [](int callback_type, const std::string& message,
-         const HighsCallbackOutput* data_out, HighsCallbackInput* data_in,
-         void* user_callback_data) {
-        Log& log = *static_cast<Log*>(user_callback_data);
-        if (data_out->log_type == HighsLogType::kError) log.num_error++;
-        if (message.find("Selected HiPO ran out of memory, so use IPX") !=
-            std::string::npos)
-          log.used_ipx = true;
-      };
+  for (const char* model : {"adlittle", "rgn"}) {
+    Highs highs;
+    highs.setOptionValue("output_flag", dev_run);
+    REQUIRE(highs.readModel(std::string(HIGHS_DIR) + "/check/instances/" +
+                            model + ".mps") == HighsStatus::kOk);
+    highs.setOptionValue("solver_select_strategy", 6);
+    setAvailableMemoryBytesForTesting(1);
+    highs.run();
+    setAvailableMemoryBytesForTesting(-1);
+    REQUIRE(highs.getModelStatus() == HighsModelStatus::kMemoryLimit);
+    REQUIRE(highs.getInfo().simplex_iteration_count <= 0);
+    highs.resetThreadScheduler(true);
+  }
+}
+
+// A MIP that stops on the memory limit keeps its incumbent, as for a time
+// limit, so a feasible start solution survives the stop
+TEST_CASE("solver-select-hipo-memory-keeps-mip-solution", "[solver_select]") {
+  if (!HighsExternalApi::isAvailable<HighsExtras::hipo>()) return;
+  const std::string model = std::string(HIGHS_DIR) + "/check/instances/rgn.mps";
   Highs highs;
-  highs.setOptionValue("log_to_console", dev_run);
-  highs.setCallback(logCallback, &log);
-  highs.startCallback(kCallbackLogging);
-  REQUIRE(highs.readModel(std::string(HIGHS_DIR) +
-                          "/check/instances/adlittle.mps") == HighsStatus::kOk);
+  highs.setOptionValue("output_flag", dev_run);
+  REQUIRE(highs.readModel(model) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  const HighsSolution start = highs.getSolution();
+  const double objective = highs.getInfo().objective_function_value;
+
+  REQUIRE(highs.readModel(model) == HighsStatus::kOk);
   highs.setOptionValue("solver_select_strategy", 6);
+  REQUIRE(highs.setSolution(start) == HighsStatus::kOk);
   setAvailableMemoryBytesForTesting(1);
   const HighsStatus run_status = highs.run();
   setAvailableMemoryBytesForTesting(-1);
-  REQUIRE(run_status == HighsStatus::kOk);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
-  REQUIRE(log.used_ipx);
-  REQUIRE(log.num_error == 0);
-
+  REQUIRE(run_status == HighsStatus::kWarning);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kMemoryLimit);
+  REQUIRE(highs.getSolution().value_valid);
+  REQUIRE(highs.getInfo().objective_function_value == objective);
   highs.resetThreadScheduler(true);
 }
 
