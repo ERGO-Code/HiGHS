@@ -218,26 +218,151 @@ bool HMpsFF::timeout() {
   return time_limit_ > 0 && getWallTime() - start_time > time_limit_;
 }
 
-bool HMpsFF::getMpsLine(std::istream& file, std::string& strline, bool& skip) {
-  const bool remove_trailing_comments = false;
+namespace {
+// Any byte <= ' ' separates words: one comparison per byte
+inline bool isSep(char c) { return static_cast<unsigned char>(c) <= ' '; }
+
+// Returns the word that starts at or after pos in line, and sets end
+// to the position just past it. If there is no word, returns an empty
+// view and sets end to line.size()
+inline StrView nextWord(const StrView& line, size_t pos, size_t& end) {
+  const size_t n = line.size();
+  const char* s = line.data();
+  if (pos > n) pos = n;
+  while (pos < n && isSep(s[pos])) ++pos;
+  size_t q = pos;
+  while (q < n && !isSep(s[q])) ++q;
+  end = q;
+  return StrView(s + pos, q - pos);
+}
+
+inline StrView nextWord(const StrView& line, size_t pos) {
+  size_t end;
+  return nextWord(line, pos, end);
+}
+
+// Whether there is no word at or after pos in line
+inline bool isEnd(const StrView& line, size_t pos) {
+  for (; pos < line.size(); ++pos)
+    if (!isSep(line[pos])) return false;
+  return true;
+}
+
+inline StrView trimView(const StrView& s) {
+  size_t b = 0;
+  size_t e = s.size();
+  while (b < e && isSep(s[b])) ++b;
+  while (e > b && isSep(s[e - 1])) --e;
+  return s.substr(b, e - b);
+}
+
+inline char asciiUpper(char c) {
+  return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
+}
+
+// Case-insensitive comparison with an upper-case keyword
+inline bool equalsKeyword(const StrView& word, const char* keyword,
+                          size_t keyword_size) {
+  if (word.size() != keyword_size) return false;
+  for (size_t i = 0; i < keyword_size; i++)
+    if (asciiUpper(word[i]) != keyword[i]) return false;
+  return true;
+}
+
+// wordIsFiniteDouble for a word that is a view into the line buffer
+HighsInt wordIsFiniteDouble(const StrView& word, double& value) {
+  return ::wordIsFiniteDouble(word.str(), value);
+}
+
+}  // namespace
+
+bool MpsLineReader::refill() {
+  pos_ = 0;
+  len_ = 0;
+  if (done_) return false;
+  std::streambuf* sb = in_.rdbuf();
+  if (!sb) {
+    done_ = true;
+    return false;
+  }
+  const size_t capacity = buffer_.size();
+  while (len_ < capacity) {
+    std::streamsize avail = sb->in_avail();
+    if (avail <= 0) {
+      // Get the stream buffer to fetch more input. Reading a block can
+      // go beyond ENDATA, where a getline-based reader would have
+      // stopped, so treat a stream error (such as trailing garbage
+      // after a gzip stream) as the end of the input: the parser then
+      // fails only if ENDATA has not been reached. Nothing has been
+      // consumed by the failing call, so no input before it is lost
+      int c;
+      try {
+        c = sb->sgetc();
+      } catch (const std::exception&) {
+        c = std::char_traits<char>::eof();
+      }
+      if (c == std::char_traits<char>::eof()) {
+        done_ = true;
+        break;
+      }
+      continue;
+    }
+    const std::streamsize want = static_cast<std::streamsize>(
+        std::min(static_cast<size_t>(avail), capacity - len_));
+    const std::streamsize got = sb->sgetn(buffer_.data() + len_, want);
+    if (got <= 0) {
+      done_ = true;
+      break;
+    }
+    len_ += static_cast<size_t>(got);
+  }
+  return len_ > 0;
+}
+
+bool MpsLineReader::getLine(StrView& line) {
+  if (clear_carry_) {
+    carry_.clear();
+    clear_carry_ = false;
+  }
+  for (;;) {
+    if (pos_ < len_) {
+      const char* p = buffer_.data() + pos_;
+      const char* newline =
+          static_cast<const char*>(std::memchr(p, '\n', len_ - pos_));
+      if (newline) {
+        const size_t n = static_cast<size_t>(newline - p);
+        pos_ += n + 1;
+        if (carry_.empty()) {
+          line = StrView(p, n);
+        } else {
+          carry_.append(p, n);
+          line = StrView(carry_);
+          clear_carry_ = true;
+        }
+        return true;
+      }
+      // No newline in the rest of the block, so carry it over
+      carry_.append(p, len_ - pos_);
+      pos_ = len_;
+    }
+    if (!refill()) {
+      // End of input: a final line need not end in '\n'
+      if (carry_.empty()) return false;
+      line = StrView(carry_);
+      clear_carry_ = true;
+      return true;
+    }
+  }
+}
+
+bool HMpsFF::getMpsLine(MpsLineReader& reader, StrView& strline, bool& skip) {
   skip = false;
-  if (!getline(file, strline)) return false;
-  if (is_empty(strline) || strline[0] == '*') {
+  if (!reader.getLine(strline)) return false;
+  if (!strline.empty() && strline[0] == '*') {
     skip = true;
   } else {
-    if (remove_trailing_comments) {
-      // Remove any trailing comment
-      const size_t p = strline.find_first_of(mps_comment_chars);
-      if (p <= strline.length()) {
-        // A comment character has been found, so erase from it to the end
-        // of the line and check whether the line is now empty
-        strline.erase(p);
-        skip = is_empty(strline);
-        if (skip) return true;
-      }
-    }
-    strline = trim(strline);
-    skip = is_empty(strline);
+    strline = trimView(strline);
+    skip = strline.empty();
   }
   return true;
 }
@@ -260,6 +385,7 @@ FreeFormatParserReturnCode HMpsFF::parse(const std::string& filename) {
   f.open(filename.c_str(), std::ios::in);
 #endif
   if (f.is_open()) {
+    MpsLineReader reader(f);
     start_time = getWallTime();
     num_row = 0;
     num_col = 0;
@@ -278,37 +404,37 @@ FreeFormatParserReturnCode HMpsFF::parse(const std::string& filename) {
       }
       switch (keyword) {
         case HMpsFF::Parsekey::kObjsense:
-          keyword = parseObjsense(f);
+          keyword = parseObjsense(reader);
           break;
         case HMpsFF::Parsekey::kRows:
-          keyword = parseRows(f);
+          keyword = parseRows(reader);
           break;
         case HMpsFF::Parsekey::kCols:
-          keyword = parseCols(f);
+          keyword = parseCols(reader);
           break;
         case HMpsFF::Parsekey::kRhs:
-          keyword = parseRhs(f);
+          keyword = parseRhs(reader);
           break;
         case HMpsFF::Parsekey::kBounds:
-          keyword = parseBounds(f);
+          keyword = parseBounds(reader);
           break;
         case HMpsFF::Parsekey::kRanges:
-          keyword = parseRanges(f);
+          keyword = parseRanges(reader);
           break;
         case HMpsFF::Parsekey::kQmatrix:
         case HMpsFF::Parsekey::kQuadobj:
-          keyword = parseHessian(f, keyword);
+          keyword = parseHessian(reader, keyword);
           break;
         case HMpsFF::Parsekey::kQsection:
         case HMpsFF::Parsekey::kQcmatrix:
-          keyword = parseQuadRows(f, keyword);
+          keyword = parseQuadRows(reader, keyword);
           break;
         case HMpsFF::Parsekey::kCsection:
-          keyword = parseCones(f);
+          keyword = parseCones(reader);
           break;
         case HMpsFF::Parsekey::kSets:
         case HMpsFF::Parsekey::kSos:
-          keyword = parseSos(f, keyword);
+          keyword = parseSos(reader, keyword);
           break;
         case HMpsFF::Parsekey::kFail:
           f.close();
@@ -317,7 +443,7 @@ FreeFormatParserReturnCode HMpsFF::parse(const std::string& filename) {
           f.close();
           return FreeFormatParserReturnCode::kFixedFormat;
         default:
-          keyword = parseDefault(f);
+          keyword = parseDefault(reader);
           break;
       }
     }
@@ -400,83 +526,83 @@ HMpsFF::Parsekey HMpsFF::failureInSection(const std::string& section) const {
 }
 
 // Assuming string is not empty.
-HMpsFF::Parsekey HMpsFF::checkFirstWord(std::string& strline, size_t& start,
-                                        size_t& end, std::string& word) const {
-  start = strline.find_first_not_of(' ');
-  if ((start + 1 == strline.size()) || is_empty(strline[start + 1])) {
+HMpsFF::Parsekey HMpsFF::checkFirstWord(const StrView& strline, size_t& start,
+                                        size_t& end, StrView& word) const {
+  // strline has been trimmed, so its first character is not blank
+  start = 0;
+  if ((start + 1 == strline.size()) || isSep(strline[start + 1])) {
     end = start + 1;
-    word = strline[start];
+    word = strline.substr(start, 1);
     return HMpsFF::Parsekey::kNone;
   }
 
-  end = first_word_end(strline, start + 1);
+  word = nextWord(strline, start, end);
 
-  word = strline.substr(start, end - start);
-
-  // Create an upper-case version of WORD, so that keywords are
-  // read as if they were in lower or mixed case
-  std::string upper_word = word;
-  toupper(upper_word);
-
-  // store rest of strline for keywords that have arguments
-  if (upper_word == "QCMATRIX" || upper_word == "QSECTION" ||
-      upper_word == "CSECTION")
-    section_args = strline.substr(end, strline.length());
-
+  // Compare WORD with keywords case-insensitively, so that keywords
+  // are read as if they were in lower or mixed case
+#define HMPSFF_KEYWORD(text) equalsKeyword(word, text, sizeof(text) - 1)
   HMpsFF::Parsekey key;
-
-  if (upper_word == "NAME")
+  if (word.size() < 3)
+    return HMpsFF::Parsekey::kNone;
+  else if (HMPSFF_KEYWORD("NAME"))
     key = HMpsFF::Parsekey::kName;
-  else if (upper_word == "OBJSENSE")
+  else if (HMPSFF_KEYWORD("OBJSENSE"))
     key = HMpsFF::Parsekey::kObjsense;
-  else if (upper_word.substr(0, 3) == "MAX")
+  else if (equalsKeyword(word.substr(0, 3), "MAX", 3))
     key = HMpsFF::Parsekey::kMax;
-  else if (upper_word.substr(0, 3) == "MIN")
+  else if (equalsKeyword(word.substr(0, 3), "MIN", 3))
     key = HMpsFF::Parsekey::kMin;
-  else if (upper_word == "ROWS")
+  else if (HMPSFF_KEYWORD("ROWS"))
     key = HMpsFF::Parsekey::kRows;
-  else if (upper_word == "COLUMNS")
+  else if (HMPSFF_KEYWORD("COLUMNS"))
     key = HMpsFF::Parsekey::kCols;
-  else if (upper_word == "RHS")
+  else if (HMPSFF_KEYWORD("RHS"))
     key = HMpsFF::Parsekey::kRhs;
-  else if (upper_word == "BOUNDS")
+  else if (HMPSFF_KEYWORD("BOUNDS"))
     key = HMpsFF::Parsekey::kBounds;
-  else if (upper_word == "RANGES")
+  else if (HMPSFF_KEYWORD("RANGES"))
     key = HMpsFF::Parsekey::kRanges;
-  else if (upper_word == "QSECTION")
+  else if (HMPSFF_KEYWORD("QSECTION"))
     key = HMpsFF::Parsekey::kQsection;
-  else if (upper_word == "QMATRIX")
+  else if (HMPSFF_KEYWORD("QMATRIX"))
     key = HMpsFF::Parsekey::kQmatrix;
-  else if (upper_word == "QUADOBJ")
+  else if (HMPSFF_KEYWORD("QUADOBJ"))
     key = HMpsFF::Parsekey::kQuadobj;
-  else if (upper_word == "QCMATRIX")
+  else if (HMPSFF_KEYWORD("QCMATRIX"))
     key = HMpsFF::Parsekey::kQcmatrix;
-  else if (upper_word == "CSECTION")
+  else if (HMPSFF_KEYWORD("CSECTION"))
     key = HMpsFF::Parsekey::kCsection;
-  else if (upper_word == "DELAYEDROWS")
+  else if (HMPSFF_KEYWORD("DELAYEDROWS"))
     key = HMpsFF::Parsekey::kDelayedrows;
-  else if (upper_word == "MODELCUTS")
+  else if (HMPSFF_KEYWORD("MODELCUTS"))
     key = HMpsFF::Parsekey::kModelcuts;
-  else if (upper_word == "USERCUTS")
+  else if (HMPSFF_KEYWORD("USERCUTS"))
     key = HMpsFF::Parsekey::kUsercuts;
-  else if (upper_word == "INDICATORS")
+  else if (HMPSFF_KEYWORD("INDICATORS"))
     key = HMpsFF::Parsekey::kIndicators;
-  else if (upper_word == "SETS")
+  else if (HMPSFF_KEYWORD("SETS"))
     key = HMpsFF::Parsekey::kSets;
-  else if (upper_word == "SOS")
+  else if (HMPSFF_KEYWORD("SOS"))
     key = HMpsFF::Parsekey::kSos;
-  else if (upper_word == "GENCONS")
+  else if (HMPSFF_KEYWORD("GENCONS"))
     key = HMpsFF::Parsekey::kGencons;
-  else if (upper_word == "PWLOBJ")
+  else if (HMPSFF_KEYWORD("PWLOBJ"))
     key = HMpsFF::Parsekey::kPwlobj;
-  else if (upper_word == "PWLNAM")
+  else if (HMPSFF_KEYWORD("PWLNAM"))
     key = HMpsFF::Parsekey::kPwlnam;
-  else if (upper_word == "PWLCON")
+  else if (HMPSFF_KEYWORD("PWLCON"))
     key = HMpsFF::Parsekey::kPwlcon;
-  else if (upper_word == "ENDATA")
+  else if (HMPSFF_KEYWORD("ENDATA"))
     key = HMpsFF::Parsekey::kEnd;
   else
     return HMpsFF::Parsekey::kNone;
+#undef HMPSFF_KEYWORD
+
+  // store rest of strline for keywords that have arguments
+  if (key == HMpsFF::Parsekey::kQcmatrix ||
+      key == HMpsFF::Parsekey::kQsection || key == HMpsFF::Parsekey::kCsection)
+    section_args = strline.substr(end).str();
+
   // Can have keywords used as column names or names of RHS, BOUND,
   // RANGES etc, so assume this if there are non-blanks after the
   // apparent keyword. Only cases that don't work are NAME, OBJSENSE,
@@ -487,20 +613,20 @@ HMpsFF::Parsekey HMpsFF::checkFirstWord(std::string& strline, size_t& start,
     return key;
   assert(key != HMpsFF::Parsekey::kNone);
 
-  if (is_end(strline, end)) return key;
+  if (isEnd(strline, end)) return key;
 
   return HMpsFF::Parsekey::kNone;
 }
 
-HighsInt HMpsFF::getColIdx(const std::string& colname, const bool add_if_new) {
+HighsInt HMpsFF::getColIdx(const StrView& colname, const bool add_if_new) {
   // look up column name
-  auto mit = colname2idx.find(colname);
+  auto mit = colname2idx.find(nameKey(colname));
   if (mit != colname2idx.end()) return mit->second;
 
   if (!add_if_new) return -1;
   // add new continuous column with default bounds
-  colname2idx.emplace(colname, num_col++);
-  col_names.push_back(colname);
+  colname2idx.emplace(colname.str(), num_col++);
+  col_names.push_back(colname.str());
   col_integrality.push_back(HighsVarType::kContinuous);
   col_binary.push_back(false);
   col_lower.push_back(0.0);
@@ -509,10 +635,10 @@ HighsInt HMpsFF::getColIdx(const std::string& colname, const bool add_if_new) {
   return num_col - 1;
 }
 
-HMpsFF::Parsekey HMpsFF::parseDefault(std::istream& file) {
-  std::string strline, word;
+HMpsFF::Parsekey HMpsFF::parseDefault(MpsLineReader& reader) {
+  StrView strline, word;
   bool skip;
-  if (getMpsLine(file, strline, skip)) {
+  if (getMpsLine(reader, strline, skip)) {
     if (skip) return HMpsFF::Parsekey::kComment;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
@@ -521,7 +647,7 @@ HMpsFF::Parsekey HMpsFF::parseDefault(std::istream& file) {
     if (key == HMpsFF::Parsekey::kName) {
       // Save name of the MPS file
       if (e < strline.length()) {
-        mps_name = first_word(strline, e);
+        mps_name = nextWord(strline, e).str();
       }
       highsLogDev(log_options_, HighsLogType::kInfo,
                   "readMPS: Read NAME    OK\n");
@@ -531,13 +657,11 @@ HMpsFF::Parsekey HMpsFF::parseDefault(std::istream& file) {
     if (key == HMpsFF::Parsekey::kObjsense) {
       // Look for Gurobi-style definition of MAX/MIN on OBJSENSE line
       if (e < strline.length()) {
-        std::string sense = first_word(strline, e);
-        // Convert to upper case
-        toupper(sense);
-        if (sense.compare("MAX") == 0) {
+        StrView sense = nextWord(strline, e);
+        if (equalsKeyword(sense, "MAX", 3)) {
           // Found MAX sense on OBJSENSE line
           obj_sense = ObjSense::kMaximize;
-        } else if (sense.compare("MIN") == 0) {
+        } else if (equalsKeyword(sense, "MIN", 3)) {
           // Found MIN sense on OBJSENSE line
           obj_sense = ObjSense::kMinimize;
         }
@@ -562,11 +686,11 @@ double getWallTime() {
   return wall_time;
 }
 
-HMpsFF::Parsekey HMpsFF::parseObjsense(std::istream& file) {
-  std::string strline, word;
+HMpsFF::Parsekey HMpsFF::parseObjsense(MpsLineReader& reader) {
+  StrView strline, word;
 
   bool skip;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
@@ -594,15 +718,15 @@ HMpsFF::Parsekey HMpsFF::parseObjsense(std::istream& file) {
   return failureInSection("OBJSENSE");
 }
 
-HMpsFF::Parsekey HMpsFF::parseRows(std::istream& file) {
-  std::string strline, word;
+HMpsFF::Parsekey HMpsFF::parseRows(MpsLineReader& reader) {
+  StrView strline, word;
   bool hasobj = false;
 
   assert(num_row == 0);
   assert(row_lower.size() == 0);
   assert(row_upper.size() == 0);
   bool skip;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
@@ -647,72 +771,72 @@ HMpsFF::Parsekey HMpsFF::parseRows(std::istream& file) {
         isFreeRow = true;
       }
     } else {
-      std::string unidentified = strline.substr(start);
-      trim(unidentified);
+      std::string unidentified = trimView(strline.substr(start)).str();
       highsLogUser(log_options_, HighsLogType::kError,
                    "Entry \"%s\" in ROWS section of MPS file is unidentified\n",
                    unidentified.c_str());
       return HMpsFF::Parsekey::kFail;
     }
 
-    std::string rowname = first_word(strline, start + 1);
-    size_t rowname_end = first_word_end(strline, start + 1);
+    size_t rowname_end;
+    StrView rowname = nextWord(strline, start + 1, rowname_end);
 
     // Detect if file is in fixed format.
-    if (!is_end(strline, rowname_end)) {
-      std::string name = strline.substr(start + 1);
-      name = trim(name);
+    if (!isEnd(strline, rowname_end)) {
+      StrView name = trimView(strline.substr(start + 1));
       if (name.size() > 8) {
         highsLogUser(log_options_, HighsLogType::kError,
                      "Line \"%s\" of ROWS section contains name \"%s\" with "
                      "spaces that exceeds fixed format name length of 8\n",
-                     strline.c_str(), name.c_str());
+                     strline.str().c_str(), name.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
       highsLogUser(log_options_, HighsLogType::kWarning,
                    "Line \"%s\" of ROWS section interpreted as name \"%s\" "
                    "with spaces\n",
-                   strline.c_str(), name.c_str());
+                   strline.str().c_str(), name.str().c_str());
       warning_issued_ = true;
       return HMpsFF::Parsekey::kFixedFormat;
     }
 
     // Do not add to matrix if row is free.
     if (isFreeRow) {
-      rowname2idx.emplace(rowname, HighsInt{-2});
+      rowname2idx.emplace(rowname.str(), HighsInt{-2});
       continue;
     }
 
     // so in rowname2idx -1 is the objective, -2 is all the free rows
-    auto ret = rowname2idx.emplace(rowname, isobj ? HighsInt{-1} : (num_row++));
+    auto ret =
+        rowname2idx.emplace(rowname.str(), isobj ? HighsInt{-1} : (num_row++));
     // ret is a pair consisting of an iterator to the inserted
     // element (or the already-existing element if no insertion
     // happened) and a bool denoting whether the insertion took place
 
     // Else is enough here because all free rows are ignored.
     if (!isobj)
-      row_names.push_back(rowname);
+      row_names.push_back(rowname.str());
     else
-      objective_name = rowname;
+      objective_name = rowname.str();
 
     if (!ret.second) {
       // Duplicate row name
       if (!has_duplicate_row_name_) {
         // This is the first so record it
         has_duplicate_row_name_ = true;
-        auto mit = rowname2idx.find(rowname);
+        auto mit = rowname2idx.find(nameKey(rowname));
         assert(mit != rowname2idx.end());
-        duplicate_row_name_ = rowname;
+        duplicate_row_name_ = rowname.str();
         duplicate_row_name_index0_ = mit->second;
         duplicate_row_name_index1_ = num_row - 1;
       }
     }
     // Check for spurious data
-    if (!is_end(strline, rowname_end)) {
+    if (!isEnd(strline, rowname_end)) {
       highsLogUser(log_options_, HighsLogType::kError,
                    "Spurious data \"%s\" at the end of line \"%s\" in the ROWS "
                    "section\n",
-                   strline.substr(rowname_end).c_str(), strline.c_str());
+                   strline.substr(rowname_end).str().c_str(),
+                   strline.str().c_str());
       return Parsekey::kFail;
     }
   }
@@ -724,9 +848,9 @@ HMpsFF::Parsekey HMpsFF::parseRows(std::istream& file) {
   return failureInSection("ROWS");
 }
 
-typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
+typename HMpsFF::Parsekey HMpsFF::parseCols(MpsLineReader& reader) {
   std::string colname = "";
-  std::string strline, word;
+  StrView strline, word;
   HighsInt rowidx;
   size_t start, end;
   bool integral_cols = false;
@@ -739,8 +863,8 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
   col_value.assign(num_row, 0);
   col_index.resize(num_row);
 
-  auto parseName = [&rowidx, this](const std::string& name) {
-    auto mit = rowname2idx.find(name);
+  auto parseName = [&rowidx, this](const StrView& name) {
+    auto mit = rowname2idx.find(nameKey(name));
 
     assert(mit != rowname2idx.end());
     rowidx = mit->second;
@@ -758,7 +882,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
   size_t report_ignored_duplicate_cost_nz_frequency = 1;
   size_t num_ignored_duplicate_matrix_nz = 0;
   size_t report_ignored_duplicate_matrix_nz_frequency = 1;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
@@ -798,11 +922,11 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
     }
 
     // check for integrality marker
-    std::string marker = first_word(strline, end);
-    size_t end_marker = first_word_end(strline, end);
+    size_t end_marker;
+    StrView marker = nextWord(strline, end, end_marker);
 
     if (marker == "'MARKER'") {
-      marker = first_word(strline, end_marker);
+      marker = nextWord(strline, end_marker);
 
       if ((integral_cols && marker != "'INTEND'") ||
           (!integral_cols && marker != "'INTORG'")) {
@@ -829,24 +953,23 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
     // with spaces. Best bet is to see whether "marker" is in the set
     // of row names. If it is, then assume that the names are short
     if (end_marker < 9) {
-      auto mit = rowname2idx.find(marker);
+      auto mit = rowname2idx.find(nameKey(marker));
       if (mit == rowname2idx.end()) {
         // marker is not a row name, so continue to look at name
-        std::string name = strline.substr(0, 10);
         // Delete trailing spaces
-        name = trim(name);
+        std::string name = trimView(strline.substr(0, 10)).str();
         if (name.size() > 8) {
           highsLogUser(
               log_options_, HighsLogType::kError,
               "Line \"%s\" of COLUMNS section contains name \"%s\" with spaces "
               "that exceeds fixed format name length of 8\n",
-              strline.c_str(), name.c_str());
+              strline.str().c_str(), name.c_str());
           return HMpsFF::Parsekey::kFail;
         } else {
           highsLogUser(log_options_, HighsLogType::kWarning,
                        "Line \"%s\" of COLUMNS section interprets \"%s\" as "
                        "row with spaces\n",
-                       strline.c_str(), name.c_str());
+                       strline.str().c_str(), name.c_str());
           warning_issued_ = true;
           return HMpsFF::Parsekey::kFixedFormat;
         }
@@ -871,7 +994,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
         col_count = 0;
       }
       assert(!col_cost);
-      colname = word;
+      colname.assign(word.data(), word.size());
       auto ret = colname2idx.emplace(colname, num_col++);
       col_names.push_back(colname);
       if (!ret.second) {
@@ -902,25 +1025,23 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
     assert(num_col > 0);
 
     // here marker is the row name and end marks its end
-    word = "";
-    word = first_word(strline, end_marker);
-    end = first_word_end(strline, end_marker);
+    word = nextWord(strline, end_marker, end);
 
-    if (word == "") {
-      trim(marker);
+    if (word.empty()) {
       highsLogUser(log_options_, HighsLogType::kError,
-                   "No coefficient given for column \"%s\"\n", marker.c_str());
+                   "No coefficient given for column \"%s\"\n",
+                   marker.str().c_str());
       return HMpsFF::Parsekey::kFail;
     }
 
-    auto mit = rowname2idx.find(marker);
+    auto mit = rowname2idx.find(nameKey(marker));
     if (mit == rowname2idx.end()) {
       num_ignored_row_name++;
       if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
         highsLogUser(
             log_options_, HighsLogType::kWarning,
             "Row name \"%s\" in COLUMNS section is not defined: ignored\n",
-            marker.c_str());
+            marker.str().c_str());
         report_ignored_row_name_frequency *= 2;
       }
     } else {
@@ -930,7 +1051,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
         highsLogUser(
             log_options_, HighsLogType::kError,
             "Illegal coefficient (%s) for row \"%s\" in column \"%s\"\n",
-            word.c_str(), marker.c_str(), colname.c_str());
+            word.str().c_str(), marker.str().c_str(), colname.c_str());
         return HMpsFF::Parsekey::kFail;
       }
       if (value) {
@@ -946,7 +1067,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
               highsLogUser(log_options_, HighsLogType::kWarning,
                            "Column \"%s\" has duplicate nonzero %g in row "
                            "\"%s\": ignored\n",
-                           colname.c_str(), value, marker.c_str());
+                           colname.c_str(), value, marker.str().c_str());
               report_ignored_duplicate_matrix_nz_frequency *= 2;
             }
           } else {
@@ -963,7 +1084,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
               highsLogUser(log_options_, HighsLogType::kWarning,
                            "Column \"%s\" has duplicate nonzero %g in "
                            "objective row \"%s\": ignored\n",
-                           colname.c_str(), value, marker.c_str());
+                           colname.c_str(), value, marker.str().c_str());
               report_ignored_duplicate_cost_nz_frequency *= 2;
             }
           } else {
@@ -973,40 +1094,36 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
       }
     }
 
-    if (!is_end(strline, end)) {
+    if (!isEnd(strline, end)) {
       // parse second coefficient
-      marker = first_word(strline, end);
-      if (word == "") {
-        trim(marker);
+      marker = nextWord(strline, end, end_marker);
+      if (word.empty()) {
         highsLogUser(log_options_, HighsLogType::kError,
                      "No coefficient given for column \"%s\"\n",
-                     marker.c_str());
+                     marker.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
-      end_marker = first_word_end(strline, end);
 
       // here marker is the row name and end marks its end
-      word = "";
       end_marker++;
-      word = first_word(strline, end_marker);
-      end = first_word_end(strline, end_marker);
+      word = nextWord(strline, end_marker, end);
 
-      if (!is_end(strline, end)) {
+      if (!isEnd(strline, end)) {
         highsLogUser(log_options_, HighsLogType::kError,
                      "Spurious data \"%s\" at the end of line \"%s\" in the "
                      "COLUMNS section\n",
-                     strline.substr(end).c_str(), strline.c_str());
+                     strline.substr(end).str().c_str(), strline.str().c_str());
         return Parsekey::kFail;
       }
 
-      auto mit = rowname2idx.find(marker);
+      auto mit = rowname2idx.find(nameKey(marker));
       if (mit == rowname2idx.end()) {
         num_ignored_row_name++;
         if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
           highsLogUser(
               log_options_, HighsLogType::kWarning,
               "Row name \"%s\" in COLUMNS section is not defined: ignored\n",
-              marker.c_str());
+              marker.str().c_str());
           report_ignored_row_name_frequency *= 2;
         }
         continue;
@@ -1017,7 +1134,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
         highsLogUser(
             log_options_, HighsLogType::kError,
             "Illegal coefficient (%s) for row \"%s\" in column \"%s\"\n",
-            word.c_str(), marker.c_str(), colname.c_str());
+            word.str().c_str(), marker.str().c_str(), colname.c_str());
         return HMpsFF::Parsekey::kFail;
       }
       if (value) {
@@ -1033,7 +1150,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
               highsLogUser(log_options_, HighsLogType::kWarning,
                            "Column \"%s\" has duplicate nonzero %g in row "
                            "\"%s\": ignored\n",
-                           colname.c_str(), value, marker.c_str());
+                           colname.c_str(), value, marker.str().c_str());
               report_ignored_duplicate_matrix_nz_frequency *= 2;
             }
           } else {
@@ -1064,12 +1181,12 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
   return failureInSection("COLUMNS");
 }
 
-HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
-  std::string strline;
+HMpsFF::Parsekey HMpsFF::parseRhs(MpsLineReader& reader) {
+  StrView strline;
 
-  auto parseName = [this](const std::string& name, HighsInt& rowidx,
+  auto parseName = [this](const StrView& name, HighsInt& rowidx,
                           bool& has_entry) {
-    auto mit = rowname2idx.find(name);
+    auto mit = rowname2idx.find(nameKey(name));
 
     assert(mit != rowname2idx.end());
     rowidx = mit->second;
@@ -1113,13 +1230,13 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
   size_t report_ignored_row_name_frequency = 1;
   size_t num_ignored_duplicate_rhs = 0;
   size_t report_ignored_duplicate_rhs_frequency = 1;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
     size_t begin = 0;
     size_t end = 0;
-    std::string word;
+    StrView word;
     HMpsFF::Parsekey key = checkFirstWord(strline, begin, end, word);
 
     // start of new section?
@@ -1139,28 +1256,25 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
     // Ignore lack of name for SIF format;
     // we know we have this case when "word" is a row name
     if ((key == Parsekey::kNone) && (key != Parsekey::kRhs) &&
-        (rowname2idx.find(word) != rowname2idx.end())) {
+        (rowname2idx.find(nameKey(word)) != rowname2idx.end())) {
       end = begin;
     }
 
     HighsInt rowidx;
 
-    std::string marker = first_word(strline, end);
-    size_t end_marker = first_word_end(strline, end);
+    size_t end_marker;
+    StrView marker = nextWord(strline, end, end_marker);
 
     // here marker is the row name and end marks its end
-    word = "";
-    word = first_word(strline, end_marker);
-    end = first_word_end(strline, end_marker);
+    word = nextWord(strline, end_marker, end);
 
-    if (word == "") {
-      trim(marker);
+    if (word.empty()) {
       highsLogUser(log_options_, HighsLogType::kError,
-                   "No bound given for row \"%s\"\n", marker.c_str());
+                   "No bound given for row \"%s\"\n", marker.str().c_str());
       return HMpsFF::Parsekey::kFail;
     }
 
-    auto mit = rowname2idx.find(marker);
+    auto mit = rowname2idx.find(nameKey(marker));
 
     // SIF format sometimes has the name of the MPS file
     // prepended to the RHS entry; remove it here if
@@ -1170,16 +1284,14 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
       if (marker == mps_name) {
         marker = word;
         end_marker = end;
-        word = "";
-        word = first_word(strline, end_marker);
-        end = first_word_end(strline, end_marker);
-        if (word == "") {
-          trim(marker);
+        word = nextWord(strline, end_marker, end);
+        if (word.empty()) {
           highsLogUser(log_options_, HighsLogType::kError,
-                       "No bound given for SIF row \"%s\"\n", marker.c_str());
+                       "No bound given for SIF row \"%s\"\n",
+                       marker.str().c_str());
           return HMpsFF::Parsekey::kFail;
         }
-        mit = rowname2idx.find(marker);
+        mit = rowname2idx.find(nameKey(marker));
       }
     }
 
@@ -1188,7 +1300,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
       if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
         highsLogUser(log_options_, HighsLogType::kWarning,
                      "Row name \"%s\" in RHS section is not defined: ignored\n",
-                     marker.c_str());
+                     marker.str().c_str());
         report_ignored_row_name_frequency *= 2;
       }
     } else {
@@ -1203,56 +1315,52 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
           highsLogUser(log_options_, HighsLogType::kWarning,
                        "Row name \"%s\" in RHS section has duplicate value %g: "
                        "ignored\n",
-                       marker.c_str(), value);
+                       marker.str().c_str(), value);
           report_ignored_duplicate_rhs_frequency *= 2;
         }
       } else {
         if (value_status == kDoubleStatusNan ||
             value_status == kDoubleStatusIllegal) {
           highsLogUser(log_options_, HighsLogType::kError,
-                       "Illegal RHS (%s) for row \"%s\"\n", word.c_str(),
-                       marker.c_str());
+                       "Illegal RHS (%s) for row \"%s\"\n", word.str().c_str(),
+                       marker.str().c_str());
           return HMpsFF::Parsekey::kFail;
         }
         addRhs(value, rowidx);
       }
     }
 
-    if (!is_end(strline, end)) {
+    if (!isEnd(strline, end)) {
       // parse second coefficient
-      marker = first_word(strline, end);
-      if (word == "") {
-        trim(marker);
+      marker = nextWord(strline, end, end_marker);
+      if (word.empty()) {
         highsLogUser(log_options_, HighsLogType::kError,
                      "No coefficient given for rhs of row \"%s\"\n",
-                     marker.c_str());
+                     marker.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
-      end_marker = first_word_end(strline, end);
 
       // here marker is the row name and end marks its end
-      word = "";
       end_marker++;
-      word = first_word(strline, end_marker);
-      end = first_word_end(strline, end_marker);
+      word = nextWord(strline, end_marker, end);
 
       // Check for spurious data
-      if (!is_end(strline, end)) {
+      if (!isEnd(strline, end)) {
         highsLogUser(log_options_, HighsLogType::kError,
                      "Spurious data \"%s\" at the end of line \"%s\" in the "
                      "RHS section\n",
-                     strline.substr(end).c_str(), strline.c_str());
+                     strline.substr(end).str().c_str(), strline.str().c_str());
         return Parsekey::kFail;
       }
 
-      auto mit = rowname2idx.find(marker);
+      auto mit = rowname2idx.find(nameKey(marker));
       if (mit == rowname2idx.end()) {
         num_ignored_row_name++;
         if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
           highsLogUser(
               log_options_, HighsLogType::kWarning,
               "Row name \"%s\" in RHS section is not defined: ignored\n",
-              marker.c_str());
+              marker.str().c_str());
           report_ignored_row_name_frequency *= 2;
         }
         continue;
@@ -1269,15 +1377,15 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
           highsLogUser(log_options_, HighsLogType::kWarning,
                        "Row name \"%s\" in RHS section has duplicate value %g: "
                        "ignored\n",
-                       marker.c_str(), value);
+                       marker.str().c_str(), value);
           report_ignored_duplicate_rhs_frequency *= 2;
         }
       } else {
         if (value_status == kDoubleStatusNan ||
             value_status == kDoubleStatusIllegal) {
           highsLogUser(log_options_, HighsLogType::kError,
-                       "Illegal RHS (%s) for row \"%s\"\n", word.c_str(),
-                       marker.c_str());
+                       "Illegal RHS (%s) for row \"%s\"\n", word.str().c_str(),
+                       marker.str().c_str());
           return HMpsFF::Parsekey::kFail;
         }
         addRhs(value, rowidx);
@@ -1287,8 +1395,8 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
   return failureInSection("RHS");
 }
 
-HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
-  std::string strline, word;
+HMpsFF::Parsekey HMpsFF::parseBounds(MpsLineReader& reader) {
+  StrView strline;
 
   HighsInt num_mi = 0;
   HighsInt num_pl = 0;
@@ -1308,13 +1416,13 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
   size_t report_ignored_duplicate_bound_frequency = 1;
   size_t num_fractional_integer_bound = 0;
   size_t report_fractional_integer_bound_frequency = 1;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
     size_t begin = 0;
     size_t end = 0;
-    std::string word;
+    StrView word;
     HMpsFF::Parsekey key = checkFirstWord(strline, begin, end, word);
 
     // start of new section?
@@ -1371,7 +1479,7 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
     bool is_integral = false;
     bool is_semi = false;
     bool is_defaultbound = false;
-    const std::string bound_type = word;
+    const StrView bound_type = word;
     if (word == "UP")  // lower bound
       is_ub = true;
     else if (word == "LO")  // upper bound
@@ -1424,27 +1532,25 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
       is_semi = true;
       num_sc++;
     } else {
-      trim(word);
       highsLogUser(log_options_, HighsLogType::kError,
                    "Entry in BOUNDS section of MPS file is of type \"%s\"\n",
-                   word.c_str());
+                   word.str().c_str());
       return HMpsFF::Parsekey::kFail;
     }
 
-    std::string bound_name = first_word(strline, end);
-    size_t end_bound_name = first_word_end(strline, end);
+    size_t end_bound_name;
+    StrView bound_name = nextWord(strline, end, end_bound_name);
 
-    std::string marker;
+    StrView marker;
     size_t end_marker;
-    if (colname2idx.find(bound_name) != colname2idx.end()) {
+    if (colname2idx.find(nameKey(bound_name)) != colname2idx.end()) {
       // SIF format might not have the bound name, so skip
       // it here if we found the marker instead
       marker = bound_name;
       end_marker = end_bound_name;
     } else {
       // The first word is the bound name, which should be ignored.
-      marker = first_word(strline, end_bound_name);
-      end_marker = first_word_end(strline, end_bound_name);
+      marker = nextWord(strline, end_bound_name, end_marker);
     }
 
     // BOUNDS: get column index from name, without adding new column
@@ -1469,7 +1575,7 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
             log_options_, HighsLogType::kWarning,
             "Column name \"%s\" in BOUNDS section has duplicate %s bound "
             "definition: ignored\n",
-            marker.c_str(), is_lb ? "lower" : "upper");
+            marker.str().c_str(), is_lb ? "lower" : "upper");
         report_ignored_duplicate_bound_frequency *= 2;
       }
       continue;
@@ -1481,11 +1587,10 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
       // binary: BV
       {
         if (!is_lb || !is_ub) {
-          trim(marker);
           highsLogUser(log_options_, HighsLogType::kError,
                        "BV row %s but [is_lb, is_ub] = [%1" HIGHSINT_FORMAT
                        ", %1" HIGHSINT_FORMAT "]\n",
-                       marker.c_str(), is_lb, is_ub);
+                       marker.str().c_str(), is_lb, is_ub);
           assert(is_lb && is_ub);
           return HMpsFF::Parsekey::kFail;
         }
@@ -1507,15 +1612,12 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
     }
     // Bounds now are UP, LO, FX, LI, UI, SI or SC
     // here marker is the col name and end marks its end
-    word = "";
-    word = first_word(strline, end_marker);
-    end = first_word_end(strline, end_marker);
+    word = nextWord(strline, end_marker, end);
 
-    if (word == "") {
-      trim(marker);
+    if (word.empty()) {
       highsLogUser(log_options_, HighsLogType::kError,
-                   "No bound given for %s row \"%s\"\n", bound_type.c_str(),
-                   marker.c_str());
+                   "No bound given for %s row \"%s\"\n",
+                   bound_type.str().c_str(), marker.str().c_str());
       return HMpsFF::Parsekey::kFail;
     }
     double value;
@@ -1524,7 +1626,7 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
         value_status == kDoubleStatusIllegal) {
       highsLogUser(log_options_, HighsLogType::kError,
                    "Illegal coefficient (%s) for bound on column \"%s\"\n",
-                   word.c_str(), marker.c_str());
+                   word.str().c_str(), marker.str().c_str());
       return HMpsFF::Parsekey::kFail;
     }
     if (is_integral) {
@@ -1539,7 +1641,7 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
             0) {
           highsLogUser(log_options_, HighsLogType::kWarning,
                        "Bound for LI/UI/SI column \"%s\" is %g: not integer\n",
-                       marker.c_str(), value);
+                       marker.str().c_str(), value);
           report_fractional_integer_bound_frequency *= 2;
         }
       }
@@ -1555,11 +1657,11 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
       col_integrality[colidx] = HighsVarType::kSemiContinuous;
     }
     // Check for spurious data
-    if (!is_end(strline, end)) {
+    if (!isEnd(strline, end)) {
       highsLogUser(log_options_, HighsLogType::kError,
                    "Spurious data \"%s\" at the end of line \"%s\" in the "
                    "BOUNDS section\n",
-                   strline.substr(end).c_str(), strline.c_str());
+                   strline.substr(end).str().c_str(), strline.str().c_str());
       return Parsekey::kFail;
     }
     // Assign the bounds that have been read
@@ -1577,11 +1679,11 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
   return failureInSection("BOUNDS");
 }
 
-HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
-  std::string strline, word;
+HMpsFF::Parsekey HMpsFF::parseRanges(MpsLineReader& reader) {
+  StrView strline;
 
-  auto parseName = [this](const std::string& name, HighsInt& rowidx) {
-    auto mit = rowname2idx.find(name);
+  auto parseName = [this](const StrView& name, HighsInt& rowidx) {
+    auto mit = rowname2idx.find(nameKey(name));
 
     assert(mit != rowname2idx.end());
     rowidx = mit->second;
@@ -1610,12 +1712,12 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
   size_t report_ignored_row_name_frequency = 1;
   size_t num_ignored_duplicate_range = 0;
   size_t report_ignored_duplicate_range_frequency = 1;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
     size_t begin, end;
-    std::string word;
+    StrView word;
     HMpsFF::Parsekey key = checkFirstWord(strline, begin, end, word);
 
     if (key != Parsekey::kNone) {
@@ -1634,29 +1736,26 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
 
     HighsInt rowidx;
 
-    std::string marker = first_word(strline, end);
-    size_t end_marker = first_word_end(strline, end);
+    size_t end_marker;
+    StrView marker = nextWord(strline, end, end_marker);
 
     // here marker is the row name and end marks its end
-    word = "";
-    word = first_word(strline, end_marker);
-    end = first_word_end(strline, end_marker);
+    word = nextWord(strline, end_marker, end);
 
-    if (word == "") {
-      trim(marker);
+    if (word.empty()) {
       highsLogUser(log_options_, HighsLogType::kError,
-                   "No range given for row \"%s\"\n", marker.c_str());
+                   "No range given for row \"%s\"\n", marker.str().c_str());
       return HMpsFF::Parsekey::kFail;
     }
 
-    auto mit = rowname2idx.find(marker);
+    auto mit = rowname2idx.find(nameKey(marker));
     if (mit == rowname2idx.end()) {
       num_ignored_row_name++;
       if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
         highsLogUser(
             log_options_, HighsLogType::kWarning,
             "Row name \"%s\" in RANGES section is not defined: ignored\n",
-            marker.c_str());
+            marker.str().c_str());
         report_ignored_row_name_frequency *= 2;
       }
     } else {
@@ -1667,7 +1766,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
           highsLogUser(
               log_options_, HighsLogType::kWarning,
               "Row name \"%s\" in RANGES section is not valid: ignored\n",
-              marker.c_str());
+              marker.str().c_str());
           report_ignored_row_name_frequency *= 2;
         }
       } else {
@@ -1681,15 +1780,15 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
             highsLogUser(log_options_, HighsLogType::kWarning,
                          "Row name \"%s\" in RANGES section has duplicate "
                          "value %g: ignored\n",
-                         marker.c_str(), value);
+                         marker.str().c_str(), value);
             report_ignored_duplicate_range_frequency *= 2;
           }
         } else {
           if (value_status == kDoubleStatusNan ||
               value_status == kDoubleStatusIllegal) {
             highsLogUser(log_options_, HighsLogType::kError,
-                         "Illegal range (%s) for row \"%s\"\n", word.c_str(),
-                         marker.c_str());
+                         "Illegal range (%s) for row \"%s\"\n",
+                         word.str().c_str(), marker.str().c_str());
             return HMpsFF::Parsekey::kFail;
           }
           addRhs(value, rowidx);
@@ -1697,30 +1796,27 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
       }
     }
 
-    if (!is_end(strline, end)) {
-      std::string marker = first_word(strline, end);
-      size_t end_marker = first_word_end(strline, end);
+    if (!isEnd(strline, end)) {
+      size_t end_marker;
+      StrView marker = nextWord(strline, end, end_marker);
 
       // here marker is the row name and end marks its end
-      word = "";
-      word = first_word(strline, end_marker);
-      end = first_word_end(strline, end_marker);
+      word = nextWord(strline, end_marker, end);
 
-      if (word == "") {
-        trim(marker);
+      if (word.empty()) {
         highsLogUser(log_options_, HighsLogType::kError,
-                     "No range given for row \"%s\"\n", marker.c_str());
+                     "No range given for row \"%s\"\n", marker.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
 
-      auto mit = rowname2idx.find(marker);
+      auto mit = rowname2idx.find(nameKey(marker));
       if (mit == rowname2idx.end()) {
         num_ignored_row_name++;
         if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
           highsLogUser(
               log_options_, HighsLogType::kWarning,
               "Row name \"%s\" in RANGES section is not defined: ignored\n",
-              marker.c_str());
+              marker.str().c_str());
           report_ignored_row_name_frequency *= 2;
         }
       } else {
@@ -1731,7 +1827,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
             highsLogUser(
                 log_options_, HighsLogType::kWarning,
                 "Row name \"%s\" in RANGES section is not valid: ignored\n",
-                marker.c_str());
+                marker.str().c_str());
             report_ignored_row_name_frequency *= 2;
           }
         } else {
@@ -1745,15 +1841,15 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
               highsLogUser(log_options_, HighsLogType::kWarning,
                            "Row name \"%s\" in RANGES section has duplicate "
                            "value %g: ignored\n",
-                           marker.c_str(), value);
+                           marker.str().c_str(), value);
               report_ignored_duplicate_range_frequency *= 2;
             }
           } else {
             if (value_status == kDoubleStatusNan ||
                 value_status == kDoubleStatusIllegal) {
               highsLogUser(log_options_, HighsLogType::kError,
-                           "Illegal range (%s) for row \"%s\"\n", word.c_str(),
-                           marker.c_str());
+                           "Illegal range (%s) for row \"%s\"\n",
+                           word.str().c_str(), marker.str().c_str());
               return HMpsFF::Parsekey::kFail;
             }
             addRhs(value, rowidx);
@@ -1761,11 +1857,11 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
         }
       }
       // Check for spurious data
-      if (!is_end(strline, end)) {
+      if (!isEnd(strline, end)) {
         highsLogUser(log_options_, HighsLogType::kError,
                      "Spurious data \"%s\" at the end of line \"%s\" in the "
                      "RANGES section\n",
-                     strline.substr(end).c_str(), strline.c_str());
+                     strline.substr(end).str().c_str(), strline.str().c_str());
         return Parsekey::kFail;
       }
     }
@@ -1774,23 +1870,23 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
   return failureInSection("RANGES");
 }
 
-typename HMpsFF::Parsekey HMpsFF::parseHessian(std::istream& file,
+typename HMpsFF::Parsekey HMpsFF::parseHessian(MpsLineReader& reader,
                                                const HMpsFF::Parsekey keyword) {
   assert(keyword == HMpsFF::Parsekey::kQuadobj ||
          keyword == HMpsFF::Parsekey::kQmatrix);
   const std::string section_name =
       keyword == HMpsFF::Parsekey::kQuadobj ? "QUADOBJ" : "QMATRIX";
-  return parseQuadMatrix(file, section_name, q_entries);
+  return parseQuadMatrix(reader, section_name, q_entries);
 }
 
 typename HMpsFF::Parsekey HMpsFF::parseQuadRows(
-    std::istream& file, const HMpsFF::Parsekey keyword) {
+    MpsLineReader& reader, const HMpsFF::Parsekey keyword) {
   assert(keyword == HMpsFF::Parsekey::kQsection ||
          keyword == HMpsFF::Parsekey::kQcmatrix);
   const std::string section_name =
       keyword == HMpsFF::Parsekey::kQsection ? "QSECTION" : "QCMATRIX";
-  std::string strline;
-  std::string col_name;
+  StrView strline;
+  StrView col_name;
   HighsInt rowidx;  // index of quadratic row
 
   // Get row name from section argument
@@ -1812,7 +1908,7 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadRows(
     }
     // read lines until start of new section
     bool skip;
-    while (getMpsLine(file, strline, skip)) {
+    while (getMpsLine(reader, strline, skip)) {
       if (skip) continue;
       if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
@@ -1838,11 +1934,11 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadRows(
   assert(rowidx == -1 || qrows_entries.size() == static_cast<size_t>(num_row));
 
   auto& qentries = (rowidx == -1 ? q_entries : qrows_entries[rowidx]);
-  return parseQuadMatrix(file, section_name, qentries);
+  return parseQuadMatrix(reader, section_name, qentries);
 }
 
 typename HMpsFF::Parsekey HMpsFF::parseQuadMatrix(
-    std::istream& file, const std::string& section_name,
+    MpsLineReader& reader, const std::string& section_name,
     std::vector<Triplet>& q_entries) {
   // Store all nonzeros in the section. QMATRIX/QCMATRIX should have
   // all entries, whereas every off-diagonal QUADOBJ/QSECTION entry
@@ -1850,16 +1946,16 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadMatrix(
   // explicitly to unify the record regardless of section
   const bool triangular =
       section_name == "QUADOBJ" || section_name == "QSECTION";
-  std::string strline;
-  std::string col_name;
-  std::string row_name;
-  std::string coeff_name;
+  StrView strline;
+  StrView col_name;
+  StrView row_name;
+  StrView coeff_name;
   size_t end_row_name;
   size_t end_coeff_name;
   HighsInt colidx, rowidx;
 
   bool skip;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
@@ -1881,23 +1977,18 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadMatrix(
     // Loop over the maximum of two entries per row of the file
     for (int entry = 0; entry < 2; entry++) {
       // Get the row name
-      row_name = "";
-      row_name = first_word(strline, end);
-      end_row_name = first_word_end(strline, end);
+      row_name = nextWord(strline, end, end_row_name);
 
-      if (row_name == "") break;
+      if (row_name.empty()) break;
 
-      coeff_name = "";
-      coeff_name = first_word(strline, end_row_name);
-      end_coeff_name = first_word_end(strline, end_row_name);
+      coeff_name = nextWord(strline, end_row_name, end_coeff_name);
 
-      if (coeff_name == "") {
-        trim(row_name);
-        trim(col_name);
+      if (coeff_name.empty()) {
         highsLogUser(
             log_options_, HighsLogType::kError,
             "%s has no coefficient for entry \"%s\" in column \"%s\"\n",
-            section_name.c_str(), row_name.c_str(), col_name.c_str());
+            section_name.c_str(), row_name.str().c_str(),
+            col_name.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
 
@@ -1910,7 +2001,8 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadMatrix(
         highsLogUser(log_options_, HighsLogType::kError,
                      "Illegal coefficient (%s) for entry \"%s\" in column "
                      "\"%s\" of Hessian\n",
-                     coeff_name.c_str(), row_name.c_str(), col_name.c_str());
+                     coeff_name.str().c_str(), row_name.str().c_str(),
+                     col_name.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
       if (coeff) {
@@ -1929,7 +2021,7 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadMatrix(
         highsLogUser(log_options_, HighsLogType::kError,
                      "Spurious data \"%s\" at the end of line \"%s\" in the "
                      "QMATRIX/QCMATRIX/QUADOBJ/QSECTION section\n",
-                     strline.substr(end).c_str(), strline.c_str());
+                     strline.substr(end).str().c_str(), strline.str().c_str());
         return Parsekey::kFail;
       }
     }
@@ -1938,7 +2030,7 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadMatrix(
   return failureInSection("QMATRIX/QCMATRIX/QUADOBJ/QSECTION");
 }
 
-typename HMpsFF::Parsekey HMpsFF::parseCones(std::istream& file) {
+typename HMpsFF::Parsekey HMpsFF::parseCones(MpsLineReader& reader) {
   size_t end = 0;
 
   // first argument should be cone name
@@ -2003,14 +2095,14 @@ typename HMpsFF::Parsekey HMpsFF::parseCones(std::istream& file) {
   cone_entries.push_back(std::vector<HighsInt>());
 
   // now parse the cone entries: one column per line
-  std::string strline;
+  StrView strline;
   bool skip;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
     size_t begin;
-    std::string colname;
+    StrView colname;
     HMpsFF::Parsekey key = checkFirstWord(strline, begin, end, colname);
 
     if (key != Parsekey::kNone) {
@@ -2030,17 +2122,17 @@ typename HMpsFF::Parsekey HMpsFF::parseCones(std::istream& file) {
   return failureInSection("CONES");
 }
 
-typename HMpsFF::Parsekey HMpsFF::parseSos(std::istream& file,
+typename HMpsFF::Parsekey HMpsFF::parseSos(MpsLineReader& reader,
                                            const HMpsFF::Parsekey keyword) {
-  std::string strline, word;
+  StrView strline;
 
   bool skip;
-  while (getMpsLine(file, strline, skip)) {
+  while (getMpsLine(reader, strline, skip)) {
     if (skip) continue;
     if (timeout()) return HMpsFF::Parsekey::kTimeout;
 
     size_t begin, end;
-    std::string word;
+    StrView word;
     HMpsFF::Parsekey key = checkFirstWord(strline, begin, end, word);
 
     if (key != Parsekey::kNone) {
@@ -2051,7 +2143,7 @@ typename HMpsFF::Parsekey HMpsFF::parseSos(std::istream& file,
 
     if (word == "S1" || word == "S2") {
       /* a new SOS is starting */
-      std::string sosname = first_word(strline, end);
+      StrView sosname = nextWord(strline, end);
 
       if (sosname.empty()) {
         highsLogUser(log_options_, HighsLogType::kError,
@@ -2060,7 +2152,7 @@ typename HMpsFF::Parsekey HMpsFF::parseSos(std::istream& file,
       }
 
       sos_type.push_back(word[1] == '1' ? 1 : 2);
-      sos_name.push_back(sosname);
+      sos_name.push_back(sosname.str());
       sos_entries.push_back(std::vector<std::pair<HighsInt, double> >());
       continue;
     }
@@ -2069,14 +2161,13 @@ typename HMpsFF::Parsekey HMpsFF::parseSos(std::istream& file,
      * word is currently the column name and there may be a weight following
      */
     if (sos_entries.empty()) {
-      trim(strline);
       highsLogUser(log_options_, HighsLogType::kError,
                    "SOS type specification missing before %s.\n",
-                   strline.c_str());
+                   strline.str().c_str());
       return HMpsFF::Parsekey::kFail;
     }
 
-    std::string colname;
+    StrView colname;
 
     if (keyword == HMpsFF::Parsekey::kSos) {
       // first word is column index
@@ -2085,22 +2176,19 @@ typename HMpsFF::Parsekey HMpsFF::parseSos(std::istream& file,
       // first word is SOS name, second word is colname, third word is weight
       // we expect SOS definitions to be contiguous for now
       if (word != sos_name.back()) {
-        trim(word);
         highsLogUser(log_options_, HighsLogType::kError,
                      "SOS specification for SOS %s mixed with SOS %s. This is "
                      "currently not supported.\n",
-                     sos_name.back().c_str(), word.c_str());
+                     sos_name.back().c_str(), word.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
-      if (is_end(strline, end)) {
-        trim(strline);
+      if (isEnd(strline, end)) {
         highsLogUser(log_options_, HighsLogType::kError,
                      "Missing variable in SOS specification line %s.\n",
-                     strline.c_str());
+                     strline.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
-      colname = first_word(strline, end);
-      end = first_word_end(strline, end);
+      colname = nextWord(strline, end, end);
     }
 
     // colname -> colidx
@@ -2110,13 +2198,13 @@ typename HMpsFF::Parsekey HMpsFF::parseSos(std::istream& file,
 
     // last word is weight, allow to omit
     double weight = 0.0;
-    if (!is_end(strline, end)) {
-      word = first_word(strline, end);
+    if (!isEnd(strline, end)) {
+      word = nextWord(strline, end);
       HighsInt value_status = wordIsFiniteDouble(word, weight);
       if (value_status) {
         highsLogUser(log_options_, HighsLogType::kError,
                      "Illegal SOS weight (%s) for column \"%s\"\n",
-                     word.c_str(), colname.c_str());
+                     word.str().c_str(), colname.str().c_str());
         return HMpsFF::Parsekey::kFail;
       }
     }

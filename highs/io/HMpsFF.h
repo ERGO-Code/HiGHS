@@ -53,6 +53,70 @@ using time_point = wall_clock::time_point;
 
 double getWallTime();
 
+// Non-owning view of characters held elsewhere: a line in the
+// MpsLineReader buffer, or a word in that line. HiGHS is C++11, so
+// std::string_view is not available. A view into the reader buffer
+// is valid only until the next line is read.
+class StrView {
+ public:
+  StrView() : data_(nullptr), size_(0) {}
+  StrView(const char* data, size_t size) : data_(data), size_(size) {}
+  StrView(const std::string& s) : data_(s.data()), size_(s.size()) {}
+
+  const char* data() const { return data_; }
+  size_t size() const { return size_; }
+  size_t length() const { return size_; }
+  bool empty() const { return size_ == 0; }
+  char operator[](size_t i) const { return data_[i]; }
+  StrView substr(size_t pos, size_t count = std::string::npos) const {
+    if (pos > size_) pos = size_;
+    return StrView(data_ + pos, std::min(count, size_ - pos));
+  }
+  std::string str() const { return std::string(data_, size_); }
+  bool equals(const char* s, size_t n) const {
+    return size_ == n && (n == 0 || std::memcmp(data_, s, n) == 0);
+  }
+
+ private:
+  const char* data_;
+  size_t size_;
+};
+
+inline bool operator==(const StrView& a, const StrView& b) {
+  return a.equals(b.data(), b.size());
+}
+inline bool operator==(const StrView& a, const std::string& b) {
+  return a.equals(b.data(), b.size());
+}
+inline bool operator==(const StrView& a, const char* b) {
+  return a.equals(b, std::strlen(b));
+}
+inline bool operator!=(const StrView& a, const StrView& b) { return !(a == b); }
+inline bool operator!=(const StrView& a, const std::string& b) {
+  return !(a == b);
+}
+inline bool operator!=(const StrView& a, const char* b) { return !(a == b); }
+
+// Reads an input stream in large blocks and hands out each line as a
+// view into the block, without the trailing '\n'. Only a line that
+// straddles two blocks is copied, into carry_.
+class MpsLineReader {
+ public:
+  explicit MpsLineReader(std::istream& in) : in_(in), buffer_(kBlockBytes) {}
+  bool getLine(StrView& line);
+
+ private:
+  static const size_t kBlockBytes = size_t{1} << 20;
+  std::istream& in_;
+  std::vector<char> buffer_;
+  size_t pos_ = 0;
+  size_t len_ = 0;
+  std::string carry_;
+  bool clear_carry_ = false;
+  bool done_ = false;
+  bool refill();
+};
+
 class HMpsFF {
  public:
   HMpsFF(const HighsLogOptions& log_options) : log_options_(log_options) {}
@@ -191,41 +255,48 @@ class HMpsFF {
 
   mutable std::string section_args;
 
+  // Reused buffer holding a name while it is looked up in rowname2idx
+  // or colname2idx, so that lookups do not allocate
+  std::string name_key_;
+  const std::string& nameKey(const StrView& name) {
+    name_key_.assign(name.data(), name.size());
+    return name_key_;
+  }
+
   bool timeout();
-  bool getMpsLine(std::istream& file, std::string& strline, bool& skip);
+  bool getMpsLine(MpsLineReader& reader, StrView& strline, bool& skip);
 
   FreeFormatParserReturnCode parse(const std::string& filename);
   // Checks first word of strline and wraps it by it_begin and it_end
-  HMpsFF::Parsekey checkFirstWord(std::string& strline, size_t& start,
-                                  size_t& end, std::string& word) const;
+  HMpsFF::Parsekey checkFirstWord(const StrView& strline, size_t& start,
+                                  size_t& end, StrView& word) const;
 
   // Get index of column from column name, possibly adding new column
   // if no index is found
-  HighsInt getColIdx(const std::string& colname, const bool add_if_new = true);
+  HighsInt getColIdx(const StrView& colname, const bool add_if_new = true);
 
-  HMpsFF::Parsekey parseDefault(std::istream& file);
-  HMpsFF::Parsekey parseObjsense(std::istream& file);
-  HMpsFF::Parsekey parseRows(std::istream& file);
-  HMpsFF::Parsekey parseCols(std::istream& file);
-  HMpsFF::Parsekey parseRhs(std::istream& file);
-  HMpsFF::Parsekey parseRanges(std::istream& file);
-  HMpsFF::Parsekey parseBounds(std::istream& file);
-  HMpsFF::Parsekey parseHessian(std::istream& file,
+  HMpsFF::Parsekey parseDefault(MpsLineReader& reader);
+  HMpsFF::Parsekey parseObjsense(MpsLineReader& reader);
+  HMpsFF::Parsekey parseRows(MpsLineReader& reader);
+  HMpsFF::Parsekey parseCols(MpsLineReader& reader);
+  HMpsFF::Parsekey parseRhs(MpsLineReader& reader);
+  HMpsFF::Parsekey parseRanges(MpsLineReader& reader);
+  HMpsFF::Parsekey parseBounds(MpsLineReader& reader);
+  HMpsFF::Parsekey parseHessian(MpsLineReader& reader,
                                 const HMpsFF::Parsekey keyword);
-  HMpsFF::Parsekey parseQuadRows(std::istream& file,
+  HMpsFF::Parsekey parseQuadRows(MpsLineReader& reader,
                                  const HMpsFF::Parsekey keyword);
-  HMpsFF::Parsekey parseQuadMatrix(std::istream& file,
+  HMpsFF::Parsekey parseQuadMatrix(MpsLineReader& reader,
                                    const std::string& section_name,
                                    std::vector<Triplet>& q_entries);
 
-  HMpsFF::Parsekey parseCones(std::istream& file);
-  HMpsFF::Parsekey parseSos(std::istream& file, const HMpsFF::Parsekey keyword);
+  HMpsFF::Parsekey parseCones(MpsLineReader& reader);
+  HMpsFF::Parsekey parseSos(MpsLineReader& reader,
+                            const HMpsFF::Parsekey keyword);
 
   bool cannotParseSection(const HMpsFF::Parsekey keyword) const;
   HMpsFF::Parsekey failureInSection(const std::string& section) const;
   bool allZeroed(const std::vector<double>& value);
-  double getValue(const std::string& word, bool& is_nan,
-                  const HighsInt id = -1) const;
 };
 
 }  // namespace free_format_parser
