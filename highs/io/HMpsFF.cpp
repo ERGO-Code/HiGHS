@@ -863,11 +863,8 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(MpsLineReader& reader) {
   col_value.assign(num_row, 0);
   col_index.resize(num_row);
 
-  auto parseName = [&rowidx, this](const StrView& name) {
-    auto mit = rowname2idx.find(nameKey(name));
-
-    assert(mit != rowname2idx.end());
-    rowidx = mit->second;
+  auto parseName = [&rowidx, this](const HighsInt idx) {
+    rowidx = idx;
 
     if (rowidx >= 0)
       this->num_nz++;
@@ -1055,7 +1052,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(MpsLineReader& reader) {
         return HMpsFF::Parsekey::kFail;
       }
       if (value) {
-        parseName(marker);  // rowidx set and num_nz incremented
+        parseName(mit->second);  // rowidx set and num_nz incremented
         if (rowidx >= 0) {
           if (col_value[rowidx]) {
             // Ignore duplicate entry
@@ -1138,7 +1135,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(MpsLineReader& reader) {
         return HMpsFF::Parsekey::kFail;
       }
       if (value) {
-        parseName(marker);  // rowidx set and num_nz incremented
+        parseName(mit->second);  // rowidx set and num_nz incremented
         if (rowidx >= 0) {
           if (col_value[rowidx]) {
             // Ignore duplicate entry
@@ -1184,12 +1181,9 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(MpsLineReader& reader) {
 HMpsFF::Parsekey HMpsFF::parseRhs(MpsLineReader& reader) {
   StrView strline;
 
-  auto parseName = [this](const StrView& name, HighsInt& rowidx,
+  auto parseName = [this](const HighsInt idx, HighsInt& rowidx,
                           bool& has_entry) {
-    auto mit = rowname2idx.find(nameKey(name));
-
-    assert(mit != rowname2idx.end());
-    rowidx = mit->second;
+    rowidx = idx;
 
     assert(rowidx < num_row);
 
@@ -1306,7 +1300,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(MpsLineReader& reader) {
     } else {
       double value;
       HighsInt value_status = wordIsFiniteDouble(word, value);
-      parseName(marker, rowidx, has_entry);
+      parseName(mit->second, rowidx, has_entry);
       if (has_entry) {
         num_ignored_duplicate_rhs++;
         if (num_ignored_duplicate_rhs %
@@ -1366,7 +1360,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(MpsLineReader& reader) {
         continue;
       };
 
-      parseName(marker, rowidx, has_entry);
+      parseName(mit->second, rowidx, has_entry);
       double value;
       HighsInt value_status = wordIsFiniteDouble(word, value);
       if (has_entry) {
@@ -1682,12 +1676,8 @@ HMpsFF::Parsekey HMpsFF::parseBounds(MpsLineReader& reader) {
 HMpsFF::Parsekey HMpsFF::parseRanges(MpsLineReader& reader) {
   StrView strline;
 
-  auto parseName = [this](const StrView& name, HighsInt& rowidx) {
-    auto mit = rowname2idx.find(nameKey(name));
-
-    assert(mit != rowname2idx.end());
-    rowidx = mit->second;
-
+  auto parseName = [this](const HighsInt idx, HighsInt& rowidx) {
+    rowidx = idx;
     assert(rowidx < num_row);
   };
 
@@ -1759,7 +1749,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(MpsLineReader& reader) {
         report_ignored_row_name_frequency *= 2;
       }
     } else {
-      parseName(marker, rowidx);
+      parseName(mit->second, rowidx);
       if (rowidx < 0) {
         num_ignored_row_name++;
         if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
@@ -1820,7 +1810,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(MpsLineReader& reader) {
           report_ignored_row_name_frequency *= 2;
         }
       } else {
-        parseName(marker, rowidx);
+        parseName(mit->second, rowidx);
         if (rowidx < 0) {
           num_ignored_row_name++;
           if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
