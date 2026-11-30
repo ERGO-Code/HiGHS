@@ -1932,6 +1932,106 @@ TEST_CASE("MIP-clique-merging-equation-neighbours", "[highs_test_mip_solver]") {
   highs.resetThreadScheduler(true);
 }
 
+TEST_CASE("MIP-clique-merging-skipped-clique-subsumption",
+          "[highs_test_mip_solver]") {
+  // clique merging skips the extension of a clique that cannot be extended,
+  // but it still removes the cliques that the clique contains; such cliques
+  // can arise without new edges, e.g. by fixings
+  const HighsInt ncols = 4;
+  HighsLp lp;
+  lp.num_col_ = ncols;
+  lp.col_cost_.assign(ncols, 0.0);
+  lp.col_lower_.assign(ncols, 0.0);
+  lp.col_upper_.assign(ncols, 1.0);
+  lp.integrality_.assign(ncols, HighsVarType::kInteger);
+  // a redundant row x0 + x1 + x2 + x3 <= 4, since clique merging stops once
+  // the number of clique entries grew by the number of model nonzeros (it
+  // would stop after the first clique without model nonzeros)
+  lp.num_row_ = 1;
+  lp.row_lower_ = {-kHighsInf};
+  lp.row_upper_ = {4.0};
+  lp.a_matrix_.num_col_ = ncols;
+  lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1, 2, 3, 4};
+  lp.a_matrix_.index_ = {0, 0, 0, 0};
+  lp.a_matrix_.value_ = {1.0, 1.0, 1.0, 1.0};
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+
+  auto setupMipSolver = [&](HighsMipSolver& mipsolver) {
+    mipsolver.mipdata_ =
+        std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+    mipsolver.mipdata_->feastol = 1e-6;
+    mipsolver.mipdata_->setupDomainPropagation();
+  };
+
+  // checks that the clique table consists of the clique x0 + x1 + x2 <= 1
+  // only, and that no row was deleted
+  auto checkOnlyClique012 = [&](HighsCliqueTable& cliquetable) {
+    REQUIRE(cliquetable.numCliques() == 1);
+    for (HighsInt col = 0; col < 3; col++)
+      REQUIRE(cliquetable.numCliques(col, 1) == 1);
+    REQUIRE(cliquetable.numCliques(3, 1) == 0);
+    // the only clique contains x0, x1 and x2, and nothing else
+    REQUIRE(cliquetable.findCommonClique({0, 1}, {1, 1}).second == 3);
+    REQUIRE(cliquetable.getDeletedRows().empty());
+  };
+
+  // the row clique x0 + x1 + x2 <= 1 cannot be extended by x3, which is only
+  // adjacent to x0 and x1; fixing x3 to zero makes the clique {x0, x1, x3} a
+  // subset of the row clique, which is removed by the next merging
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    setupMipSolver(mipsolver);
+    HighsCliqueTable& cliquetable = mipsolver.mipdata_->cliquetable;
+    HighsDomain& domain = mipsolver.mipdata_->getDomain();
+    const HighsCliqueTable::CliqueVar rowClique[] = {{0, 1}, {1, 1}, {2, 1}};
+    const HighsCliqueTable::CliqueVar otherClique[] = {{0, 1}, {1, 1}, {3, 1}};
+    cliquetable.doAddClique(rowClique, 3, false, 0);
+    cliquetable.doAddClique(otherClique, 3);
+    cliquetable.runCliqueMerging(domain);
+    REQUIRE(cliquetable.numCliques() == 2);
+    domain.fixCol(3, 0.0);
+    cliquetable.vertexInfeasible(domain, 3, 1);
+    REQUIRE(cliquetable.numCliques() == 2);
+    cliquetable.runCliqueMerging(domain);
+    checkOnlyClique012(cliquetable);
+  }
+
+  // the equation x0 + x1 + x2 = 1 is merged without checking for subsumption,
+  // so the clique {x0, x1} is kept; after a rebuild, the equation does not
+  // stem from a known row anymore and is merged as a table clique, which
+  // removes the clique {x0, x1}
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    setupMipSolver(mipsolver);
+    HighsCliqueTable& cliquetable = mipsolver.mipdata_->cliquetable;
+    HighsDomain& domain = mipsolver.mipdata_->getDomain();
+    const HighsCliqueTable::CliqueVar equation[] = {{0, 1}, {1, 1}, {2, 1}};
+    const HighsCliqueTable::CliqueVar subset[] = {{0, 1}, {1, 1}};
+    cliquetable.doAddClique(equation, 3, true, 0);
+    cliquetable.doAddClique(subset, 2);
+    cliquetable.runCliqueMerging(domain);
+    REQUIRE(cliquetable.numCliques() == 2);
+    presolve::HighsPostsolveStack postsolveStack;
+    postsolveStack.initializeIndexMaps(1, ncols);
+    const std::vector<HighsInt> colIndex = {0, 1, 2, 3};
+    const std::vector<HighsInt> rowIndex = {0};
+    cliquetable.rebuild(ncols, postsolveStack, domain, colIndex, rowIndex);
+    REQUIRE(cliquetable.numCliques() == 2);
+    cliquetable.runCliqueMerging(domain);
+    checkOnlyClique012(cliquetable);
+  }
+
+  highs.resetThreadScheduler(true);
+}
+
 TEST_CASE("issue-3170", "[highs_test_mip_solver]") {
   std::string filename =
       std::string(HIGHS_DIR) + "/check/instances/issue-3170.mps";

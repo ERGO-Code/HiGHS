@@ -2313,7 +2313,7 @@ bool HighsCliqueTable::isInactive(const HighsDomain& globaldom,
 
 void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain,
                                         std::vector<CliqueVar>& clique,
-                                        bool equation) {
+                                        bool equation, bool skipExtension) {
   CliqueVar extensionstart;
   HighsInt numcliques = kHighsIInf;
   iscandidate.resize(invertedHashList.size());
@@ -2355,11 +2355,14 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain,
     }
   };
 
-  invertedHashList[extensionstart.index()].for_each(
-      [&](HighsInt cliqueid) { addCands(cliqueid); });
+  // no candidates if the clique cannot be extended
+  if (!skipExtension) {
+    invertedHashList[extensionstart.index()].for_each(
+        [&](HighsInt cliqueid) { addCands(cliqueid); });
 
-  invertedHashListSizeTwo[extensionstart.index()].for_each(
-      [&](HighsInt cliqueid) { addCands(cliqueid); });
+    invertedHashListSizeTwo[extensionstart.index()].for_each(
+        [&](HighsInt cliqueid) { addCands(cliqueid); });
+  }
 
   HighsInt sizeWithCandidates = clique.size();
   for (HighsInt i = 0; i != sizeWithCandidates; ++i)
@@ -2453,7 +2456,9 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
     HighsInt numclqvars = cliques[k].size();
     assert(numclqvars != 0);
     if (numclqvars == 0) continue;
-    if (skipCliqueMerging(k)) continue;
+    // a clique that cannot be extended gets no extension candidates, but it is
+    // still checked for subsumption
+    const bool skipExtension = skipCliqueExtension(k);
 
     CliqueVar* clqvars = &cliqueentries[cliques[k].start];
 
@@ -2490,11 +2495,14 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
       }
     };
 
-    invertedHashList[extensionstart.index()].for_each(
-        [&](HighsInt cliqueid) { addCands(cliqueid); });
+    // no candidates if the clique cannot be extended
+    if (!skipExtension) {
+      invertedHashList[extensionstart.index()].for_each(
+          [&](HighsInt cliqueid) { addCands(cliqueid); });
 
-    invertedHashListSizeTwo[extensionstart.index()].for_each(
-        [&](HighsInt cliqueid) { addCands(cliqueid); });
+      invertedHashListSizeTwo[extensionstart.index()].for_each(
+          [&](HighsInt cliqueid) { addCands(cliqueid); });
+    }
 
     for (HighsInt i = 0; i != numclqvars; ++i)
       iscandidate[clqvars[i].index()] = false;
@@ -2616,7 +2624,9 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
     for (HighsInt k = 0; k != numcliqueslots; ++k) {
       if (cliques[k].start == -1) continue;
       if (cliques[k].origin != -1) continue;
-      if (skipCliqueMerging(k)) continue;
+      // a clique that cannot be extended gets no extension candidates, but it
+      // is still checked for subsumption
+      const bool skipExtension = skipCliqueExtension(k);
       // if (cliques[k].end - cliques[k].start <= 1000) continue;
 
       // printf("numEntries before: %d\n", numEntries);
@@ -2626,7 +2636,7 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
                            cliqueentries.begin() + cliques[k].end);
       const size_t numclqvars = extensionvars.size();
       removeClique(k);
-      runCliqueMerging(globaldomain, extensionvars);
+      runCliqueMerging(globaldomain, extensionvars, false, skipExtension);
 
       // the clique only gets new edges if it was extended
       if (extensionvars.size() > 1)

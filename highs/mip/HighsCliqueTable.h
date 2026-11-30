@@ -256,9 +256,11 @@ class HighsCliqueTable {
   // literal is fixed to one and the literals that are fixed to zero are deleted
   bool isInactive(const HighsDomain& globaldom, CliqueVar v) const;
 
-  // whether clique merging can skip the clique: it was maximal after it was
-  // merged and none of its literals got a new edge since then
-  bool skipCliqueMerging(HighsInt cliqueid) const {
+  // whether clique merging can skip the extension of the clique: it was
+  // maximal after it was merged and none of its literals got a new edge since
+  // then. the subsumption is not skipped, since other cliques can become
+  // subsets of the clique without a new edge (e.g. by fixings)
+  bool skipCliqueExtension(HighsInt cliqueid) const {
     if (!cliques[cliqueid].maximal) return false;
     for (HighsInt i = cliques[cliqueid].start; i != cliques[cliqueid].end; ++i)
       if (changedLiterals.isChanged(cliqueentries[i])) return false;
@@ -527,7 +529,8 @@ class HighsCliqueTable {
   void runCliqueMerging(HighsDomain& globaldomain);
 
   void runCliqueMerging(HighsDomain& globaldomain,
-                        std::vector<CliqueVar>& clique, bool equation = false);
+                        std::vector<CliqueVar>& clique, bool equation = false,
+                        bool skipExtension = false);
 
   void rebuild(HighsInt ncols,
                const presolve::HighsPostsolveStack& postSolveStack,
