@@ -4,6 +4,13 @@
 
 namespace hipo {
 
+Int64 KktMatrix::heldBytes() const {
+  return vectorBytes(ptrNE) + vectorBytes(rowsNE) + vectorBytes(valNE) +
+         vectorBytes(ptrA_rw) + vectorBytes(idxA_rw) + vectorBytes(corr_A) +
+         vectorBytes(ptrAS) + vectorBytes(rowsAS) + vectorBytes(valAS) +
+         S.heldBytes();
+}
+
 KktMatrix::KktMatrix(const Model& m, const SolverControls& c, Info& i,
                      const Logger& l, const Options& o)
     : model{m}, controls{c}, info{i}, logger{l}, options{o} {}

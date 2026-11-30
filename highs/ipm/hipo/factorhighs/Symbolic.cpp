@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include "FactorHighsSettings.h"
+#include "ipm/hipo/auxiliary/Auxiliary.h"
 
 namespace hipo {
 
@@ -14,19 +15,18 @@ void TreeSchedule::clear() {
   valid = false;
 }
 
-static std::string memoryString(double mem) {
-  std::stringstream ss;
-
-  if (mem < 1024)
-    ss << sci(mem, 0, 1) << " B";
-  else if (mem < 1024 * 1024)
-    ss << sci(mem / 1024, 0, 1) << " KB";
-  else if (mem < 1024 * 1024 * 1024)
-    ss << sci(mem / 1024 / 1024, 0, 1) << " MB";
-  else
-    ss << sci(mem / 1024 / 1024 / 1024, 0, 1) << " GB";
-
-  return ss.str();
+Int64 Symbolic::heldBytes() const {
+  return vectorBytes(iperm_) + vectorBytes(rows_) + vectorBytes(ptr_) +
+         vectorBytes(sn_parent_) + vectorBytes(sn_start_) +
+         vectorBytes(relind_cols_) + vectorBytes(relind_clique_) +
+         vectorBytes(consecutive_sums_) + vectorBytes(pivot_sign_) +
+         vectorBytes(clique_block_start_) +
+         vectorBytes(schedule_solve_.sn_per_task) +
+         vectorBytes(schedule_solve_.task_parent) +
+         vectorBytes(schedule_solve_.first_child) +
+         vectorBytes(schedule_solve_.next_child) + vectorBytes(depth_parity_) +
+         vectorBytes(first_child_) + vectorBytes(next_child_) +
+         vectorBytes(first_child_reverse_) + vectorBytes(next_child_reverse_);
 }
 
 void Symbolic::print(const Logger& logger, bool verbose) const {

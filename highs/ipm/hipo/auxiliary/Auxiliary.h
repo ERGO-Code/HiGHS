@@ -99,6 +99,18 @@ void printTest(const std::vector<T>& v, const std::string s) {
   out_file.close();
 }
 
+// memory held by a vector, and by a vector of vectors, in bytes
+template <typename T>
+Int64 vectorBytes(const std::vector<T>& v) {
+  return v.capacity() * sizeof(T);
+}
+template <typename T>
+Int64 vectorBytes(const std::vector<std::vector<T>>& v) {
+  Int64 bytes = v.capacity() * sizeof(std::vector<T>);
+  for (const std::vector<T>& w : v) bytes += vectorBytes(w);
+  return bytes;
+}
+
 template <typename T>
 void freeVector(std::vector<T>& v) {
   // Give up memory allocated to v.

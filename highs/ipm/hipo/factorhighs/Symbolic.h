@@ -177,6 +177,9 @@ class Symbolic {
   HighsBool depthParity(Int sn) const { return depth_parity_[sn]; }
 
   void print(const Logger& logger, bool verbose = false) const;
+
+  // memory held, in bytes
+  Int64 heldBytes() const;
 };
 
 // Explanation of relative indices:

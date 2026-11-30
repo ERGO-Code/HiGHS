@@ -76,6 +76,9 @@ class Model {
  public:
   Int init(const HighsLp& lp, const HighsHessian& Q);
 
+  // memory held, in bytes
+  Int64 heldBytes() const;
+
   void print(const Logger& logger) const;
 
   void printDense() const;

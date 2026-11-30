@@ -40,6 +40,7 @@ class HybridSolveHandler final : public SolveHandler {
   void backwardSolve(double* x) const override;
   void diagSolve(double* x) const override;
   void inertia(Int& pos, Int& neg, Int& zero, double tol) const override;
+  Int64 heldBytes() const override;
 
   HybridSolveHandler(const Symbolic& S, const FactorStorage& factor,
                      const FactorPivots& pivots, DataCollector& data,

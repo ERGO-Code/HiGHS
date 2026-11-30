@@ -106,6 +106,9 @@ class LinearSolver {
   virtual double spops() const { return 0; }
   virtual double nz() const { return 0; }
 
+  // memory held, in bytes
+  virtual Int64 heldBytes() const { return 0; }
+
   // Whether the factorisation can drop bad pivots, see dropBadPivots.
   virtual bool canDropPivots() const { return false; }
 

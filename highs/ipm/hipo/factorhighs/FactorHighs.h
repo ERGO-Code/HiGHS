@@ -147,7 +147,7 @@ class FHsolver {
   void getRegularisation(double* reg);
 
   // Memory held for the factorisation and the solves, in bytes
-  Int64 memoryHeld() const { return memory_.heldBytes(); }
+  Int64 heldBytes() const { return memory_.heldBytes() + N_.heldBytes(); }
 
   // Release the memory that is kept between factorisations only to be reused:
   // the scratch memory and the free blocks of the parallel cliques. Call it

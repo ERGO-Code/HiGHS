@@ -68,6 +68,9 @@ struct Iterate {
   // ===================================================================================
   Iterate(Model& model_input, Info& info_input, const SolverControls& c);
 
+  // memory held, in bytes
+  Int64 heldBytes() const;
+
   // clear existing data
   void clearIter();
   void clearRes();

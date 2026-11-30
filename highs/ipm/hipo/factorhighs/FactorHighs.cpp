@@ -45,8 +45,8 @@ Int FHsolver::factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
   logger_->printDetailed(
       "Memory held %.1f MB, estimate %.1f MB, peak of large parallel cliques "
       "%.1f MB\n",
-      memoryHeld() / 1e6, S.memoryEstimate() / 1e6,
-      memory_.parallel_cliques.pool().peakBytes() / 1e6);
+      heldBytes() / (1024.0 * 1024.0), S.memoryEstimate() / (1024.0 * 1024.0),
+      memory_.parallel_cliques.pool().peakBytes() / (1024.0 * 1024.0));
 
   return status;
 }

@@ -150,6 +150,12 @@ void Numeric::getUnregPivots(std::vector<double>& unreg_pivots) const {
   unreg_pivots = unreg_pivots_;
 }
 
+Int64 Numeric::heldBytes() const {
+  return vectorBytes(swaps_) + vectorBytes(any_swaps_) +
+         vectorBytes(pivot_2x2_) + vectorBytes(total_reg_) +
+         vectorBytes(unreg_pivots_) + (SH_ ? SH_->heldBytes() : 0);
+}
+
 Int Numeric::num2x2() const {
   // only the first column of a 2x2 pivot stores a nonzero entry
   Int num = 0;

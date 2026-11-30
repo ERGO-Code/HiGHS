@@ -47,4 +47,23 @@ std::string integer(Int i, Int width) {
   return s.str();
 }
 
+std::string memoryString(double bytes) {
+  std::stringstream ss;
+
+  const double kB = 1024.0;
+  const double MB = kB * 1024.0;
+  const double GB = MB * 1024.0;
+
+  if (bytes < kB)
+    ss << fix(bytes, 0, 1) << " B";
+  else if (bytes < MB)
+    ss << fix(bytes / kB, 0, 1) << " KB";
+  else if (bytes < GB)
+    ss << fix(bytes / MB, 0, 1) << " MB";
+  else
+    ss << fix(bytes / GB, 0, 1) << " GB";
+
+  return ss.str();
+}
+
 }  // namespace hipo

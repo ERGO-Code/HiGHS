@@ -47,6 +47,9 @@ class SolveHandler {
   virtual void diagSolve(double* x) const = 0;
 
   virtual void inertia(Int& pos, Int& neg, Int& zero, double tol) const = 0;
+
+  // memory held, in bytes
+  virtual Int64 heldBytes() const { return 0; }
 };
 
 }  // namespace hipo

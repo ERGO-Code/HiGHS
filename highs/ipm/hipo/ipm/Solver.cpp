@@ -200,6 +200,7 @@ void Solver::runIpm() {
     }
     makeStep();
     runDiagnostics();
+    updatePeakMemory();
     printOutput();
   }
 }
@@ -215,6 +216,7 @@ isFailure Solver::initialise() {
   Clock clock;
 
   start_time_ = control_.elapsed();
+  peak_memory_ = 0;
 
   kkt_.reset(new KktMatrix(model_, controls_, info_, logger_, options_));
 
@@ -234,6 +236,7 @@ isFailure Solver::initialise() {
   it_->indicators();
 
   runDiagnostics();
+  updatePeakMemory();
   printOutput();
 
   if (checkInterrupt()) return true;
@@ -1899,12 +1902,25 @@ isSuccess Solver::switchToMultifrontal() {
   return true;
 }
 
+Int64 Solver::heldBytes() const {
+  Int64 bytes = model_.heldBytes();
+  if (it_) bytes += it_->heldBytes();
+  if (kkt_) bytes += kkt_->heldBytes();
+  if (LS_) bytes += LS_->heldBytes();
+  return bytes;
+}
+
+void Solver::updatePeakMemory() {
+  peak_memory_ = std::max(peak_memory_, heldBytes());
+}
+
 void Solver::printHeader() const {
   if (iter_ % 20 == 0) {
     logger_.print("%5s %16s %16s %10s %10s %9s", "iter", "primal obj",
                   "dual obj", "pinf", "dinf", "gap");
     if (!options_.timeless_log) logger_.print(" %7s", "time");
     if (logger_.debug(1)) {
+      if (!options_.timeless_log) logger_.print(" %6s", "mem");
       logger_.print(" %13s %13s %5s %5s %5s %17s %17s %27s", "alpha p/d",
                     "sigma af/co", "cor", "solv", "fact", "static reg p/d",
                     "min/max Theta", "(xj * zj / mu)_range_&_num");
@@ -1939,6 +1955,8 @@ void Solver::printOutput(bool reset) const {
   if (!options_.timeless_log) logger_.print(" %7.1f", control_.elapsed());
   if (logger_.debug(1) && !reset) {
     const IterationRecord& record = it_->history.back();
+    if (!options_.timeless_log)
+      logger_.print(" %6.2f", heldBytes() / (1024.0 * 1024.0 * 1024.0));
     logger_.print(
         " %6.2f %6.2f %6.2f %6.2f %5d %5d %5c %8.1e %8.1e %8.1e %8.1e %8.1e "
         "%8.1e %4d %4d %8.1e",
@@ -2020,9 +2038,12 @@ void Solver::printSummary() const {
   std::stringstream log_stream;
 
   log_stream << "\nSummary\n";
-  if (!options_.timeless_log)
+  if (!options_.timeless_log) {
     log_stream << textline("HiPO runtime:")
                << fix(control_.elapsed() - start_time_, 0, 2) << "\n";
+    log_stream << textline("HiPO memory peak:") << memoryString(peak_memory_)
+               << "\n";
+  }
 
   log_stream << textline("Status:") << statusString(info_.status) << "\n";
   log_stream << textline("Status Crossover:")

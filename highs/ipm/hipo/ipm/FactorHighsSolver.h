@@ -63,6 +63,7 @@ class FactorHighsSolver : public LinearSolver {
   double flops() const override;
   double spops() const override;
   double nz() const override;
+  Int64 heldBytes() const override;
   void getReg(std::vector<double>& Rp, std::vector<double>& Rd) override;
   void getFactorInfo(FactorInfo& info) override;
   LinearSolverType type() const override { return kFactorHighsType; }

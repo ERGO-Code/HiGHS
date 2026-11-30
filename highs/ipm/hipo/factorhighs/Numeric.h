@@ -75,6 +75,9 @@ class Numeric {
   void getUnregPivots(std::vector<double>& unreg_pivots) const;
   Int num2x2() const;
   void inertia(Int& pos, Int& neg, Int& zero, double tol) const;
+
+  // memory held, in bytes
+  Int64 heldBytes() const;
 };
 
 }  // namespace hipo

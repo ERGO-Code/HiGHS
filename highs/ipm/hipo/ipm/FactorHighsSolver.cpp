@@ -823,6 +823,10 @@ void FactorHighsSolver::getReg(std::vector<double>& Rp,
   }
 }
 
+Int64 FactorHighsSolver::heldBytes() const {
+  return FH_.heldBytes() + vectorBytes(as_buffer_);
+}
+
 void FactorHighsSolver::getFactorInfo(FactorInfo& info) {
   const Int n = model_.n();
   const Int m = model_.m();

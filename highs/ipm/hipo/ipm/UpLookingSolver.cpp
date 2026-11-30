@@ -8,6 +8,12 @@
 
 namespace hipo {
 
+Int64 UpLookingSolver::heldBytes() const {
+  return vectorBytes(ptrL_) + vectorBytes(rowsL_) + vectorBytes(valL_) +
+         vectorBytes(regularisation_) + vectorBytes(unreg_pivots_) +
+         vectorBytes(signs_) + vectorBytes(parent_) + vectorBytes(as_buffer_);
+}
+
 UpLookingSolver::UpLookingSolver(KktMatrix& kkt, Info& info,
                                  IterationHistory& history,
                                  const SolverControls& controls,

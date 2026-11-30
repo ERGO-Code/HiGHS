@@ -8,6 +8,10 @@
 
 namespace hipo {
 
+Int64 HybridSolveHandler::heldBytes() const {
+  return vectorBytes(task_rows_) + vectorBytes(task_vals_);
+}
+
 HybridSolveHandler::HybridSolveHandler(
     const Symbolic& S, const FactorStorage& factor, const FactorPivots& pivots,
     DataCollector& data, const FHoptions& options, ScratchArena& scratch)
