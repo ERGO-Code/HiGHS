@@ -54,3 +54,19 @@ The C# API can be called directly. Here are observations on calling the HiGHS C#
 This is the normal way to call plain old C from C# with the great simplification
 that you don't have to write the PInvoke declarations yourself.
 
+#### Cancel a solve
+
+With HiGHS 1.16 or newer, pass a `CancellationToken` to `solver.run(token)` and
+call `Cancel()` on its `CancellationTokenSource` to request an interrupt, for
+example from another thread. HiGHS checks the token at its simplex, IPM, MIP and
+QP interrupt callbacks. A solve can finish before reaching an interrupt check.
+
+Wait for `run` to return before reading results or disposing the solver. When
+HiGHS acts on the request, `run` returns `HighsStatus.kWarning` and
+`GetModelStatus()` returns `HighsModelStatus.kInterrupt`. If
+`solver.getInfo().HasFeasibleSolution` is true, use `solver.getSolution()` to
+retrieve the primal solution. For a MIP this is the incumbent at interruption.
+
+If you compile the wrapper separately against a 32-bit Windows HiGHS library
+built with `STDCALL=ON`, define `HIGHS_STDCALL` when compiling the C# wrapper.
+
