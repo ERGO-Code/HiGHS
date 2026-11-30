@@ -312,6 +312,7 @@ set(factor_highs_sources
     ipm/hipo/factorhighs/HybridSolveHandler.cpp
     ipm/hipo/factorhighs/KrylovMethodsIpm.cpp
     ipm/hipo/factorhighs/Numeric.cpp
+    ipm/hipo/factorhighs/ParallelCliques.cpp
     ipm/hipo/factorhighs/PermutedMatrix.cpp
     ipm/hipo/factorhighs/ScratchArena.cpp
     ipm/hipo/factorhighs/SolveHandler.cpp
@@ -339,6 +340,7 @@ set(factor_highs_headers
     ipm/hipo/factorhighs/HybridSolveHandler.h
     ipm/hipo/factorhighs/KrylovMethodsIpm.h
     ipm/hipo/factorhighs/Numeric.h
+    ipm/hipo/factorhighs/ParallelCliques.h
     ipm/hipo/factorhighs/PermutedMatrix.h
     ipm/hipo/factorhighs/ReturnValues.h
     ipm/hipo/factorhighs/ScratchArena.h

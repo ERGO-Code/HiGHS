@@ -16,15 +16,21 @@ namespace hipo {
 // measurably slower.
 const std::size_t kCacheAlignBytes = 128;
 
+// Number of entries of T that allocateAligned allocates for size entries.
+// new T[] is aligned at least to a T, so the first align_bytes boundary is at
+// most align_bytes / sizeof(T) - 1 entries after its start.
+template <typename T>
+Int64 allocateAlignedSize(Int64 size, std::size_t align_bytes) {
+  return size + align_bytes / sizeof(T) - 1;
+}
+
 // Allocate into alloc uninitialised memory for size entries of T, and return a
 // pointer to the first of them, which is on an align_bytes boundary.
 // align_bytes must be a power of two and a multiple of sizeof(T).
 template <typename T>
 T* allocateAligned(std::unique_ptr<T[]>& alloc, Int64 size,
                    std::size_t align_bytes) {
-  // new T[] is aligned at least to a T, so the first boundary is at most
-  // align_bytes / sizeof(T) - 1 entries after its start
-  const Int64 alloc_size = size + align_bytes / sizeof(T) - 1;
+  const Int64 alloc_size = allocateAlignedSize<T>(size, align_bytes);
   alloc.reset(new T[alloc_size]);
 
   // std::align moves ptr to the first boundary with room for size entries

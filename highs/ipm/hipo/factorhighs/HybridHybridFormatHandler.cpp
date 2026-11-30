@@ -18,12 +18,8 @@ HybridHybridFormatHandler::HybridHybridFormatHandler(
                     total_unreg_pivots, total_swaps, total_pivot_2x2),
       data_{data},
       nb_{FH_opt_.nb} {
-  // initialise frontal and clique
+  // initialise frontal; the clique is initialised where it is stored
   initFrontal();
-
-  // if CliqueStack is used, clique_ptr already points to a valid region of
-  // memory for the clique. Otherwise, allocate it locally.
-  if (!clique_ptr_) initClique();
 }
 
 Int64 HybridHybridFormatHandler::frontalSize(Int ldf, Int sn_size, Int nb) {
@@ -39,15 +35,6 @@ void HybridHybridFormatHandler::initFrontal() {
   // Factorise allocates; here it is only initialised.
   const Int64 frontal_size = frontalSize(ldf_, sn_size_, nb_);
   std::memset(frontal_, 0, frontal_size * sizeof(double));
-}
-
-void HybridHybridFormatHandler::initClique() {
-  clique_.resize(S_->cliqueSize(sn_));
-
-  // If the clique size is zero, do not access the underlying pointer. This
-  // causes strange issues on windows. It's not a problem if clique_ptr_ remains
-  // null, because it will never be used in that case.
-  if (!clique_.empty()) clique_ptr_ = clique_.data();
 }
 
 void HybridHybridFormatHandler::assembleFrontal(Int i, Int j, double val) {

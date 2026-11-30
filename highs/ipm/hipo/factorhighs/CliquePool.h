@@ -35,7 +35,7 @@ class CliquePool {
   struct Block {
     std::unique_ptr<double[]> alloc;
     double* data = nullptr;
-    Int64 capacity = 0;
+    Int64 bytes = 0;
     Int size_class = -1;
     bool in_use = false;
   };

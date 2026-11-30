@@ -220,6 +220,7 @@ _hipo_srcs = [
     'ipm/hipo/factorhighs/HybridSolveHandler.cpp',
     'ipm/hipo/factorhighs/KrylovMethodsIpm.cpp',
     'ipm/hipo/factorhighs/Numeric.cpp',
+    'ipm/hipo/factorhighs/ParallelCliques.cpp',
     'ipm/hipo/factorhighs/PermutedMatrix.cpp',
     'ipm/hipo/factorhighs/ScratchArena.cpp',
     'ipm/hipo/factorhighs/SolveHandler.cpp',

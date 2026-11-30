@@ -5,6 +5,7 @@
 
 #include "CliqueStack.h"
 #include "FactorStorage.h"
+#include "ParallelCliques.h"
 #include "PermutedMatrix.h"
 #include "ScratchArena.h"
 
@@ -31,7 +32,7 @@ struct FactoriseMemory {
   CliqueStack serial_stack;
 
   // generated elements when the tree is processed in parallel
-  std::vector<std::vector<double>> schur_contribution;
+  ParallelCliques parallel_cliques;
 
   // scratch memory of the dense kernels and solves
   ScratchArena scratch;

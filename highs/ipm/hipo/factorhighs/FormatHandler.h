@@ -1,8 +1,6 @@
 #ifndef FACTORHIGHS_FORMAT_HANDLER_H
 #define FACTORHIGHS_FORMAT_HANDLER_H
 
-#include <vector>
-
 #include "FactorHighsOptions.h"
 #include "FactorHighsSettings.h"
 #include "Symbolic.h"
@@ -17,8 +15,6 @@ class ScratchArena;
 // Any implementation of a specific format needs to define:
 // - initFrontal: to set to zero the entries of the frontal matrix, whose
 //                storage within the factor is given.
-// - initClique: to initialise the clique matrix with the correct number of
-//                elements; the entries should be left uninitialised.
 // - assembleFrontal: to set a specific entry of frontal (used to assemble the
 //                original matrix)
 // - assembleFrontalMultiple: to sum a given number of consecutive entries into
@@ -50,8 +46,7 @@ class FormatHandler {
   // storage of the supernode within the factor
   double* frontal_ = nullptr;
 
-  // local copy of the clique, to be moved at the end
-  std::vector<double> clique_{};
+  // storage of the clique, given by Factorise; nullptr if the clique is empty
   double* clique_ptr_ = nullptr;
 
   // Outputs of the supernode, written in place in the range of the supernode
@@ -66,7 +61,6 @@ class FormatHandler {
                 const FHoptions& FH_opt, double* total_reg,
                 double* total_unreg_pivots, Int* total_swaps,
                 double* total_pivot_2x2);
-  void terminate(std::vector<double>& clique);
 
   // avoid copies
   FormatHandler(const FormatHandler&) = delete;
@@ -80,7 +74,6 @@ class FormatHandler {
   // These need to be defined by any derived class.
   // =================================================================
   virtual void initFrontal() = 0;
-  virtual void initClique() = 0;
   virtual void assembleFrontal(Int i, Int j, double val) = 0;
   virtual void assembleChild(Int child_sn, const double* child) = 0;
   // static_reg: static regularisation of the pivots of the supernode

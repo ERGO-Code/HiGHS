@@ -11,7 +11,6 @@ class HybridHybridFormatHandler : public FormatHandler {
   const Int nb_;
 
   void initFrontal() override;
-  void initClique() override;
   void assembleFrontal(Int i, Int j, double val) override;
   void assembleChild(Int child_sn, const double* child) override;
   Int denseFactorise(double reg_thresh, const double* static_reg,

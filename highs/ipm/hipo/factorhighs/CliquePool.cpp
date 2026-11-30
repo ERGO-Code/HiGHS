@@ -48,15 +48,17 @@ CliquePool::Handle CliquePool::take(Int64 size) {
     Block& block = blocks_[id];
     block.alloc = std::move(alloc);
     block.data = data;
-    block.capacity = sizeOfClass(c);
+    block.bytes =
+        allocateAlignedSize<double>(sizeOfClass(c), kCacheAlignBytes) *
+        sizeof(double);
     block.size_class = c;
-    held_bytes_ += block.capacity * sizeof(double);
+    held_bytes_ += block.bytes;
   }
 
   Block& block = blocks_[id];
   assert(!block.in_use);
   block.in_use = true;
-  live_bytes_ += block.capacity * sizeof(double);
+  live_bytes_ += block.bytes;
   peak_bytes_ = std::max(peak_bytes_, live_bytes_);
 
   Handle handle;
@@ -70,7 +72,7 @@ void CliquePool::give(Int id) {
   Block& block = blocks_[id];
   assert(block.in_use);
   block.in_use = false;
-  live_bytes_ -= block.capacity * sizeof(double);
+  live_bytes_ -= block.bytes;
   free_[block.size_class].push_back(id);
 }
 
@@ -79,10 +81,10 @@ void CliquePool::releaseFree() {
   for (std::vector<Int>& ids : free_) {
     for (Int id : ids) {
       Block& block = blocks_[id];
-      held_bytes_ -= block.capacity * sizeof(double);
+      held_bytes_ -= block.bytes;
       block.alloc.reset();
       block.data = nullptr;
-      block.capacity = 0;
+      block.bytes = 0;
       block.size_class = -1;
       released_.push_back(id);
     }

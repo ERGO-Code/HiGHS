@@ -24,6 +24,9 @@ namespace hipo {
 
 const Int kBlockSize = 128;
 
+// cliques of the parallel tree of at least this many bytes come from the pool
+const Int64 kCliquePoolMinBytes = 1 << 20;  // 1 MB
+
 // supernode amalgamation
 const Int kStartThreshRelax = 256;
 const double kUpperRatioRelax = 0.02;

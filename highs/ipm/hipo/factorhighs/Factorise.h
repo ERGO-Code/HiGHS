@@ -33,7 +33,7 @@ class Factorise {
   // generated elements, aka Schur complements, when the tree is processed in
   // parallel. Managed outside of Factorise, so that it can be reused for all
   // ipm iterations.
-  std::vector<std::vector<double>>& schur_contribution_;
+  ParallelCliques& cliques_;
 
   // columns of L, stored as dense supernodes
   // This memory is managed outside of Factorise, so that it can be reused for

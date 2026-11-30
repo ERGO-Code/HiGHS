@@ -22,7 +22,7 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
       val_input_{val},
       S_{S},
       num_{num},
-      schur_contribution_{memory.schur_contribution},
+      cliques_{memory.parallel_cliques},
       factor_{memory.factor},
       swaps_{num.swaps_},
       pivot_2x2_{num.pivot_2x2_},
@@ -125,19 +125,20 @@ void Factorise::processSupernode(Int sn) {
   const Int sn_end = S_.snStart(sn + 1);
   const Int sn_size = sn_end - sn_begin;
 
-  // When the tree is processed in serial, use CliqueStack to store the cliques.
-  // Otherwise, use local storage in FormatHandler.
+  // The clique is stored in CliqueStack when the tree is processed in serial,
+  // in ParallelCliques otherwise.
   double* clique_ptr = nullptr;
   if (serial) {
     bool reallocation = false;
     clique_ptr =
         stack_.setup(S_.cliqueSize(sn), S_.depthParity(sn), reallocation);
     if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
+  } else {
+    clique_ptr = cliques_.take(sn, S_.cliqueSize(sn));
   }
 
   // initialise the format handler
-  // this also initialises the frontal matrix, and allocates space for the schur
-  // complement if CliqueStack is not used
+  // this also initialises the frontal matrix
   HybridHybridFormatHandler FH_obj(
       S_, sn, data_, factor_[sn], clique_ptr, FH_opt_, total_reg_.data(),
       unreg_pivots_.data(), swaps_.data(), pivot_2x2_.data());
@@ -173,7 +174,7 @@ void Factorise::processSupernode(Int sn) {
   while (child_sn != -1) {
     // Child contribution is found:
     // - in cliquestack, if we are processing the tree in serial.
-    // - in schur_contribution_ if we are processing the tree in parallel.
+    // - in cliques_ if we are processing the tree in parallel.
     // Children are always summed from last to first.
 
     const double* child_clique;
@@ -184,9 +185,9 @@ void Factorise::processSupernode(Int sn) {
 
       if (flag_stop_.load(std::memory_order_relaxed)) return;
 
-      TSAN_ANNOTATE_HAPPENS_AFTER(&schur_contribution_[child_sn]);
+      TSAN_ANNOTATE_HAPPENS_AFTER(cliques_.syncAddress(child_sn));
 
-      child_clique = schur_contribution_[child_sn].data();
+      child_clique = cliques_.data(child_sn);
 
       if (!child_clique) {
         logger_.printInfo("Missing child supernode contribution\n");
@@ -203,7 +204,7 @@ void Factorise::processSupernode(Int sn) {
 
     // Schur contribution of the child is no longer needed
     if (parallel) {
-      freeVector(schur_contribution_[child_sn]);
+      cliques_.give(child_sn);
     } else {
       stack_.popChild();
     }
@@ -235,12 +236,9 @@ void Factorise::processSupernode(Int sn) {
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseDenseFact);
 
   HIPO_CLOCK_START(2);
-  // terminate the format handler
-  FH->terminate(schur_contribution_[sn]);
-
   if (serial) stack_.pushWork(sn);
 
-  TSAN_ANNOTATE_HAPPENS_BEFORE(&schur_contribution_[sn]);
+  TSAN_ANNOTATE_HAPPENS_BEFORE(cliques_.syncAddress(sn));
 
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseTerminate);
 }
@@ -277,7 +275,7 @@ bool Factorise::run() {
 
   // one (empty) contribution per supernode; allocated only if there are more
   // supernodes than before
-  schur_contribution_.resize(S_.sn());
+  cliques_.resize(S_.sn());
 
   // Layout of the factor: the frontal matrix of each supernode, one after the
   // other. factor_ reuses the memory of previous factorisations, and allocates
@@ -295,9 +293,8 @@ bool Factorise::run() {
   }
 
   if (flag_stop_.load(std::memory_order_relaxed)) {
-    // free the contributions that were not assembled, which are kept between
-    // factorisations otherwise
-    for (std::vector<double>& clique : schur_contribution_) freeVector(clique);
+    // give back the cliques that were not assembled
+    cliques_.giveAll();
     return true;
   }
 

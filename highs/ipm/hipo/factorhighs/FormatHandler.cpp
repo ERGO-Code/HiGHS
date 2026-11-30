@@ -23,15 +23,4 @@ FormatHandler::FormatHandler(const Symbolic& S, Int sn, double* frontal,
       swaps_{total_swaps + S_->snStart(sn_)},
       pivot_2x2_{total_pivot_2x2 + S_->snStart(sn_)} {}
 
-void FormatHandler::terminate(std::vector<double>& clique) {
-  // Move the local clique into its final position.
-  // In this way, the shared object schur_contribution_ is accessed only here,
-  // while a local copy is used for the assembly and dense factorisation. This
-  // should avoid the problem of false sharing.
-  // This function should not require a lock, since all threads access different
-  // locations within schur_contribution.
-
-  clique = std::move(clique_);
-}
-
 }  // namespace hipo
