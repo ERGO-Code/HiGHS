@@ -26,6 +26,12 @@ const Int kBlockSize = 128;
 
 // cliques of the parallel tree of at least this many bytes come from the pool
 const Int64 kCliquePoolMinBytes = 1 << 20;  // 1 MB
+// a clique may use a free block of the pool up to this many size classes
+// larger, i.e. up to twice its size
+const Int kCliquePoolMaxClassesUp = 4;
+// free blocks of the pool are released when they exceed this fraction of the
+// memory in use
+const double kCliquePoolMaxFreeRatio = 0.25;
 
 // supernode amalgamation
 const Int kStartThreshRelax = 256;

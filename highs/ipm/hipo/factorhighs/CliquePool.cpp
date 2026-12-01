@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cassert>
 
+#include "FactorHighsSettings.h"
+
 namespace hipo {
 
 Int CliquePool::classOfSize(Int64 size) {
@@ -29,12 +31,30 @@ CliquePool::Handle CliquePool::take(Int64 size) {
   std::lock_guard<std::mutex> lock(mutex_);
   if ((Int)free_.size() <= c) free_.resize(c + 1);
 
-  Int id;
-  if (!free_[c].empty()) {
-    id = free_[c].back();
-    free_[c].pop_back();
-  } else {
-    // allocate first, so that the pool is unchanged if the allocation fails
+  // a free block of class c or, failing that, of a class up to
+  // kCliquePoolMaxClassesUp larger
+  Int id = -1;
+  const Int last_class_to_try =
+      std::min(c + kCliquePoolMaxClassesUp, (Int)free_.size() - 1);
+  for (Int class_to_try = c; class_to_try <= last_class_to_try && id < 0;
+       ++class_to_try) {
+    if (!free_[class_to_try].empty()) {
+      id = free_[class_to_try].back();
+      free_[class_to_try].pop_back();
+    }
+  }
+
+  if (id < 0) {
+    // A new block is needed. First release free blocks above the fraction of
+    // the memory in use, so that free blocks of other classes do not pile up.
+    const Int64 new_bytes =
+        allocateAlignedSize<double>(sizeOfClass(c), kCacheAlignBytes) *
+        sizeof(double);
+    releaseFreeAbove(
+        (Int64)(kCliquePoolMaxFreeRatio * (live_bytes_ + new_bytes)));
+
+    // allocate before taking a slot, so that the pool stays consistent if the
+    // allocation fails
     std::unique_ptr<double[]> alloc;
     double* data = allocateAligned(alloc, sizeOfClass(c), kCacheAlignBytes);
 
@@ -48,9 +68,7 @@ CliquePool::Handle CliquePool::take(Int64 size) {
     Block& block = blocks_[id];
     block.alloc = std::move(alloc);
     block.data = data;
-    block.bytes =
-        allocateAlignedSize<double>(sizeOfClass(c), kCacheAlignBytes) *
-        sizeof(double);
+    block.bytes = new_bytes;
     block.size_class = c;
     held_bytes_ += block.bytes;
   }
@@ -77,20 +95,26 @@ void CliquePool::give(Int id) {
   free_[block.size_class].push_back(id);
 }
 
-void CliquePool::releaseFree() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  for (std::vector<Int>& ids : free_) {
-    for (Int id : ids) {
-      Block& block = blocks_[id];
+void CliquePool::releaseFreeAbove(Int64 keep_bytes) {
+  // largest classes first, so that few blocks are released
+  for (Int c = (Int)free_.size() - 1; c >= 0; --c) {
+    std::vector<Int>& ids = free_[c];
+    while (!ids.empty() && held_bytes_ - live_bytes_ > keep_bytes) {
+      Block& block = blocks_[ids.back()];
       held_bytes_ -= block.bytes;
       block.alloc.reset();
       block.data = nullptr;
       block.bytes = 0;
       block.size_class = -1;
-      released_.push_back(id);
+      released_.push_back(ids.back());
+      ids.pop_back();
     }
-    ids.clear();
   }
+}
+
+void CliquePool::releaseFree() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  releaseFreeAbove(0);
 }
 
 Int64 CliquePool::liveBytes() const {
