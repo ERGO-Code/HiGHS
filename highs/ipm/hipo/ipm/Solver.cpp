@@ -77,7 +77,7 @@ void Solver::setOptions(const HighsOptions& highs_options) {
   options_.feasibility_tol =
       std::min(highs_options.primal_feasibility_tolerance,
                highs_options.dual_feasibility_tolerance);
-  options_.optimality_tol = highs_options.ipm_optimality_tolerance;
+  options_.optimality_tol = highs_options.optimality_tolerance;
   options_.crossover_tol = highs_options.start_crossover_tolerance;
 
   if (highs_options.kkt_tolerance != kDefaultKktTolerance) {

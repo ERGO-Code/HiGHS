@@ -403,7 +403,7 @@ struct HighsOptionsStruct {
   bool timeless_log;
 
   // Options for IPM solver
-  double ipm_optimality_tolerance;
+  //  double ipm_optimality_tolerance;
   HighsInt ipm_iteration_limit;
   std::string hipo_system;
   std::string hipo_parallel_type;
@@ -423,7 +423,7 @@ struct HighsOptionsStruct {
   HighsInt pdlp_restart_strategy;
   HighsInt pdlp_cupdlpc_restart_method;
   HighsInt pdlp_step_size_strategy;
-  double pdlp_optimality_tolerance;
+  //  double pdlp_optimality_tolerance;
 
   // Options for QP solver
   bool test_qp_oracle;
@@ -595,7 +595,7 @@ struct HighsOptionsStruct {
         output_flag(false),
         log_to_console(false),
         timeless_log(false),
-        ipm_optimality_tolerance(0.0),
+	//        ipm_optimality_tolerance(0.0),
         ipm_iteration_limit(0),
         hipo_system(""),
         hipo_parallel_type(""),
@@ -613,7 +613,7 @@ struct HighsOptionsStruct {
         pdlp_restart_strategy(0),
         pdlp_cupdlpc_restart_method(0),
         pdlp_step_size_strategy(0),
-        pdlp_optimality_tolerance(0.0),
+	//        pdlp_optimality_tolerance(0.0),
         test_qp_oracle(false),
         qp_allow_hot_start(false),
         qp_iteration_limit(0),
@@ -1363,11 +1363,13 @@ class HighsOptions : public HighsOptionsStruct {
         advanced, &mip_ipm_solver, kHighsChooseString);
     records.push_back(record_string);
 
+    /*
     record_double = new OptionRecordDouble(
-        "ipm_optimality_tolerance", "IPM optimality tolerance", advanced,
-        &ipm_optimality_tolerance, kMinimumIpmTolerance, kDefaultIpmTolerance,
-        kHighsInf);
+        "ipm_optimality_tolerance", "IPM optimality tolerance: redundant option!", advanced,
+        &ipm_optimality_tolerance, kDefaultOptimalityTolerance, kDefaultOptimalityTolerance,
+        kDefaultOptimalityTolerance);
     records.push_back(record_double);
+    */
 
     record_bool = new OptionRecordBool(
         "mip_search_simulate_concurrency",
@@ -1478,11 +1480,13 @@ class HighsOptions : public HighsOptionsStruct {
         kPdlpStepSizeStrategyAdaptive, kPdlpStepSizeStrategyMax);
     records.push_back(record_int);
 
+    /*
     record_double = new OptionRecordDouble(
-        "pdlp_optimality_tolerance", "PDLP optimality tolerance", advanced,
-        &pdlp_optimality_tolerance, kMinimumKktTolerance, kDefaultKktTolerance,
-        kHighsInf);
+        "pdlp_optimality_tolerance", "PDLP optimality tolerance: redundant option!", advanced,
+        &pdlp_optimality_tolerance, kDefaultOptimalityTolerance, kDefaultOptimalityTolerance,
+        kDefaultOptimalityTolerancekHighsInf);
     records.push_back(record_double);
+    */
 
     record_bool = new OptionRecordBool("test_qp_oracle",
                                        "Use an oracle for the QP Hessian",
@@ -1781,7 +1785,7 @@ class HighsOptions : public HighsOptionsStruct {
     record_double = new OptionRecordDouble(
         "start_crossover_tolerance",
         "Tolerance to be satisfied before IPM crossover will start", advanced,
-        &start_crossover_tolerance, kMinimumIpmTolerance, kDefaultIpmTolerance,
+        &start_crossover_tolerance, kMinimumOptimalityTolerance, kDefaultOptimalityTolerance,
         kHighsInf);
     records.push_back(record_double);
 
