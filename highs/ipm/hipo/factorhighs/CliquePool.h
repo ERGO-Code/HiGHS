@@ -13,9 +13,10 @@ namespace hipo {
 
 // Memory for the large cliques of the parallel tree. Freed blocks are kept and
 // reused by later cliques of the same or a slightly smaller size class, also in
-// later factorisations, instead of being returned to the system. The memory of
-// the free blocks is kept within a fraction of the memory in use. Blocks start
-// on a kCacheAlignBytes boundary. Any thread can take and give back blocks.
+// later factorisations, instead of being returned to the system. The memory
+// held is kept within a multiple of the most memory in use, in the last
+// factorisation or now. Blocks start on a kCacheAlignBytes boundary. Any thread
+// can take and give back blocks.
 class CliquePool {
  public:
   struct Handle {
@@ -69,6 +70,8 @@ class CliquePool {
 
   Int64 live_bytes_ = 0;
   Int64 peak_bytes_ = 0;
+  // most memory in use in the last factorisation, i.e. up to resetPeak
+  Int64 last_peak_bytes_ = 0;
   std::atomic<Int64> held_bytes_{0};
 
   mutable std::mutex mutex_;

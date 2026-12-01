@@ -45,13 +45,18 @@ CliquePool::Handle CliquePool::take(Int64 size) {
   }
 
   if (id < 0) {
-    // A new block is needed. First release free blocks above the fraction of
-    // the memory in use, so that free blocks of other classes do not pile up.
+    // A new block is needed. Keep the memory held, with the new block, within
+    // kCliquePoolMaxHeldRatio times the most memory in use, in the last
+    // factorisation or now, by releasing free blocks of other classes. The
+    // memory in use changes little between factorisations, so the free blocks
+    // that will be needed again are kept, and the others do not pile up.
     const Int64 new_bytes =
         allocateAlignedSize<double>(sizeOfClass(c), kCacheAlignBytes) *
         sizeof(double);
-    releaseFreeAbove(
-        (Int64)(kCliquePoolMaxFreeRatio * (live_bytes_ + new_bytes)));
+    const Int64 in_use = live_bytes_ + new_bytes;
+    const Int64 max_held =
+        (Int64)(kCliquePoolMaxHeldRatio * std::max(last_peak_bytes_, in_use));
+    releaseFreeAbove(std::max(max_held - in_use, (Int64)0));
 
     // allocate before taking a slot, so that the pool stays consistent if the
     // allocation fails
@@ -131,6 +136,7 @@ Int64 CliquePool::heldBytes() const { return held_bytes_.load(); }
 
 void CliquePool::resetPeak() {
   std::lock_guard<std::mutex> lock(mutex_);
+  last_peak_bytes_ = peak_bytes_;
   peak_bytes_ = live_bytes_;
 }
 
