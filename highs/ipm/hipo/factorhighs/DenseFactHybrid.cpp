@@ -249,47 +249,4 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
   return kRetOk;
 }
 
-Int denseFactFP2FH(double* A, Int nrow, Int ncol, Int nb, ScratchArena& scratch,
-                   DataCollector& data) {
-  // ===========================================================================
-  // Packed to Hybrid conversion
-  // Matrix A on  input is in format FP
-  // Matrix A on output is in format FH
-  // BLAS calls: dcopy
-  // ===========================================================================
-
-  HIPO_CLOCK_CREATE;
-
-  // copy of a block of columns, fully written by dcopy before being read
-  ScratchBuffer<double> buf(scratch, (Int64)nrow * std::min(nb, ncol));
-
-  Int64 startAtoBuf = 0;
-  Int64 startBuftoA = 0;
-
-  for (Int k = 0; k <= (ncol - 1) / nb; ++k) {
-    // Number of columns in the block. Can be smaller than nb for last block.
-    const Int block_size = std::min(nb, ncol - k * nb);
-
-    // Number of rows in the block
-    const Int row_size = nrow - k * nb;
-
-    // Copy block into buf
-    callAndTime_dcopy(row_size * block_size, &A[startAtoBuf], 1, buf.data(), 1,
-                      data);
-    startAtoBuf += row_size * block_size;
-
-    // Copy columns back into A, row by row.
-    // One call of dcopy_ for each row of the block of columns.
-    for (Int i = 0; i < row_size; ++i) {
-      const Int N = block_size;
-      callAndTime_dcopy(N, &buf[i], row_size, &A[startBuftoA], 1, data);
-      startBuftoA += N;
-    }
-  }
-
-  HIPO_CLOCK_STOP(2, data, kTimeDenseFact_convert);
-
-  return kRetOk;
-}
-
 }  // namespace hipo

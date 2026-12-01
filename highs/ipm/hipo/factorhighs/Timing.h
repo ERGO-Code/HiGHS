@@ -22,7 +22,6 @@ enum TimeItems {
   kTimeDenseFact_main,                    // TIMING_LEVEL 2
   kTimeDenseFact_schur,                   // TIMING_LEVEL 2
   kTimeDenseFact_kernel,                  // TIMING_LEVEL 2
-  kTimeDenseFact_convert,                 // TIMING_LEVEL 2
   kTimeDenseFact_pivoting,                // TIMING_LEVEL 2
   kTimeFactoriseTerminate,                // TIMING_LEVEL 2
   kTimeSolve,                             // TIMING_LEVEL 1

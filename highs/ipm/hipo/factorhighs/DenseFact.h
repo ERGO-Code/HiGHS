@@ -46,10 +46,6 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
                 double* pivot_2x2, ScratchArena& scratch, DataCollector& data,
                 const FHoptions& options);
 
-// function to convert A from lower packed, to lower-blocked-hybrid format
-Int denseFactFP2FH(double* A, Int nrow, Int ncol, Int nb, ScratchArena& scratch,
-                   DataCollector& data);
-
 }  // namespace hipo
 
 #endif

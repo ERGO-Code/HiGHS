@@ -125,8 +125,6 @@ void DataCollector::printTimes(const Logger& logger) const {
              << "\n";
   log_stream << "\t\tkernel:         "
              << fix(times[kTimeDenseFact_kernel], 8, 4) << "\n";
-  log_stream << "\t\tconvert:        "
-             << fix(times[kTimeDenseFact_convert], 8, 4) << "\n";
   log_stream << "\t\tpivoting:       "
              << fix(times[kTimeDenseFact_pivoting], 8, 4) << "\n";
 #endif

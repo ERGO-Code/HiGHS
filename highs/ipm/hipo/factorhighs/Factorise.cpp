@@ -121,11 +121,6 @@ void Factorise::processSupernode(Int sn) {
   // Supernode information
   // ===================================================
   HIPO_CLOCK_START(2);
-  // first and last+1 column of the supernodes
-  const Int sn_begin = S_.snStart(sn);
-  const Int sn_end = S_.snStart(sn + 1);
-  const Int sn_size = sn_end - sn_begin;
-
   // Stop if the memory held, with the new clique of this sn when the tree is
   // processed in parallel, would exceed the memory limit. In serial, the clique
   // goes in the stack, which is already allocated.
@@ -162,21 +157,7 @@ void Factorise::processSupernode(Int sn) {
   // Assemble original matrix M into frontal
   // ===================================================
   HIPO_CLOCK_START(2);
-  // position of each entry in the input values
-  const Int* src = matrix_.src().data();
-  // j is relative column index in the frontal matrix
-  for (Int j = 0; j < sn_size; ++j) {
-    // column index in the original matrix
-    const Int col = sn_begin + j;
-
-    // go through the column
-    for (Int el = matrix_.ptr()[col]; el < matrix_.ptr()[col + 1]; ++el) {
-      // relative row index in the frontal matrix
-      const Int i = S_.relindCols(el);
-
-      FH.assembleFrontal(i, j, val_input_[src[el]]);
-    }
-  }
+  FH.assembleOriginal(matrix_.ptr().data(), matrix_.src().data(), val_input_);
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleOriginal);
 
   // ===================================================

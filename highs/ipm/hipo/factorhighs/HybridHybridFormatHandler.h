@@ -10,24 +10,36 @@ class HybridHybridFormatHandler final : public FormatHandler {
   DataCollector& data_;
   const Int nb_;
 
-  // A segment is made of consecutive columns of a block of the child clique,
-  // which go into consecutive columns of one block of the clique. A row adds
-  // it with one loop, since it is contiguous in both cliques.
-  struct CliqueSegment {
-    Int child_first_col;
-    Int clique_first_col;
-    Int length;
-    Int64 clique_block_start;
-    Int clique_block_row;
-    Int clique_jb;
+  // A matrix that a child clique is assembled into: the frontal matrix or the
+  // clique. Both are stored in format FH: in blocks of nb_ columns, each block
+  // by rows from its diagonal down, with block b starting at
+  // diagStart(rows, nb_, b).
+  struct Target {
+    double* data;
+    Int first;  // index of its first row and column within the front
+    Int rows;
+    Int cols;
   };
 
-  void assembleFrontalMultiple(Int num, const double* child, Int nc,
-                               Int child_sn, Int row, Int col, Int i, Int j);
-  void assembleClique(const double* child, Int nc, Int child_sn,
-                      ScratchArena& scratch);
+  // A segment is made of consecutive columns of a block of the child clique,
+  // which go into consecutive columns of one block of the target. A row adds
+  // it with one loop, since it is contiguous in both.
+  struct Segment {
+    Int child_first_col;
+    Int target_first_col;
+    Int length;
+    Int64 target_block_start;
+    Int target_block_row;
+    Int target_jb;
+  };
+
+  Target frontalTarget() const;
+  Target cliqueTarget() const;
   Int splitIntoSegments(Int child_sn, Int col_start, Int col_end,
-                        CliqueSegment* segments) const;
+                        const Target& target, Segment* segments) const;
+  void assembleChildInto(const Target& target, Int child_sn,
+                         const double* child_data, Int child_size,
+                         ScratchArena& scratch);
 
  public:
   // number of entries of the frontal matrix of a supernode with sn_size
@@ -40,7 +52,8 @@ class HybridHybridFormatHandler final : public FormatHandler {
                             const FactoriseOutputs& outputs);
 
   void initFrontal() override;
-  void assembleFrontal(Int i, Int j, double val) override;
+  void assembleOriginal(const Int* ptr, const Int* src,
+                        const double* vals) override;
   void assembleChild(Int child_sn, const double* child,
                      ScratchArena& scratch) override;
   Int denseFactorise(double reg_thresh, const double* static_reg,
