@@ -396,6 +396,11 @@
 - Type: boolean
 - Default: "false"
 
+## [mip\_find\_analytic\_centre](@id option-mip-find-analytic-centre)
+- Compute the analytic centre at the root node. If false, centre-based variable fixing and the central rounding heuristic are not used
+- Type: boolean
+- Default: "true"
+
 ## [mip\_allow\_cut\_separation\_at\_nodes](@id option-mip-allow-cut-separation-at-nodes)
 - Whether cut separation at nodes other than the root node is permitted
 - Type: boolean
