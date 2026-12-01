@@ -2984,31 +2984,33 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
 
             rhs = std::round(rhs);
 
+            // the candidate x1 for substitution is a column whose coefficient
+            // is coprime to the gcd d > 1 of the other coefficients; this gcd
+            // is the gcd of the prefix gcd before and the suffix gcd after the
+            // column. the last candidate is chosen
+            auto intCoef = [&](HighsInt pos) {
+              return static_cast<int64_t>(
+                  std::abs(std::round(intScale * Avalue[rowpositions[pos]])));
+            };
+
+            const HighsInt rowLen = static_cast<HighsInt>(rowpositions.size());
+            std::vector<int64_t> prefixGcd(rowLen + 1, 0);
+            for (HighsInt i = 0; i != rowLen; ++i)
+              prefixGcd[i + 1] = HighsIntegers::gcd(prefixGcd[i], intCoef(i));
+
             HighsInt x1Cand = -1;
             int64_t d = 0;
-
-            for (HighsInt i = 0; i < static_cast<HighsInt>(rowpositions.size());
-                 ++i) {
-              int64_t newgcd =
-                  d == 0 ? int64_t(std::abs(
-                               std::round(intScale * Avalue[rowpositions[i]])))
-                         : HighsIntegers::gcd(
-                               std::abs(std::round(intScale *
-                                                   Avalue[rowpositions[i]])),
-                               d);
-              if (newgcd == 1) {
-                // adding this variable would set the gcd to 1, therefore it
-                // must be our candidate x1 for substitution. If another
-                // candidate already exists no reduction is possible except for
-                // scaling the equation
-                if (x1Cand != -1) {
-                  x1Cand = -1;
-                  break;
-                }
+            int64_t suffixGcd = 0;
+            for (HighsInt i = rowLen - 1; i >= 0; --i) {
+              const int64_t gcdOthers =
+                  HighsIntegers::gcd(prefixGcd[i], suffixGcd);
+              if (gcdOthers > 1 &&
+                  HighsIntegers::gcd(intCoef(i), gcdOthers) == 1) {
                 x1Cand = i;
-              } else {
-                d = newgcd;
+                d = gcdOthers;
+                break;
               }
+              suffixGcd = HighsIntegers::gcd(suffixGcd, intCoef(i));
             }
 
             if (x1Cand != -1) {

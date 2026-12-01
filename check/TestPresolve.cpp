@@ -138,8 +138,32 @@ TEST_CASE("postsolve-no-basis", "[highs_test_presolve]") {
 
 TEST_CASE("presolve-solve-postsolve-mip", "[highs_test_presolve]") {
   std::string model_file =
-      std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
+      std::string(HIGHS_DIR) + "/check/instances/egout.mps";
   presolveSolvePostsolve(model_file);
+}
+
+TEST_CASE("presolve-gcd-column-order", "[highs_test_presolve]") {
+  // r0: 3x + 2y - 4z = -3, r1: 3x + 2y - z = -4, so r0 - r1 gives -3z = 1 and
+  // there is no integer point. with x first, presolve must still find the
+  // substitution x = 2w + 1 in r0 (issue #3713)
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  HighsLp lp;
+  lp.num_col_ = 3;
+  lp.num_row_ = 2;
+  lp.col_cost_ = {0, 0, 0};
+  lp.col_lower_ = {-kHighsInf, 5, -kHighsInf};
+  lp.col_upper_ = {2, kHighsInf, kHighsInf};
+  lp.row_lower_ = {-3, -4};
+  lp.row_upper_ = {-3, -4};
+  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
+  lp.a_matrix_.start_ = {0, 3, 6};
+  lp.a_matrix_.index_ = {0, 1, 2, 0, 1, 2};
+  lp.a_matrix_.value_ = {3, 2, -4, 3, 2, -1};
+  lp.integrality_.assign(3, HighsVarType::kInteger);
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.presolve() == HighsStatus::kOk);
+  REQUIRE(highs.getModelPresolveStatus() == HighsPresolveStatus::kInfeasible);
 }
 
 TEST_CASE("presolve-solve-postsolve-relaxation", "[highs_test_presolve]") {
