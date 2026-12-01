@@ -111,7 +111,8 @@ memory is checked as the factorisation proceeds, so it may be exceeded by a smal
 When the limit is close to the memory actually required, whether HiPO switches to the 
 memory-saving factorisation may depend on the scheduling of the threads, so repeated runs 
 may in rare cases differ in run time and results.
-By default no limit is applied, so HiPO is allowed to use any amount of memory.
+By default, the limit is the memory of the machine (on Linux, also the memory limit of a
+container).
 
 ### [BLAS threads](@id parallel-blas-threads)
 

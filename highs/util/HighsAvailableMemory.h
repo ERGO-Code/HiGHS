@@ -18,6 +18,11 @@
 // process limit (ulimit) needs no check, since allocation then fails
 double availableMemoryBytes();
 
+// Memory of the machine, in bytes, or negative if unknown. On Linux this is at
+// most the cgroup limits of a container or systemd unit. Unlike the available
+// memory, it does not change while running
+double totalMemoryBytes();
+
 // For tests: availableMemoryBytes() returns bytes if it is nonnegative, and
 // measures the memory again if it is negative
 void setAvailableMemoryBytesForTesting(const double bytes);

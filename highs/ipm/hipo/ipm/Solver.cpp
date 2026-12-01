@@ -9,6 +9,7 @@
 #include "ipm/hipo/auxiliary/Logger.h"
 #include "lp_data/HighsSolution.h"
 #include "parallel/HighsParallel.h"
+#include "util/HighsAvailableMemory.h"
 
 namespace hipo {
 
@@ -95,6 +96,10 @@ void Solver::setOptions(const HighsOptions& highs_options) {
       highs_options.hipo_limit_to_available_memory;
   options_.memory_limit =
       highs_options.hipo_memory_limit * 1024.0 * 1024.0 * 1024.0;
+  if (options_.memory_limit >= kHighsInf) {
+    const double total_memory = totalMemoryBytes();
+    if (total_memory > 0) options_.memory_limit = total_memory;
+  }
   options_.nla = highs_options.hipo_system;
   options_.ordering = highs_options.hipo_ordering;
   options_.factor = highs_options.hipo_factor;
@@ -2043,6 +2048,14 @@ void Solver::printInfo() const {
   std::stringstream log_stream;
   log_stream << "\nRunning HiPO\n";
   log_stream << textline("Threads:") << highs::parallel::num_threads() << '\n';
+
+  if (!options_.timeless_log) {
+    log_stream << textline("Memory limit:")
+               << ((options_.memory_limit >= kHighsInf)
+                       ? "none"
+                       : memoryString(options_.memory_limit))
+               << '\n';
+  }
   logger_.print(log_stream.str().c_str());
 
   model_.print(logger_);

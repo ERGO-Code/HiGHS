@@ -734,9 +734,10 @@ void FactorHighsSolver::setParallelAfterSymbolic() {
   }
 
   // If serial memory is too large, switch off tree parallelism to avoid
-  // running out of memory
+  // running out of memory. With a memory limit, the factorisation instead
+  // switches to serial tree if it reaches the limit.
   double num_GB = kkt_.S.memoryEstimate() / 1024 / 1024 / 1024;
-  if (num_GB > kParallelLargeStorageGB) {
+  if (options_.memory_limit >= kHighsInf && num_GB > kParallelLargeStorageGB) {
     parallel_tree = false;
   }
 
