@@ -175,6 +175,12 @@
 - Range: {1, 8}
 - Default: 8
 
+## [simplex\_callback\_frequency](@id option-simplex-callback-frequency)
+- Frequency of the (per-iteration) simplex callback
+- Type: integer
+- Range: {1, 2147483647}
+- Default: 100
+
 ## [output\_flag](@id option-output-flag)
 - Enables or disables solver output
 - Type: boolean

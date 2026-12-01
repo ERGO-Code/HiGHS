@@ -1547,15 +1547,20 @@ class TestHighsPy(unittest.TestCase):
             self.assertEqual(e.data_in.user_solution[8], highspy.kHighsUndefined)
             e.data_in.user_has_solution = False
 
-            # set subset partial without index
+            # a dense solution must have one value per column
+            self.assertEqual(e.data_in.setSolution([0.0, 0.0]), highspy.HighsStatus.kError)
+            self.assertEqual(e.data_in.user_has_solution, False)
+
+            # set partial without index, padding with kHighsUndefined
             # note: we're setting a sub-optimal feasible solution here
-            self.assertEqual(e.data_in.setSolution([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, highspy.kHighsUndefined, 0.0]), highspy.HighsStatus.kOk)
+            undefined_tail = [highspy.kHighsUndefined] * (N * N - 8)
+            self.assertEqual(e.data_in.setSolution([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, highspy.kHighsUndefined, 0.0] + undefined_tail), highspy.HighsStatus.kOk)
             self.assertEqual(e.data_in.repairSolution(), highspy.HighsStatus.kOk)
             self.assertEqual(list(e.data_in.user_solution[0:8]), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])
             self.assertEqual(e.data_in.user_has_solution, True)
 
-            # set partial solution with fractional value
-            self.assertEqual(e.data_in.setSolution([0.0, 0.5]), highspy.HighsStatus.kOk)
+            # set partial solution with fractional value: kept, with a warning
+            self.assertEqual(e.data_in.setSolution([0.0, 0.5] + [highspy.kHighsUndefined] * (N * N - 2)), highspy.HighsStatus.kWarning)
             self.assertEqual(e.data_in.repairSolution(), highspy.HighsStatus.kError)
 
         # verify partial solution
@@ -1566,7 +1571,8 @@ class TestHighsPy(unittest.TestCase):
         h.cbMipUserSolution += lambda e: self.assertEqual(e.data_in.setSolution(sol), highspy.HighsStatus.kOk)
 
         h.clearSolver()
-        h.solve()
+        # an assertion failing in a callback makes solve() return kError
+        self.assertEqual(h.solve(), highspy.HighsStatus.kOk)
         self.assertEqual(check_called[0], True)
 
     def test_releaseMemory(self):
