@@ -384,6 +384,7 @@ struct HighsOptionsStruct {
   HighsInt simplex_update_limit;
   HighsInt simplex_min_concurrency;
   HighsInt simplex_max_concurrency;
+  HighsInt simplex_callback_frequency;
 
   std::string log_file;
   // Three bools are deprecated: remove in V2.0
@@ -582,6 +583,7 @@ struct HighsOptionsStruct {
         simplex_update_limit(0),
         simplex_min_concurrency(0),
         simplex_max_concurrency(0),
+        simplex_callback_frequency(0),
         log_file(""),
         write_model_to_file(false),
         write_presolved_model_to_file(false),
@@ -1007,6 +1009,13 @@ class HighsOptions : public HighsOptionsStruct {
                             "Maximum level of concurrency in parallel simplex",
                             advanced, &simplex_max_concurrency, 1,
                             kSimplexConcurrencyLimit, kSimplexConcurrencyLimit);
+    records.push_back(record_int);
+
+    record_int =
+        new OptionRecordInt("simplex_callback_frequency",
+                            "Frequency of the (per-iteration) simplex callback",
+                            advanced, &simplex_callback_frequency, 1,
+                            kSimplexCallbackFrequencyDefault, kHighsIInf);
     records.push_back(record_int);
 
     record_bool =
