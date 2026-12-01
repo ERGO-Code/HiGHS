@@ -329,8 +329,8 @@ static void userSolutionCallback(const int callback_type, const char* message,
     data->num_queries++;
     if (data->num_queries == 1) {
       // Hand HiGHS a known feasible solution at the first query
-      HighsInt return_status = Highs_setCallbackSolution(
-          data_in, data->num_col, data->values);
+      HighsInt return_status =
+          Highs_setCallbackSolution(data_in, data->num_col, data->values);
       assert(return_status == kHighsStatusOk);
     }
   } else if (callback_type == kHighsCallbackMipInterrupt) {
