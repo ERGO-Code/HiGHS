@@ -14,6 +14,7 @@ Patch release v1.16.1 fixes:
 - v1.16.0 slowdown from reading the CPU topology on every run, crash in `Highs::crossover` before `Highs::run`, and heap corruption when the clock steps backwards ([PR #3743](https://github.com/ERGO-Code/HiGHS/pull/3743), [PR #3731](https://github.com/ERGO-Code/HiGHS/pull/3731), [PR #3806](https://github.com/ERGO-Code/HiGHS/pull/3806)).
 - New `Highs::getThreadSchedulerNumThreads()` ([PR #3815](https://github.com/ERGO-Code/HiGHS/pull/3815)).
 - Log header no longer written when setting callbacks; invalid API arguments and Hessian oracle fixes ([PR #3697](https://github.com/ERGO-Code/HiGHS/pull/3697), [PR #3727](https://github.com/ERGO-Code/HiGHS/pull/3727), [PR #3790](https://github.com/ERGO-Code/HiGHS/pull/3790)).
+- Solutions passed in the MIP user solution callback are no longer lost: solutions set using the C API are now used, values from repeated sparse `setSolution` calls in one callback are combined, and values with duplicate indices or outside the column bounds are kept with a warning. A dense solution must have one value per column ([PR #3842](https://github.com/ERGO-Code/HiGHS/pull/3842), [PR #3855](https://github.com/ERGO-Code/HiGHS/pull/3855)).
 - C# `HighsLpSolver.initializeExtras`, and UTF-8 extras paths on Windows ([PR #3799](https://github.com/ERGO-Code/HiGHS/pull/3799)).
 
 ## Build changes
