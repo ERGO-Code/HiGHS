@@ -176,6 +176,11 @@ HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
   // A dense prefix of fewer than num_col values is allowed, so pass
   // it as a packed solution for columns 0..num_entries-1
   if (num_entries > 0 && num_entries < highs->getNumCol()) {
+    highsLogUser(highs->getOptions().log_options, HighsLogType::kWarning,
+                 "setSolution: dense solution has num_entries (%d) < num_col "
+                 "(%d), so values are set only for columns 0 to %d\n",
+                 int(num_entries), int(highs->getNumCol()),
+                 int(num_entries - 1));
     std::vector<HighsInt> index(num_entries);
     std::iota(index.begin(), index.end(), 0);
     return this->setSolution(num_entries, index.data(), value);
