@@ -10,7 +10,7 @@ class HybridHybridFormatHandler final : public FormatHandler {
   DataCollector& data_;
   const Int nb_;
 
-  void assembleFrontalMultiple(Int& num, const double* child, Int nc,
+  void assembleFrontalMultiple(Int num, const double* child, Int nc,
                                Int child_sn, Int row, Int col, Int i, Int j);
   void assembleClique(const double* child, Int nc, Int child_sn);
 

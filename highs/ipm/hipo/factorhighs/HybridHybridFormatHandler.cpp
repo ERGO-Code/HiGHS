@@ -3,7 +3,6 @@
 #include <cassert>
 #include <cstring>
 
-#include "CallAndTimeBlas.h"
 #include "DataCollector.h"
 #include "DenseFact.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
@@ -46,7 +45,7 @@ void HybridHybridFormatHandler::assembleFrontal(Int i, Int j, double val) {
 }
 
 void HybridHybridFormatHandler::assembleFrontalMultiple(
-    Int& num, const double* child_data, Int child_size, Int child_sn, Int row_c,
+    Int num, const double* child_data, Int child_size, Int child_sn, Int row_c,
     Int col_c, Int row_f, Int col_f) {
   const Int block_child_id = col_c / nb_;
   const Int jb_child = std::min(nb_, child_size - nb_ * block_child_id);
@@ -61,17 +60,10 @@ void HybridHybridFormatHandler::assembleFrontalMultiple(
   Int col_f_local = col_f - block_frontal_id * nb_;
   const Int64 diag_start = diagStart(ldf_, nb_, block_frontal_id);
 
-  if (num > kMinConsecutiveSums)
-    callAndTime_daxpy(
-        num, 1.0,
-        &child_data[start_block_child + col_c_local + jb_child * row_c_local],
-        jb_child, &frontal_[diag_start + row_f_local + ldb * col_f_local], 1,
-        data_);
-  else {
-    frontal_[diag_start + row_f_local + ldb * col_f_local] +=
-        child_data[start_block_child + col_c_local + jb_child * row_c_local];
-    num = 1;
-  }
+  const double* x =
+      &child_data[start_block_child + col_c_local + jb_child * row_c_local];
+  double* y = &frontal_[diag_start + row_f_local + ldb * col_f_local];
+  for (Int k = 0; k < num; ++k) y[k] += x[(Int64)k * jb_child];
 }
 
 Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
@@ -158,22 +150,14 @@ void HybridHybridFormatHandler::assembleClique(const double* child_data,
         const Int64 block_start_clique =
             S_->cliqueBlockStart(sn_, block_in_parent);
 
-        if (consecutive > kMinConsecutiveSums) {
-          callAndTime_daxpy(
-              consecutive, 1.0,
-              &child_data[block_start + col_local + jb_child * row_local], 1,
-              &clique_ptr_[block_start_clique + col_clique_local +
-                           jb_clique * row_clique_local],
-              1, data_);
+        // a plain loop rather than daxpy, as in assembleFrontalMultiple
+        const double* x =
+            &child_data[block_start + col_local + jb_child * row_local];
+        double* y = &clique_ptr_[block_start_clique + col_clique_local +
+                                 jb_clique * row_clique_local];
+        for (Int k = 0; k < consecutive; ++k) y[k] += x[k];
 
-          col += consecutive;
-        } else {
-          clique_ptr_[block_start_clique + col_clique_local +
-                      jb_clique * row_clique_local] +=
-              child_data[block_start + col_local + jb_child * row_local];
-
-          col++;
-        }
+        col += consecutive;
       }
     }
 
@@ -208,7 +192,7 @@ void HybridHybridFormatHandler::assembleChild(Int child_sn,
         const Int row_f = S_->relindClique(child_sn, row);
 
         // how many entries to sum
-        Int consecutive = S_->consecutiveSums(child_sn, row);
+        const Int consecutive = S_->consecutiveSums(child_sn, row);
 
         assembleFrontalMultiple(consecutive, child_data, child_clique_size,
                                 child_sn, row, col, row_f, col_f);
