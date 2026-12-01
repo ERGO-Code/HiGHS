@@ -223,10 +223,9 @@ void HighsCliqueTable::collectCliques(const std::vector<CliqueVar>& clique) {
   if (cliquehits.size() < cliques.size()) cliquehits.resize(cliques.size());
 
   // the clique subsumption only acts on cliques that share at least two
-  // literals with the provided vector (all of its literals, or all active
-  // literals of a stored clique, which has at least two). this allows two
-  // shortcuts:
-  // - the size-two cliques sharing two literals with the provided vector are
+  // literals with the given literals (all of them, or all active literals of a
+  // stored clique, which has at least two). this allows two shortcuts:
+  // - the size-two cliques sharing two literals with the given literals are
   //   the size-two cliques on the pairs of its literals, which can be looked up
   //   instead of scanning the size-two clique lists
   // - the clique lists of the literal with the most entries to scan do not need
@@ -903,8 +902,8 @@ bool HighsCliqueTable::absorbIntoIdenticalClique(const HighsDomain& globaldom,
   if (identical == -1) return false;
 
   // lambda to check whether an origin is the index of a model row (-1 means
-  // that the clique stems from a model row whose index is not known anymore,
-  // kHighsIInf that it does not stem from a model row)
+  // that there is no known row but clique merging still extends the clique,
+  // kHighsIInf that it does not)
   auto isModelRow = [](HighsInt cliqueOrigin) {
     return cliqueOrigin != -1 && cliqueOrigin != kHighsIInf;
   };
@@ -920,8 +919,7 @@ bool HighsCliqueTable::absorbIntoIdenticalClique(const HighsDomain& globaldom,
     // merging can still extend it (and lift the row) or delete the row
     clique.origin = origin;
   } else if (origin == -1 && clique.origin == kHighsIInf) {
-    // keep the information that the clique stems from a model row, so that
-    // clique merging still extends it
+    // keep the information that clique merging extends the clique
     clique.origin = -1;
   }
   // an equation makes the clique an equality clique
@@ -2414,7 +2412,7 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain,
   }
 
   if (equation) {
-    // setting a common neighbour to one would set all literals of the
+    // setting a common neighbour to one would set all active literals of the
     // equation to zero (each of them is adjacent to it), which violates the
     // equation; so all common neighbours are fixed to zero, independently of
     // each other (they do not need to form a clique)
@@ -2460,8 +2458,8 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain,
 
 void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
   // the fixings in the domain must have been processed (see cleanupFixed()),
-  // so that the fixed literals are deleted and no clique contains a literal
-  // that is fixed to one
+  // so that no literal is fixed to one and the literals that are fixed to zero
+  // are deleted
   std::vector<CliqueVar> extensionvars;
   iscandidate.resize(invertedHashList.size());
   std::vector<HighsInt> neighbourhoodInds;
@@ -2491,8 +2489,8 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
 
     CliqueVar* clqvars = &cliqueentries[cliques[k].start];
 
-    // start the extension from the active member with the fewest cliques
-    // (inactive members do not contribute to the clique and are skipped)
+    // start the extension from the active literal with the fewest cliques
+    // (inactive literals do not contribute to the clique and are skipped)
     CliqueVar extensionstart;
     HighsInt numcliques = kHighsIInf;
     for (HighsInt i = 0; i != numclqvars; ++i) {
@@ -2503,8 +2501,8 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
         extensionstart = clqvars[i];
       }
     }
-    // cliques with fewer than two active members are removed when the fixings
-    // are processed
+    // cliques with fewer than two active literals are removed when the
+    // fixings are processed
     assert(numcliques != kHighsIInf);
 
     for (HighsInt i = 0; i != numclqvars; ++i)
@@ -2537,8 +2535,8 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
       iscandidate[clqvars[i].index()] = false;
     for (CliqueVar v : extensionvars) iscandidate[v.index()] = false;
 
-    // keep the candidates that are adjacent to all active members (the common
-    // neighbours)
+    // keep the candidates that are adjacent to all active literals of the
+    // clique (the common neighbours)
     for (HighsInt i = 0; i != numclqvars && !extensionvars.empty(); ++i) {
       if (clqvars[i] == extensionstart || isInactive(globaldomain, clqvars[i]))
         continue;

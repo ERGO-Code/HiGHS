@@ -58,14 +58,25 @@ class HighsCliqueTable {
     CliqueVar() = default;
   };
   struct Clique {
+    // range [start, end) of the literals of the clique in cliqueentries; both
+    // are -1 if the slot is free (deleted clique)
     HighsInt start;
     HighsInt end;
+    // index of the model row the clique stems from; -1 if there is no known
+    // row but clique merging still extends the clique (e.g. a separated clique
+    // or a row clique after a rebuild), kHighsIInf otherwise (then clique
+    // merging only processes it if it is an equality)
     HighsInt origin;
+    // number of inactive entries that are still stored in the clique (literals
+    // fixed to zero or of eliminated columns)
     HighsInt numZeroFixed;
+    // exactly one literal of the clique is one (not just at most one)
     bool equality;
-    // no unfixed literal is adjacent to all active literals of the clique (set
-    // by clique merging); this can only change if one of its literals gets a
-    // new edge or the clique gets smaller
+    // set by clique merging when it processed the clique: no active literal
+    // outside the clique was adjacent to all its active literals then. reset
+    // when the clique gets smaller; new edges of its literals are tracked in
+    // changedLiterals instead, so the clique is only known to be maximal if
+    // none of its literals changed (see skipCliqueExtension())
     bool maximal;
     // number of entries (active and inactive literals)
     HighsInt size() const { return end - start; }
@@ -107,12 +118,12 @@ class HighsCliqueTable {
   std::vector<HighsBool> iscandidate;
   // literals that got new edges, for skipping unchanged cliques in clique
   // merging; the stack contains each literal whose state is not kUnchanged
-  // once
+  // exactly once
   struct ChangedLiterals {
     enum State : uint8_t {
       kUnchanged = 0,
       // changed before the current clique merging call (since the previous
-      // call)
+      // complete call)
       kChangedBefore = 1,
       // changed in the current clique merging call (or since the previous call
       // if no call is running)
@@ -257,9 +268,9 @@ class HighsCliqueTable {
   bool isInactive(const HighsDomain& globaldom, CliqueVar v) const;
 
   // whether clique merging can skip the extension of the clique: it was
-  // maximal after it was merged and none of its literals got a new edge since
-  // then. the subsumption is not skipped, since other cliques can become
-  // subsets of the clique without a new edge (e.g. by fixings)
+  // maximal when clique merging processed it and none of its literals got a
+  // new edge since then. the subsumption is not skipped, since other cliques
+  // can become subsets of the clique without a new edge (e.g. by fixings)
   bool skipCliqueExtension(HighsInt cliqueid) const {
     if (!cliques[cliqueid].maximal) return false;
     for (HighsInt i = cliques[cliqueid].start; i != cliques[cliqueid].end; ++i)
@@ -401,9 +412,9 @@ class HighsCliqueTable {
   bool processNewEdge(HighsDomain& globaldom, CliqueVar v1, CliqueVar v2);
 
   // returns the id of the added clique, or -1 if no clique was added (fewer
-  // than two literals remain). newEdges states whether the clique may add new
-  // edges, then its literals are recorded for clique merging; it is false for
-  // cliques that are copies or subsets of existing cliques
+  // than two literals remain). if newEdges is true (the clique may add new
+  // edges), its literals are recorded as changed for clique merging; it is
+  // false for cliques that are copies or subsets of existing cliques
   HighsInt doAddClique(const CliqueVar* cliquevars, HighsInt numcliquevars,
                        bool equality = false, HighsInt origin = kHighsIInf,
                        bool newEdges = true);
