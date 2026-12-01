@@ -1,10 +1,12 @@
 #include "HybridHybridFormatHandler.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 
 #include "DataCollector.h"
 #include "DenseFact.h"
+#include "ScratchArena.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 
 namespace hipo {
@@ -88,85 +90,94 @@ Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
   return status;
 }
 
+Int HybridHybridFormatHandler::splitIntoSegments(
+    Int child_sn, Int col_start, Int col_end, CliqueSegment* segments) const {
+  // Split columns col_start to col_end - 1 of the child clique, which form one
+  // of its blocks, into segments, and return their number.
+  Int num_segments = 0;
+  Int col = col_start;
+  while (col < col_end) {
+    const Int col_clique = S_->relindClique(child_sn, col) - sn_size_;
+
+    // the columns that go into frontal come first, and are assembled there
+    if (col_clique < 0) {
+      ++col;
+      continue;
+    }
+
+    const Int clique_block = col_clique / nb_;
+    CliqueSegment& segment = segments[num_segments++];
+    segment.child_first_col = col - col_start;
+    segment.clique_first_col = col_clique - clique_block * nb_;
+    segment.clique_block_start = S_->cliqueBlockStart(sn_, clique_block);
+    segment.clique_block_row = clique_block * nb_;
+    segment.clique_jb = std::min(nb_, ldc_ - clique_block * nb_);
+
+    // A run of consecutive columns of the clique, cut where the block of the
+    // child or of the clique ends, after which the memory is not contiguous.
+    segment.length =
+        std::min({S_->consecutiveSums(child_sn, col), col_end - col,
+                  segment.clique_jb - segment.clique_first_col});
+    col += segment.length;
+  }
+  return num_segments;
+}
+
 void HybridHybridFormatHandler::assembleClique(const double* child_data,
-                                               Int child_size, Int child_sn) {
-  // assemble the child clique into the current clique by blocks of columns.
-  // within a block, assemble by rows.
+                                               Int child_size, Int child_sn,
+                                               ScratchArena& scratch) {
+  // Assemble the child clique into the current clique by blocks of columns,
+  // and within a block by rows, since both cliques store a block by rows. The
+  // columns of a block are split into segments once, and every row of the
+  // block uses them.
+  ScratchBuffer<CliqueSegment> segments(scratch, nb_);
 
   const Int blocks = (child_size - 1) / nb_ + 1;
-
-  Int row_start{};
 
   // go through the blocks of columns of the child sn
   for (Int block = 0; block < blocks; ++block) {
     const Int64 block_start = S_->cliqueBlockStart(child_sn, block);
-
-    const Int col_start = row_start;
+    const Int col_start = block * nb_;
     const Int col_end = std::min(col_start + nb_, child_size);
+    const Int child_jb = col_end - col_start;
 
-    // go through the rows within this block
-    for (Int row = row_start; row < child_size; ++row) {
+    const Int num_segments =
+        splitIntoSegments(child_sn, col_start, col_end, segments.data());
+
+    // go through the rows of the block
+    for (Int row = col_start; row < child_size; ++row) {
       const Int row_clique = S_->relindClique(child_sn, row) - sn_size_;
 
-      // already assembled into frontal
+      // the rows that go into frontal are in columns assembled there
       if (row_clique < 0) continue;
 
-      // go through the columns of the block
-      Int col = col_start;
-      while (col < col_end) {
-        Int col_clique = S_->relindClique(child_sn, col);
-        if (col_clique < sn_size_) {
-          ++col;
-          continue;
-        }
-        col_clique -= sn_size_;
+      // number of columns of the block stored in this row (due to lower
+      // triangular format)
+      const Int row_length_in_block = std::min(row + 1, col_end) - col_start;
 
-        // information and sizes of child sn
-        const Int jb_child = std::min(nb_, child_size - nb_ * block);
-        const Int row_local = row - block * nb_;
-        const Int col_local = col - block * nb_;
+      const double* child_row =
+          &child_data[block_start + (Int64)child_jb * (row - col_start)];
 
-        // sun consecutive entries in a row.
-        // consecutive need to be reduced, to account for edge of the block
-        const Int zeros_stored_row =
-            std::max((Int)0, jb_child - (row - row_start) - 1);
-        Int consecutive = S_->consecutiveSums(child_sn, col);
-        const Int left_in_child = col_end - col - zeros_stored_row;
-        consecutive = std::min(consecutive, left_in_child);
+      for (Int s = 0; s < num_segments; ++s) {
+        const CliqueSegment& segment = segments[s];
+        if (segment.child_first_col >= row_length_in_block) break;
+        const Int length = std::min(
+            segment.length, row_length_in_block - segment.child_first_col);
 
-        // consecutive need to account also for edge of block in parent
-        const Int block_in_parent = col_clique / nb_;
-        const Int col_end_parent = std::min((block_in_parent + 1) * nb_, ldc_);
-        const Int left_in_parent = col_end_parent - col_clique;
-        consecutive = std::min(consecutive, left_in_parent);
-
-        // needed to deal with zeros stored in upper right part of block
-        if (consecutive == 0) break;
-
-        // information and sizes of current sn
-        const Int jb_clique = std::min(nb_, ldc_ - nb_ * block_in_parent);
-        const Int row_clique_local = row_clique - block_in_parent * nb_;
-        const Int col_clique_local = col_clique - block_in_parent * nb_;
-        const Int64 block_start_clique =
-            S_->cliqueBlockStart(sn_, block_in_parent);
-
-        // a plain loop rather than daxpy, as in assembleFrontalMultiple
-        const double* x =
-            &child_data[block_start + col_local + jb_child * row_local];
-        double* y = &clique_ptr_[block_start_clique + col_clique_local +
-                                 jb_clique * row_clique_local];
-        for (Int k = 0; k < consecutive; ++k) y[k] += x[k];
-
-        col += consecutive;
+        const double* x = child_row + segment.child_first_col;
+        double* y =
+            &clique_ptr_[segment.clique_block_start + segment.clique_first_col +
+                         (Int64)segment.clique_jb *
+                             (row_clique - segment.clique_block_row)];
+        for (Int k = 0; k < length; ++k) y[k] += x[k];
       }
     }
-
-    row_start += nb_;
   }
 }
 
 void HybridHybridFormatHandler::assembleChild(Int child_sn,
-                                              const double* child_data) {
+                                              const double* child_data,
+                                              ScratchArena& scratch) {
   HIPO_CLOCK_CREATE;
 
   const Int child_begin = S_->snStart(child_sn);
@@ -206,7 +217,7 @@ void HybridHybridFormatHandler::assembleChild(Int child_sn,
 
   // ASSEMBLE INTO CLIQUE
   HIPO_CLOCK_START(2);
-  assembleClique(child_data, child_clique_size, child_sn);
+  assembleClique(child_data, child_clique_size, child_sn, scratch);
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleChildrenClique);
 }
 

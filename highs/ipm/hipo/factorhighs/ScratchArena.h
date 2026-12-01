@@ -72,8 +72,8 @@ class ScratchArena {
 
 template <typename T>
 class ScratchBuffer {
-  static_assert(std::is_same<T, double>::value || std::is_same<T, Int>::value,
-                "ScratchBuffer holds double or Int");
+  static_assert(std::is_trivial<T>::value,
+                "ScratchBuffer holds trivial types, which need no constructor");
   static_assert(alignof(T) <= ScratchArena::kAlignment,
                 "ScratchBuffer type needs more alignment than the arena gives");
 

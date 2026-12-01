@@ -212,7 +212,7 @@ void Factorise::processSupernode(Int sn) {
       assert(child == child_sn);
     }
 
-    FH.assembleChild(child_sn, child_clique);
+    FH.assembleChild(child_sn, child_clique, scratch_);
 
     // Schur contribution of the child is no longer needed
     if (parallel) {

@@ -94,7 +94,8 @@ class FormatHandler {
   // =================================================================
   virtual void initFrontal() = 0;
   virtual void assembleFrontal(Int i, Int j, double val) = 0;
-  virtual void assembleChild(Int child_sn, const double* child) = 0;
+  virtual void assembleChild(Int child_sn, const double* child,
+                             ScratchArena& scratch) = 0;
   virtual Int denseFactorise(double reg_thresh, const double* static_reg,
                              ScratchArena& scratch) = 0;
 };
