@@ -1189,6 +1189,8 @@ HighsStatus Highs::presolve() {
   clearPresolve();
   if (model_.isEmpty()) {
     model_presolve_status_ = HighsPresolveStatus::kNotReduced;
+    reportPresolveReductions(log_options, model_presolve_status_, model_.lp_,
+                             presolve_.getReducedProblem());
   } else {
     const bool force_presolve = true;
     // make sure scheduler is initialized before calling presolve, since
@@ -1210,8 +1212,6 @@ HighsStatus Highs::presolve() {
   }
 
   bool using_reduced_lp = false;
-  reportPresolveReductions(log_options, model_presolve_status_, model_.lp_,
-                           presolve_.getReducedProblem());
   switch (model_presolve_status_) {
     case HighsPresolveStatus::kNotPresolved: {
       // Shouldn't happen
@@ -4196,10 +4196,20 @@ HighsStatus Highs::readSolution(const std::string& filename,
 }
 
 HighsStatus Highs::assessPrimalSolution(bool& valid, bool& integral,
-                                        bool& feasible) const {
+                                        bool& feasible) {
   this->logHeader();
-  return assessLpPrimalSolution("", options_, model_.lp_, solution_, valid,
-                                integral, feasible);
+  HighsStatus status = assessLpPrimalSolution(
+      "", options_, model_.lp_, solution_, valid, integral, feasible);
+  // Have deduced whether primal solution is valid and feasible, so
+  // record this
+  solution_.value_valid = valid;
+  if (valid) {
+    info_.primal_solution_status =
+        feasible ? kSolutionStatusFeasible : kSolutionStatusInfeasible;
+  } else {
+    info_.primal_solution_status = kSolutionStatusNone;
+  }
+  return status;
 }
 
 std::string Highs::highsStatusToString(const HighsStatus status) const {
@@ -4363,8 +4373,15 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
                   "time left: %.2g\n",
                   time_init, left);
     }
-
     presolve_return_status = presolve.run();
+    // Report reductions here to avoid duplicate reporting in
+    // Highs::presolve (caused by HighsMipSolver::runMipPresolve
+    // calling HighsMipSolverData::runMipPresolve, which calls
+    // reportPresolveReductions)
+    //
+    // Other LP presolve calls report reductions locally
+    reportPresolveReductions(options_.log_options, presolve_return_status, lp,
+                             presolve_.getReducedProblem());
   }
 
   highsLogDev(options_.log_options, HighsLogType::kVerbose,

@@ -2650,16 +2650,19 @@ const void* Highs_getCallbackDataOutItem(const HighsCallbackDataOut* data_out,
                                          const char* item_name);
 
 /**
- * Set a solution within a callback by passing a subset of the values.
+ * Set a solution within a callback by passing a value for every column.
  *
- * For any values that are unavailable/unknown, pass kHighsUndefined.
+ * For any values that are unavailable/unknown, pass kHighsUndefined. To pass
+ * values for only some columns, use Highs_setCallbackSparseSolution.
  *
  * @param data_in     A pointer to the callback input data instance.
- * @param num_entries Number of variables in the set
- * @param value       An array of length [num_entries <= num_col] with
- *                    column solution values.
+ * @param num_entries The number of columns in the model
+ * @param value       An array of length [num_col] with column solution
+ *                    values.
  *
  * @returns A `kHighsStatus` constant indicating whether the call succeeded.
+ *          If num_entries is not equal to num_col, kHighsStatusError is
+ *          returned and no values are set.
  */
 HighsInt Highs_setCallbackSolution(HighsCallbackDataIn* data_in,
                                    const HighsInt num_entries,
