@@ -17,7 +17,7 @@ const double egout_objective_target = 610;
 const HighsInt adlittle_ipm_iteration_limit = 5;
 const HighsInt adlittle_simplex_iteration_limit = 30;
 const HighsInt adlittle_pdlp_iteration_limit = 1;
-
+const HighsInt simplex_callback_frequency = 5;
 const HighsInt primal1_qp_iteration_limit = 5;
 
 const HighsInt kLogBufferSize = kIoBufferSize;
@@ -123,6 +123,20 @@ HighsCallbackFunctionType userInterruptCallback =
         REQUIRE(local_callback_data >= data_out->objective_function_value);
         // Update the double value pointed to from void* user_callback_data
         *(double*)user_callback_data = data_out->objective_function_value;
+      } else if (callback_type == kCallbackSimplexInterrupt) {
+        int first_iteration_count = *(static_cast<int*>(user_callback_data));
+        int iteration_count_difference =
+            data_out->simplex_iteration_count - first_iteration_count;
+        REQUIRE(iteration_count_difference % simplex_callback_frequency == 0);
+        if (dev_run)
+          printf(
+              "userInterruptCallback(type %2d; data %2d): %s with iteration "
+              "count = "
+              "%d\n",
+              callback_type, first_iteration_count, message.c_str(),
+              int(data_out->simplex_iteration_count));
+        data_in->user_interrupt = data_out->simplex_iteration_count >
+                                  adlittle_simplex_iteration_limit;
       } else {
         const int local_callback_data =
             user_callback_data ? static_cast<int>(reinterpret_cast<intptr_t>(
@@ -138,16 +152,6 @@ HighsCallbackFunctionType userInterruptCallback =
           //            printf("userInterruptCallback(type %2d; data %2d): %s",
           //                   callback_type, local_callback_data,
           //                   message.c_str());
-        } else if (callback_type == kCallbackSimplexInterrupt) {
-          if (dev_run)
-            printf(
-                "userInterruptCallback(type %2d; data %2d): %s with iteration "
-                "count = "
-                "%d\n",
-                callback_type, local_callback_data, message.c_str(),
-                int(data_out->simplex_iteration_count));
-          data_in->user_interrupt = data_out->simplex_iteration_count >
-                                    adlittle_simplex_iteration_limit;
         } else if (callback_type == kCallbackIpmInterrupt) {
           if (dev_run)
             printf(
@@ -480,9 +484,13 @@ TEST_CASE("highs-exception-then-solve-again", "[highs_callback]") {
 TEST_CASE("highs-callback-simplex-interrupt", "[highs_callback]") {
   std::string filename =
       std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  int first_iteration_count = 0;
+  void* p_user_callback_data = (void*)(&first_iteration_count);
   Highs highs;
   highs.setOptionValue("output_flag", dev_run);
-  highs.setCallback(userInterruptCallback);
+  highs.setOptionValue("simplex_callback_frequency",
+                       simplex_callback_frequency);
+  highs.setCallback(userInterruptCallback, p_user_callback_data);
   highs.startCallback(kCallbackSimplexInterrupt);
   highs.readModel(filename);
   HighsStatus status = highs.run();
@@ -490,6 +498,9 @@ TEST_CASE("highs-callback-simplex-interrupt", "[highs_callback]") {
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kInterrupt);
   REQUIRE(highs.getInfo().simplex_iteration_count >
           adlittle_simplex_iteration_limit);
+  REQUIRE(highs.getInfo().simplex_iteration_count %
+              simplex_callback_frequency ==
+          0);
 
   highs.resetThreadScheduler(true);
 }

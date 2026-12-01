@@ -246,6 +246,7 @@ void HEkk::clearEkkDataInfo() {
   info.updated_dual_objective_value = 0;
   info.updated_primal_objective_value = 0;
   info.num_basic_logicals = 0;
+  info.last_callback_iteration_count = -1;
 }
 
 void HEkk::clearEkkControlInfo() {
@@ -3467,14 +3468,18 @@ bool HEkk::bailout() {
     model_status_ = HighsModelStatus::kIterationLimit;
   } else if (callback_->user_callback &&
              callback_->active[kCallbackSimplexInterrupt]) {
-    callback_->clearHighsCallbackOutput();
-    callback_->data_out.simplex_iteration_count = iteration_count_;
-    if (callback_->callbackAction(kCallbackSimplexInterrupt,
-                                  "Simplex interrupt")) {
-      highsLogDev(options_->log_options, HighsLogType::kInfo,
-                  "User interrupt\n");
-      solve_bailout_ = true;
-      model_status_ = HighsModelStatus::kInterrupt;
+    if (iteration_count_ > info_.last_callback_iteration_count &&
+        iteration_count_ % options_->simplex_callback_frequency == 0) {
+      callback_->clearHighsCallbackOutput();
+      callback_->data_out.simplex_iteration_count = iteration_count_;
+      if (callback_->callbackAction(kCallbackSimplexInterrupt,
+                                    "Simplex interrupt")) {
+        highsLogDev(options_->log_options, HighsLogType::kInfo,
+                    "User interrupt\n");
+        solve_bailout_ = true;
+        model_status_ = HighsModelStatus::kInterrupt;
+      }
+      info_.last_callback_iteration_count = iteration_count_;
     }
   }
   return solve_bailout_;

@@ -241,6 +241,7 @@ struct HighsSimplexInfo {
   double updated_primal_objective_value;
   // Number of logical variables in the basis
   HighsInt num_basic_logicals;
+  HighsInt last_callback_iteration_count;
 };
 
 struct HighsSimplexBadBasisChangeRecord {
