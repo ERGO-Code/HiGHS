@@ -26,7 +26,7 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
   // BLAS calls: dcopy, dscal, daxpy, dgemm, dtrsm
   // ===========================================================================
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
 
   // check input
   if (n < 0 || k < 0 || !A || (k < n && !B)) return kRetInvalidInput;

@@ -46,7 +46,9 @@ enum TimeItems {
 };
 
 // Macros for timing.
-// - Use HIPO_CLOCK_CREATE to create the Clock objects.
+// - Use HIPO_CLOCK_CREATE to create the Clock objects, which start when
+//   created, or HIPO_CLOCK_CREATE_<id> to create only the one in use, which
+//   avoids reading the clock in functions that are called very often.
 // - Use HIPO_CLOCK_START(id) to start the corresponding clock.
 // - Use HIPO_CLOCK_STOP(id, data, item) to read the corresponding clock and
 //   save the time in the corresponding time item of the data collector.

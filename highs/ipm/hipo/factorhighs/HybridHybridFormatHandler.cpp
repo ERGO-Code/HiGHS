@@ -193,7 +193,7 @@ void HybridHybridFormatHandler::assembleChildInto(const Target& target,
 void HybridHybridFormatHandler::assembleChild(Int child_sn,
                                               const double* child_data,
                                               ScratchArena& scratch) {
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
 
   const Int child_begin = S_->snStart(child_sn);
   const Int child_end = S_->snStart(child_sn + 1);

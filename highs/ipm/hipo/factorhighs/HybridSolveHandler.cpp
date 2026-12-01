@@ -25,7 +25,7 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
                                           Int task, Int end_col_in_task) const {
   // Blas calls: dtrsv, dgemv
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
   const Int nb = options_.nb;
 
   // if running in parallel, the updates to supernodes that do not belong to
@@ -246,7 +246,7 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
                                            double* work) const {
   // Blas calls: dtrsv, dgemv
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
   const Int nb = options_.nb;
 
   // leading size of supernode
@@ -413,7 +413,7 @@ void HybridSolveHandler::backwardSolve(double* x) const {
 }
 
 void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
   const Int nb = options_.nb;
 
   // leading size of supernode

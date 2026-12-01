@@ -176,7 +176,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
   // quick return
   if (n == 0) return kRetOk;
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
 
   if (uplo == 'L') {
     assert(1 == 0);
