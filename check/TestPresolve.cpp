@@ -187,7 +187,8 @@ TEST_CASE("presolve-gcd-doubleton", "[highs_test_presolve]") {
   lp.integrality_.assign(2, HighsVarType::kInteger);
   REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
   REQUIRE(highs.presolve() == HighsStatus::kOk);
-  REQUIRE(highs.getPresolvedLp().num_row_ == 0);
+  REQUIRE(highs.getModelPresolveStatus() ==
+          HighsPresolveStatus::kReducedToEmpty);
 
   // the optimal solution x = 1, y = 2 is recovered by postsolve
   REQUIRE(highs.run() == HighsStatus::kOk);
