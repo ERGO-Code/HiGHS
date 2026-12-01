@@ -885,7 +885,7 @@ TEST_CASE("issue-3821", "[highs_callback]") {
           }
           result.done = true;
           if (result.mode == 0) {
-            // Dense call with num_entries < num_col
+            // Dense call with num_entries < num_col: error, nothing set
             std::vector<double> value = {1};
             result.status = data_in->setSolution(1, value.data());
           } else if (result.mode == 1) {
@@ -921,12 +921,13 @@ TEST_CASE("issue-3821", "[highs_callback]") {
     highs.run();
     REQUIRE(result.done);
     const std::vector<std::vector<double>> expected = {
-        {1, kHighsUndefined}, {1, 2}, {1, 2}, {11, 2}, {kHighsUndefined, 2}};
+        {kHighsUndefined, kHighsUndefined}, {1, 2}, {1, 2}, {11, 2},
+        {kHighsUndefined, 2}};
     const std::vector<HighsStatus> expected_status = {
-        HighsStatus::kOk, HighsStatus::kOk, HighsStatus::kWarning,
+        HighsStatus::kError, HighsStatus::kOk, HighsStatus::kWarning,
         HighsStatus::kWarning, HighsStatus::kOk};
     REQUIRE(result.status == expected_status[mode]);
-    REQUIRE(result.user_has_solution);
+    REQUIRE(result.user_has_solution == (mode != 0));
     REQUIRE(result.user_solution == expected[mode]);
     highs.resetThreadScheduler(true);
   }
