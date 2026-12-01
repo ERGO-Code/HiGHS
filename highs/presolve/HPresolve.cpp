@@ -2271,8 +2271,6 @@ HPresolve::Result HPresolve::doubletonEq(HighsPostsolveStack& postsolve_stack,
                                          HighsPostsolveStack::RowType rowType) {
   assert(this->allow_rule_[kPresolveRuleDoubletonEquation]);
   const bool logging_on = analysis_.logging_on_;
-  if (logging_on)
-    analysis_.startPresolveRuleLog(kPresolveRuleDoubletonEquation);
   assert(!rowDeleted[row]);
   assert(rowsize[row] == 2);
   assert(isEquation(row));
@@ -2365,6 +2363,11 @@ HPresolve::Result HPresolve::doubletonEq(HighsPostsolveStack& postsolve_stack,
       return Result::kPrimalInfeasible;
     rhs = roundRhs;
   }
+
+  // the rule log is only started now, since the returns above do not reduce
+  // the problem
+  if (logging_on)
+    analysis_.startPresolveRuleLog(kPresolveRuleDoubletonEquation);
 
   double oldStayLower = model->col_lower_[staycol];
   double oldStayUpper = model->col_upper_[staycol];
