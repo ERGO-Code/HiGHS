@@ -75,8 +75,6 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
   // Swap of columns may be performed.
   // Regularisation of pivot may be performed.
 
-  HIPO_CLOCK_CREATE;
-
   bool flag_2x2 = false;
 
   // Find largest diagonal entry in the residual part of the block
@@ -158,7 +156,6 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
     }
   }
 
-  HIPO_CLOCK_STOP(2, data, kTimeDenseFact_pivoting);
   return flag_2x2;
 }
 

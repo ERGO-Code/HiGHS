@@ -61,14 +61,14 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
     bool any_swaps_in_block = false;
 
     if (options_.pivoting) {
-      HIPO_CLOCK_START(2);
       any_swaps_in_block = any_swaps_[sn_start];
       if (any_swaps_in_block) {
+        HIPO_CLOCK_START(2);
         current_swaps = &swaps_[sn_start];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[x_start], current_swaps, jb);
+        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
-      HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
     }
 
     HIPO_CLOCK_START(2);
@@ -126,14 +126,14 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
       bool any_swaps_in_block = false;
 
       if (options_.pivoting) {
-        HIPO_CLOCK_START(2);
         any_swaps_in_block = any_swaps_[sn_start + j];
         if (any_swaps_in_block) {
+          HIPO_CLOCK_START(2);
           current_swaps = &swaps_[sn_start + nb * j];
           // apply swaps to portion of rhs that is affected
           permuteWithSwaps(&x[x_start], current_swaps, jb);
+          HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
         }
-        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
 
       HIPO_CLOCK_START(2);
@@ -277,14 +277,14 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
     bool any_swaps_in_block = false;
 
     if (options_.pivoting) {
-      HIPO_CLOCK_START(2);
       any_swaps_in_block = any_swaps_[sn_start];
       if (any_swaps_in_block) {
+        HIPO_CLOCK_START(2);
         current_swaps = &swaps_[sn_start];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[x_start], current_swaps, jb);
+        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
-      HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
     }
 
     HIPO_CLOCK_START(2);
@@ -325,14 +325,14 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
       bool any_swaps_in_block = false;
 
       if (options_.pivoting) {
-        HIPO_CLOCK_START(2);
         any_swaps_in_block = any_swaps_[sn_start + j];
         if (any_swaps_in_block) {
+          HIPO_CLOCK_START(2);
           current_swaps = &swaps_[sn_start + nb * j];
           // apply swaps to portion of rhs that is affected
           permuteWithSwaps(&x[x_start], current_swaps, jb);
+          HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
         }
-        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
 
       // temporary space for gemv
@@ -440,14 +440,14 @@ void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
     bool any_swaps_in_block = false;
 
     if (options_.pivoting) {
-      HIPO_CLOCK_START(2);
       any_swaps_in_block = any_swaps_[sn_start + j];
       if (any_swaps_in_block) {
+        HIPO_CLOCK_START(2);
         current_swaps = &swaps_[sn_start + nb * j];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[sn_start + nb * j], current_swaps, jb);
+        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
-      HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
     }
 
     HIPO_CLOCK_START(2);
