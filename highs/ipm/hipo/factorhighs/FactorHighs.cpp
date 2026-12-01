@@ -37,6 +37,7 @@ Int FHsolver::factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
   if (!static_reg.empty() && static_cast<Int>(static_reg.size()) != n)
     return kRetInvalidInput;
   memory_.scratch.init();
+  data_.init();
   memory_.parallel_cliques.pool().resetPeak();
   Factorise fact_obj(S, N_, n, nz, rows, ptr, vals, memory_, options_, *logger_,
                      data_);
