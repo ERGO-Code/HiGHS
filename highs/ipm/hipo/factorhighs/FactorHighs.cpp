@@ -42,11 +42,13 @@ Int FHsolver::factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
                      data_);
   const Int status = fact_obj.run();
 
+  const CliquePool& pool = memory_.parallel_cliques.pool();
   logger_->printDetailed(
-      "Memory held %.1f MB, estimate %.1f MB, peak of large parallel cliques "
-      "%.1f MB\n",
-      heldBytes() / (1024.0 * 1024.0), S.memoryEstimate() / (1024.0 * 1024.0),
-      memory_.parallel_cliques.pool().peakBytes() / (1024.0 * 1024.0));
+      "Memory held %s, estimate %s; clique pool: held %s, peak in use %s\n",
+      memoryString(heldBytes()).c_str(),
+      memoryString(S.memoryEstimate()).c_str(),
+      memoryString(pool.heldBytes()).c_str(),
+      memoryString(pool.peakBytes()).c_str());
 
   return status;
 }

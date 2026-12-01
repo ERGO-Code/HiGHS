@@ -1424,9 +1424,8 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_bool);
 
     record_double = new OptionRecordDouble(
-        "hipo_memory_limit",
-        "Limit on the memory used by HiPO, in GB", advanced,
-        &hipo_memory_limit, 0, kHighsInf, kHighsInf);
+        "hipo_memory_limit", "Limit on the memory used by HiPO, in GB",
+        advanced, &hipo_memory_limit, 0, kHighsInf, kHighsInf);
     records.push_back(record_double);
 
     record_bool = new OptionRecordBool(
