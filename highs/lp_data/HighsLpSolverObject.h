@@ -13,6 +13,7 @@
 
 #include "lp_data/HighsInfo.h"
 #include "lp_data/HighsOptions.h"
+#include "presolve/PresolveComponent.h"
 #include "simplex/HEkk.h"
 
 class HighsLpSolverObject {
@@ -20,7 +21,9 @@ class HighsLpSolverObject {
   HighsLpSolverObject(HighsLp& lp, HighsBasis& basis, HighsSolution& solution,
                       HighsInfo& highs_info, HEkk& ekk_instance,
                       HighsCallback& callback, HighsOptions& options,
-                      HighsTimer& timer)
+                      HighsTimer& timer,
+		      PresolveComponent* presolve = nullptr,
+		      HighsLp* original_lp = nullptr)
       : lp_(lp),
         basis_(basis),
         solution_(solution),
@@ -28,7 +31,9 @@ class HighsLpSolverObject {
         ekk_instance_(ekk_instance),
         callback_(callback),
         options_(options),
-        timer_(timer) {}
+        timer_(timer),
+        presolve_(presolve),
+        original_lp_(original_lp) {}
 
   HighsLp& lp_;
   HighsBasis& basis_;
@@ -38,6 +43,8 @@ class HighsLpSolverObject {
   HighsCallback& callback_;
   HighsOptions& options_;
   HighsTimer& timer_;
+  const PresolveComponent* presolve_;
+  const HighsLp* original_lp_;
   HighsProfiling* profiling_ = nullptr;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
   void setProfiling(HighsProfiling* profiling) {
