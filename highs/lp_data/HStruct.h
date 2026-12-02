@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "lp_data/HConst.h"
+//#include "presolve/PresolveComponent.h"
 #include "util/HighsTimer.h"
 
 struct HighsSolution {
@@ -290,6 +291,13 @@ struct HessianOracle {
                      const double* x_value, double* hessian_x_value) const;
 };
 
+/*
+struct StuffForOriginalModelKktCheck {
+  const PresolveComponent* presolve_;
+  const HighsLp* original_lp_;
+  void clear();  
+};
+*/
 struct StatusString {
   std::string full_;
   std::string s2_;

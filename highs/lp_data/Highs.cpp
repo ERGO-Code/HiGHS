@@ -5527,6 +5527,19 @@ HighsStatus Highs::nullArgumentError(const std::string& method,
   return HighsStatus::kError;
 }
 
+/*StuffForOriginalModelKktCheck Highs::getStuffForOriginalModelKktCheck() const {
+  StuffForOriginalModelKktCheck stuff;
+  stuff.clear();
+  stuff.presolve_ = &this->presolve_;
+  stuff.original_lp_ = &this->model_.lp_;
+}
+
+void StuffForOriginalModelKktCheck::clear() {
+  this->presolve_ = nullptr;
+  this->original_lp_ = nullptr;
+}
+*/
+
 HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis) {
   HighsLpSolverObject solver_object(lp, basis,
 				    this->solution_, this->info_,
