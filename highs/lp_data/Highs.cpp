@@ -3198,7 +3198,6 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
       if (!already_profiling)
         this->initializeSingleThreadedProfiling(&profiling);
       HighsLpSolverObject solver_object = this->getLpSolverObject(lp, modifiable_basis);
-      solver_object.setProfiling(this->profiling_);
       HighsStatus return_status = formSimplexLpBasisAndFactor(solver_object);
       if (!already_profiling) this->clearProfiling();
       if (return_status != HighsStatus::kOk) return HighsStatus::kError;
@@ -4696,7 +4695,6 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message) {
   assert(lp.a_matrix_.isColwise());
 
   HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_);
-  solver_object.setProfiling(this->profiling_);
 
   // Solve the LP
   return_status = solveLp(solver_object, message);
@@ -5541,5 +5539,7 @@ HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis) {
 				    this->solution_, this->info_,
 				    this->ekk_instance_, this->callback_, this->options_,
 				    this->timer_);
+  solver_object.setProfiling(this->profiling_);
+  solver_object.model_status_ = this->model_status_;
   return solver_object;
 }

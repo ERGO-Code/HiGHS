@@ -1452,7 +1452,6 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
     // The LP has no invert to use, so have to set one up, but only
     // for the current basis, so return_value is the rank deficiency.
     HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_);
-    solver_object.setProfiling(this->profiling_);
     const bool only_from_known_basis = true;
     return_status = interpretCallStatus(
         options_.log_options,
@@ -1820,8 +1819,6 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
 
 HighsStatus Highs::getRangingInterface() {
   HighsLpSolverObject solver_object = this->getLpSolverObject(model_.lp_, basis_);
-  solver_object.setProfiling(this->profiling_);
-  solver_object.model_status_ = model_status_;
   return getRangingData(this->ranging_, solver_object);
 }
 
