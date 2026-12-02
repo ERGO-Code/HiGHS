@@ -81,9 +81,6 @@ const double kSystemSymbNzMult = 5.0;
 
 // parameters for choice of parallelism
 const double kParallelLargeFlopsThresh = 1e7;
-const double kParallelLargeSpeedupThresh = 1;
-const double kParallelLargeSnThresh = 20.0;
-const double kParallelSmallSnThresh = 5.0;
 const Int kParallelMinNumberSn = 10;
 const double kParallelLargeStorageGB = 20.0;
 const double kParallelMaxTreeDepth = 1000;

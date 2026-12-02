@@ -713,24 +713,10 @@ void FactorHighsSolver::setParallelAfterSymbolic() {
     // frontal matrix is large enough anyway.
     parallel_node = true;
 
-    // parallel_tree instead is chosen with a heuristic
-
-    double tree_speedup = kkt_.S.flops() / kkt_.S.critops();
-    double sn_size = (double)kkt_.S.size() / kkt_.S.sn();
-
+    // parallel_tree is active unless the factorisation is small
     bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
     bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
-    bool speedup_is_large = tree_speedup > kParallelLargeSpeedupThresh;
-    bool sn_are_large = sn_size > kParallelLargeSnThresh;
-    bool sn_are_not_small = sn_size > kParallelSmallSnThresh;
-
-    // parallel_tree is active if the supernodes are large, or if there is a
-    // large expected speedup and the supernodes are not too small, provided
-    // that the number of flops and supernodes is not too small.
-    if (enough_sn && enough_flops &&
-        (sn_are_large || (speedup_is_large && sn_are_not_small))) {
-      parallel_tree = true;
-    }
+    if (enough_sn && enough_flops) parallel_tree = true;
   }
 
   // If serial memory is too large, switch off tree parallelism to avoid
