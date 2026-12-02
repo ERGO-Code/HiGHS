@@ -32,9 +32,7 @@ enum TimeItems {
   kTimeBlasStart,                         //
   kTimeBlas_gemv = kTimeBlasStart,        // TIMING_LEVEL 3
   kTimeBlas_trsv,                         // TIMING_LEVEL 3
-  kTimeBlas_tpsv,                         // TIMING_LEVEL 3
   kTimeBlas_trsm,                         // TIMING_LEVEL 3
-  kTimeBlas_syrk,                         // TIMING_LEVEL 3
   kTimeBlas_gemm,                         // TIMING_LEVEL 3
   kTimeBlasEnd = kTimeBlas_gemm,          //
   kTimeSize                               //

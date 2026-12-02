@@ -26,15 +26,6 @@ void callAndTime_dgemv(char trans, Int m, Int n, double alpha, const double* A,
   HIPO_CLOCK_STOP(3, data, kTimeBlas_gemv);
 }
 
-void callAndTime_dtpsv(char uplo, char trans, char diag, Int n,
-                       const double* ap, double* x, Int incx,
-                       DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
-  HighsExtras::blas::dtpsv(CblasColMajor, UPLO(uplo), TRANS(trans), DIAG(diag),
-                           n, ap, x, incx);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_tpsv);
-}
-
 void callAndTime_dtrsv(char uplo, char trans, char diag, Int n, const double* A,
                        Int lda, double* x, Int incx, DataCollector& data) {
   HIPO_CLOCK_CREATE_3;
@@ -53,15 +44,6 @@ void callAndTime_dgemm(char transa, char transb, Int m, Int n, Int k,
   HighsExtras::blas::dgemm(CblasColMajor, TRANS(transa), TRANS(transb), m, n, k,
                            alpha, A, lda, B, ldb, beta, C, ldc);
   HIPO_CLOCK_STOP(3, data, kTimeBlas_gemm);
-}
-
-void callAndTime_dsyrk(char uplo, char trans, Int n, Int k, double alpha,
-                       const double* A, Int lda, double beta, double* C,
-                       Int ldc, DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
-  HighsExtras::blas::dsyrk(CblasColMajor, UPLO(uplo), TRANS(trans), n, k, alpha,
-                           A, lda, beta, C, ldc);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_syrk);
 }
 
 void callAndTime_dtrsm(char side, char uplo, char trans, char diag, Int m,

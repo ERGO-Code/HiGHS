@@ -908,7 +908,7 @@ void Analyse::relativeIndClique() {
           relind_clique_[sn][i + 1] - relind_clique_[sn][i];
     }
 
-    // Number of consecutive sums that can be done in one blas call.
+    // Number of consecutive sums that can be done in one contiguous loop.
     consecutive_sums_[sn].back() = 1;
     for (Int i = sn_clique_size - 2; i >= 0; --i) {
       if (consecutive_sums_[sn][i] > 1) {

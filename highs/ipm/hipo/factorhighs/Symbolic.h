@@ -92,14 +92,13 @@ class Symbolic {
   //   supernode sn_parent_[i].
   std::vector<std::vector<Int>> relind_clique_{};
 
-  // Number of consecutive sums that can be done with one BLAS call.
+  // Number of consecutive sums that can be done in one contiguous loop.
   // - consecutive_sums_[i] contains information about the assembly of supernode
   //   i into the frontal matrix of its parent.
-  // - consecutive_sums_[i][j] = k implies that, when summing contributions from
-  //   row j of the clique of supernodes i into the frontal matrix of its
-  //   parent, k consecutive indices are found. This means that instead of doing
-  //   k individual sums, we can use one single call to daxpy, with k entries
-  //   and increment equal to one.
+  // - consecutive_sums_[i][j] = k implies that, starting from index j of the
+  //   clique of supernode i, k consecutive indices are found in the parent.
+  //   The assembly uses it to split the columns of the clique into segments,
+  //   each summed with one loop over contiguous entries.
   std::vector<std::vector<Int>> consecutive_sums_{};
 
   // Sign of each pivot (for indefinite factorisation)
@@ -252,14 +251,13 @@ class Symbolic {
 
 // Explanation of consecutive sums:
 // if relind_clique_[i] = {2,5,8,9,10,11,12,14}, there are (up to) 8 entries
-// that need to be summed for each column of the clique. However, 5 of these
-// indices are consecutive {8,9,10,11,12}. Summing these consecutive entries can
-// be done using daxpy with increment equal to one, which is more efficient that
-// summing one by one. consecutive_sums_[i] would contain {1,1,5,4,3,2,1,1},
-// which means that, if we start from a given row, we can find out how many
-// consecutive copies can be done. E.g., starting from row 4,
-// consecutive_sums_[i][4] = 3, which means that the next 3 indices need not be
-// summed by hand, but they can be done using daxpy.
+// that need to be summed for each row of the clique. However, 5 of these
+// indices are consecutive {8,9,10,11,12}. These consecutive entries can be
+// summed with one loop over contiguous memory, which is more efficient than
+// summing them one by one with indirect indexing. consecutive_sums_[i] would
+// contain {1,1,5,4,3,2,1,1}, which means that, starting from a given index, we
+// can find out how many consecutive entries follow. E.g., starting from index
+// 4, consecutive_sums_[i][4] = 3, so the next 3 entries are summed in one go.
 
 }  // namespace hipo
 

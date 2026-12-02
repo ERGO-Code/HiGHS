@@ -151,8 +151,8 @@ sequenceDiagram
    M-->>H: 
    H-->>L:
 
-   L->>H: blas::daxpy(...)
-   H->>B: cblas_daxpy(...)
+   L->>H: blas::dgemm(...)
+   H->>B: cblas_dgemm(...)
    B-->>H:
    H-->>L:
 ```
@@ -180,7 +180,7 @@ To call an external method we use  `HighsExtras::<feature>::<method>()`.  These 
 
 Examples:
 
-- `HighsExtras::blas::daxpy(...)`
+- `HighsExtras::blas::dgemm(...)`
 - `HighsExtras::rcm::genrcm(...)`
 
 
