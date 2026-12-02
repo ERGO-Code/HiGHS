@@ -30,8 +30,7 @@ enum TimeItems {
   kTimeSolveSolve_sparse,                 // TIMING_LEVEL 2
   kTimeSolveSolve_swap,                   // TIMING_LEVEL 2
   kTimeBlasStart,                         //
-  kTimeBlas_copy = kTimeBlasStart,        // TIMING_LEVEL 3
-  kTimeBlas_axpy,                         // TIMING_LEVEL 3
+  kTimeBlas_axpy = kTimeBlasStart,        // TIMING_LEVEL 3
   kTimeBlas_scal,                         // TIMING_LEVEL 3
   kTimeBlas_swap,                         // TIMING_LEVEL 3
   kTimeBlas_gemv,                         // TIMING_LEVEL 3

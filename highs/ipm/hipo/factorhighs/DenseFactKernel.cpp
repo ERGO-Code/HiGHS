@@ -167,7 +167,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
   // ===========================================================================
   // Factorisation kernel
   // Matrix A is in format F
-  // BLAS calls: dscal, dcopy, dger
+  // BLAS calls: dscal, dger
   // ===========================================================================
 
   // check input
@@ -186,7 +186,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
     // initialise order of pivots
     for (Int i = 0; i < n; ++i) swaps[i] = i;
 
-    // Copies of row(s), fully written by dcopy before being read. The second
+    // Copies of row(s), fully written before being read. The second
     // one is used only by 2x2 pivots, which need pivoting.
     ScratchBuffer<double> temp(scratch, n - 1);
     ScratchBuffer<double> temp2(scratch, options.pivoting ? n - 1 : 0);
@@ -229,8 +229,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
         const Int M = n - j - 1;
         if (M > 0) {
           // make copy of row
-          callAndTime_dcopy(M, &A[j + (j + 1) * lda], lda, temp.data(), 1,
-                            data);
+          for (Int i = 0; i < M; ++i) temp[i] = A[j + (j + 1 + i) * lda];
 
           // scale row j
           callAndTime_dscal(M, 1.0 / Ajj, &A[j + (j + 1) * lda], lda, data);
@@ -270,10 +269,10 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
           double* r2 = &A[j + 1 + (j + 2) * lda];
 
           // make a copy of first row
-          callAndTime_dcopy(M, r1, lda, temp.data(), 1, data);
+          for (Int i = 0; i < M; ++i) temp[i] = r1[i * lda];
 
           // make a copy of second row
-          callAndTime_dcopy(M, r2, lda, temp2.data(), 1, data);
+          for (Int i = 0; i < M; ++i) temp2[i] = r2[i * lda];
 
           // solve rows j,j+1
           callAndTime_dscal(M, i_d1, r1, lda, data);

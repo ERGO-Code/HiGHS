@@ -23,7 +23,7 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
   // Matrix A is in format FH
   // Matrix B is in format FP, if format == 'P'
   //                       FH, if format == 'H'
-  // BLAS calls: dcopy, dscal, daxpy, dgemm, dtrsm
+  // BLAS calls: dscal, daxpy, dgemm, dtrsm
   // ===========================================================================
 
   HIPO_CLOCK_CREATE_2;
@@ -45,7 +45,7 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
 
   // Scratch buffers, uninitialised. The buffers are declared before any
   // parallel gemm, so they outlive its tasks.
-  // copy of block column, fully written by dcopy before being read
+  // copy of block column, fully written before being read
   ScratchBuffer<double> T(scratch, (Int64)n * std::min(nb, k));
   // copies of pivot signs and static regularisation of a block, which the
   // kernel swaps together with the pivots
@@ -129,7 +129,7 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
       callAndTime_dtrsm('L', 'U', 'T', 'U', jb, M, 1.0, D, jb, R, jb, data);
 
       // make copy of partially solved columns
-      callAndTime_dcopy(jb * M, R, 1, T.data(), 1, data);
+      std::copy_n(R, (Int64)jb * M, T.data());
 
       // solve block R with pivots
       Int step = 1;
@@ -151,9 +151,9 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
           double i_d2 = D[col + 1 + jb * (col + 1)];
           double i_off = pivot_2x2_current[col];
 
-          // copy of original col1, fully written by dcopy before being read
+          // copy of original col1, fully written before being read
           ScratchBuffer<double> c1_temp(scratch, M);
-          callAndTime_dcopy(M, c1, jb, c1_temp.data(), 1, data);
+          for (Int i = 0; i < M; ++i) c1_temp[i] = c1[(Int64)i * jb];
 
           // solve col and col+1
           callAndTime_dscal(M, i_d1, c1, jb, data);

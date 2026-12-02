@@ -152,18 +152,13 @@ void DataCollector::printTimes(const Logger& logger) const {
 #if HIPO_TIMING_LEVEL >= 3
 
   double total_blas_time =
-      times[kTimeBlas_copy] + times[kTimeBlas_axpy] + times[kTimeBlas_scal] +
+      times[kTimeBlas_axpy] + times[kTimeBlas_scal] +
       times[kTimeBlas_swap] + times[kTimeBlas_gemv] + times[kTimeBlas_trsv] +
       times[kTimeBlas_tpsv] + times[kTimeBlas_ger] + times[kTimeBlas_trsm] +
       times[kTimeBlas_syrk] + times[kTimeBlas_gemm];
 
   log_stream << "BLAS time               \t" << fix(total_blas_time, 8, 4)
              << '\n';
-  log_stream << "\tcopy:           \t" << fix(times[kTimeBlas_copy], 8, 4)
-             << " (" << fix(times[kTimeBlas_copy] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls[kTimeBlas_copy - kTimeBlasStart], 10)
-             << " calls\n";
   log_stream << "\taxpy:           \t" << fix(times[kTimeBlas_axpy], 8, 4)
              << " (" << fix(times[kTimeBlas_axpy] / total_blas_time * 100, 4, 1)
              << "%) in "
