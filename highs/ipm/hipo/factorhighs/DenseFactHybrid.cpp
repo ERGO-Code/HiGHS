@@ -9,6 +9,7 @@
 #include "ScratchArena.h"
 #include "Swaps.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
+#include "parallel/HighsParallel.h"
 #include "util/stringutil.h"
 
 namespace hipo {
@@ -178,9 +179,6 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
     if (info != 0) return info;
 
     if (options.pivoting) {
-      // swap columns in R
-      applySwaps(swaps_current, M, jb, R);
-
       // unswap regularisation and pivots, to keep them with original ordering
       permuteWithSwaps(regul_current, swaps_current, jb, true);
       permuteWithSwaps(unreg_pivots_current, swaps_current, jb, true);
@@ -190,19 +188,20 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
       // ===========================================================================
       // SOLVE COLUMNS
       // ===========================================================================
-      // solve block R with D
-      // with jb = 1, D is unit triangular of size 1 and the solve does nothing
-      if (jb > 1) {
-        const SmallSizes& small = smallSizes();
-        if (jb <= small.trsm_cols || (Int64)jb * jb * M <= small.trsm_work)
-          solveSmall(jb, M, D, R);
-        else
-          callAndTime_dtrsm('L', 'U', 'T', 'U', jb, M, 1.0, D, jb, R, jb, data);
-      }
+      // Each row of R is processed on its own: swap its columns, solve it with
+      // D, copy it into T and solve it with the pivots. So the rows of a large
+      // block are split among tasks.
 
-      // Copy R into T and solve R with the pivots, in one pass over the rows
-      // of R. The columns of 2x2 pivots are scaled by 1 in this pass and
-      // solved in a second one.
+      // with jb = 1, D is unit triangular of size 1 and the solve does nothing;
+      // the choice depends on all of R, so that it does not change with the
+      // split
+      const SmallSizes& small = smallSizes();
+      const bool solve_with_D = jb > 1;
+      const bool solve_small =
+          jb <= small.trsm_cols || (Int64)jb * jb * M <= small.trsm_work;
+
+      // scaling of each column by its pivot; 2x2 pivots are scaled by 1 here
+      // and solved separately
       ScratchBuffer<double> col_scale(scratch, jb);
       bool has_2x2 = false;
       for (Int col = 0; col < jb;) {
@@ -216,20 +215,38 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
           col += 2;
         }
       }
-      for (Int i = 0; i < M; ++i) {
-        double* R_row = &R[(Int64)jb * i];
-        double* T_row = &T[(Int64)jb * i];
-        for (Int col = 0; col < jb; ++col) {
-          const double x = R_row[col];
-          T_row[col] = x;
-          R_row[col] = x * col_scale[col];
-        }
-      }
 
-      // solve the columns of 2x2 pivots, one row at a time
-      if (has_2x2) {
-        for (Int i = 0; i < M; ++i) {
-          double* R_row = &R[(Int64)jb * i];
+      // process rows [first, last) of R
+      auto solve_rows = [&](Int first, Int last) {
+        const Int rows = last - first;
+        double* R_rows = &R[(Int64)jb * first];
+        double* T_rows = &T[(Int64)jb * first];
+
+        if (options.pivoting) applySwaps(swaps_current, rows, jb, R_rows);
+
+        if (solve_with_D) {
+          if (solve_small)
+            solveSmall(jb, rows, D, R_rows);
+          else
+            callAndTime_dtrsm('L', 'U', 'T', 'U', jb, rows, 1.0, D, jb, R_rows,
+                              jb, data);
+        }
+
+        // solve with 1x1 pivots
+        for (Int i = 0; i < rows; ++i) {
+          double* R_row = &R_rows[(Int64)jb * i];
+          double* T_row = &T_rows[(Int64)jb * i];
+          for (Int col = 0; col < jb; ++col) {
+            const double x = R_row[col];
+            T_row[col] = x;
+            R_row[col] = x * col_scale[col];
+          }
+        }
+        if (!has_2x2) return;
+
+        // solve with 2x2 pivots
+        for (Int i = 0; i < rows; ++i) {
+          double* R_row = &R_rows[(Int64)jb * i];
           for (Int col = 0; col < jb; ++col) {
             const double i_off = pivot_2x2_current[col];
             if (i_off == 0.0) continue;
@@ -242,7 +259,14 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
             ++col;
           }
         }
-      }
+      };
+
+      // split the rows if there is enough work, as in dgemmParallel
+      if (options.parallel_node && jb >= nb / 2 &&
+          M >= kBlockParallelThreshold * nb)
+        highs::parallel::for_each(0, M, solve_rows, kBlockGrainSize * nb);
+      else
+        solve_rows(0, M);
 
       // ===========================================================================
       // UPDATE FRONTAL
