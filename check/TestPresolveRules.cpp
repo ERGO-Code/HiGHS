@@ -1593,6 +1593,540 @@ TEST_CASE("test-aggregator-ranged-row", "[highs_test_presolve_rules]") {
   h.resetThreadScheduler(true);
 }
 
+TEST_CASE("test-col-stuffing-clique-fixing", "[highs_test_presolve_rules]") {
+  // issue #3628: stuffing fixes x0 = 1, which implies x1 = 1 through the
+  // clique table (e.g. from the objective cutoff). x1 then uses capacity of
+  // the row, so x2 must not be stuffed as well
+  //   min -3 x0 - 2 x1 - x2
+  //   31 x0 + 31 x1 + 31 x2 <= 62
+  //   x0, x1, x2 binary, clique (x0 = 1, x1 = 0)
+  HighsLp lp;
+  lp.num_col_ = 3;
+  lp.num_row_ = 1;
+  lp.sense_ = ObjSense::kMinimize;
+  lp.col_cost_ = {-3.0, -2.0, -1.0};
+  lp.col_lower_ = {0.0, 0.0, 0.0};
+  lp.col_upper_ = {1.0, 1.0, 1.0};
+  lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger,
+                     HighsVarType::kInteger};
+  lp.row_lower_ = {-kHighsInf};
+  lp.row_upper_ = {62.0};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = 3;
+  lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1, 2, 3};
+  lp.a_matrix_.index_ = {0, 0, 0};
+  lp.a_matrix_.value_ = {31.0, 31.0, 31.0};
+
+  highs::parallel::initialize_scheduler(1);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.setOptionValue("presolve_rule_test", kPresolveRuleColStuffing);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+  HighsProfiling profiling;
+
+  HighsMipSolver mipsolver(callback, options, lp, solution);
+  mipsolver.timer_.start();
+  profiling.initialize(mipsolver.timer_, true, true);
+  mipsolver.setProfiling(&profiling);
+  mipsolver.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+  mipsolver.mipdata_->init();
+  mipsolver.mipdata_->setupDomainPropagation();
+
+  std::vector<HighsCliqueTable::CliqueVar> clique = {
+      HighsCliqueTable::CliqueVar(0, 1), HighsCliqueTable::CliqueVar(1, 0)};
+  mipsolver.mipdata_->cliquetable.addClique(mipsolver, clique.data(), 2);
+  mipsolver.mipdata_->cliquesExtracted = true;
+
+  presolve::HighsPostsolveStack& postsolve_stack =
+      mipsolver.mipdata_->postSolveStack;
+
+  presolve::HPresolve presolve;
+  presolve.setInput(mipsolver, -1);
+  REQUIRE(presolve.okSetupPresolveDataStructures());
+  HighsModelStatus status = presolve.run(postsolve_stack);
+  REQUIRE(status != HighsModelStatus::kInfeasible);
+
+  HighsTaskExecutor::shutdown(true);
+}
+
+TEST_CASE("test-transform-column-clique-table", "[highs_test_presolve_rules]") {
+  // the binary x0 is replaced by x0 = 2 z + 1, so z = 0 and x0 = 1. the
+  // clique table must not take z = 0 for x0 = 0, which would imply x1 = 1
+  // through the clique (x0 = 0, x1 = 0)
+  //   min x1
+  //   x0 + x1 >= 1
+  //   x0, x1 binary
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.sense_ = ObjSense::kMinimize;
+  lp.col_cost_ = {0.0, 1.0};
+  lp.col_lower_ = {0.0, 0.0};
+  lp.col_upper_ = {1.0, 1.0};
+  lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+  lp.row_lower_ = {1.0};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = 2;
+  lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1.0, 1.0};
+
+  highs::parallel::initialize_scheduler(1);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+  HighsProfiling profiling;
+
+  HighsMipSolver mipsolver(callback, options, lp, solution);
+  mipsolver.timer_.start();
+  profiling.initialize(mipsolver.timer_, true, true);
+  mipsolver.setProfiling(&profiling);
+  mipsolver.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+  mipsolver.mipdata_->init();
+  mipsolver.mipdata_->setupDomainPropagation();
+
+  std::vector<HighsCliqueTable::CliqueVar> clique = {
+      HighsCliqueTable::CliqueVar(0, 0), HighsCliqueTable::CliqueVar(1, 0)};
+  mipsolver.mipdata_->cliquetable.addClique(mipsolver, clique.data(), 2);
+  mipsolver.mipdata_->cliquesExtracted = true;
+
+  presolve::HighsPostsolveStack& postsolve_stack =
+      mipsolver.mipdata_->postSolveStack;
+
+  presolve::HPresolve presolve;
+  presolve.setInput(mipsolver, -1);
+  REQUIRE(presolve.okSetupPresolveDataStructures());
+  presolve.presolveTestTransformColumn(postsolve_stack, 0, 2.0, 1.0);
+  REQUIRE(mipsolver.model_->col_lower_[1] == 0.0);
+
+  HighsTaskExecutor::shutdown(true);
+}
+
+TEST_CASE("test-transform-column-inherited-clique-table",
+          "[highs_test_presolve_rules]") {
+  // a sub-MIP starts with the clique table of its parent, before its cliques
+  // are extracted. the binary x0 is complemented, x0 = 1 - z, via the test
+  // hook (presolve itself does not complement binaries, see transformColumn
+  // for the callers). the inherited clique (x0 = 0,
+  // x1 = 0) must be removed, since z is kept when the clique table is
+  // rebuilt, and the clique would then read (z = 0, x1 = 0), i.e. z + x1 >= 1
+  // instead of x1 >= z
+  //   min x1
+  //   x0 + x1 >= 1
+  //   x0, x1 binary
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.sense_ = ObjSense::kMinimize;
+  lp.col_cost_ = {0.0, 1.0};
+  lp.col_lower_ = {0.0, 0.0};
+  lp.col_upper_ = {1.0, 1.0};
+  lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+  lp.row_lower_ = {1.0};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = 2;
+  lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1.0, 1.0};
+
+  highs::parallel::initialize_scheduler(1);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+  HighsProfiling profiling;
+
+  // a sub-MIP
+  HighsMipSolver mipsolver(callback, options, lp, solution, true, 1);
+  mipsolver.timer_.start();
+  profiling.initialize(mipsolver.timer_, true, true);
+  mipsolver.setProfiling(&profiling);
+  mipsolver.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+  mipsolver.mipdata_->init();
+  mipsolver.mipdata_->setupDomainPropagation();
+
+  // the inherited clique; the cliques of the sub-MIP are not extracted yet
+  std::vector<HighsCliqueTable::CliqueVar> clique = {
+      HighsCliqueTable::CliqueVar(0, 0), HighsCliqueTable::CliqueVar(1, 0)};
+  mipsolver.mipdata_->cliquetable.addClique(mipsolver, clique.data(), 2);
+  REQUIRE(mipsolver.mipdata_->cliquetable.numCliques() == 1);
+  REQUIRE(!mipsolver.mipdata_->cliquesExtracted);
+
+  presolve::HighsPostsolveStack& postsolve_stack =
+      mipsolver.mipdata_->postSolveStack;
+
+  presolve::HPresolve presolve;
+  presolve.setInput(mipsolver, -1);
+  REQUIRE(presolve.okSetupPresolveDataStructures());
+  presolve.presolveTestTransformColumn(postsolve_stack, 0, -1.0, 1.0);
+  REQUIRE(mipsolver.mipdata_->cliquetable.numCliques() == 0);
+
+  HighsTaskExecutor::shutdown(true);
+}
+
+TEST_CASE("test-probing-inherited-clique-table",
+          "[highs_test_presolve_rules]") {
+  // see issue #3707: a sub-MIP starts with the clique table of its parent.
+  // normalising the clique rows fixes x0 = 0 (its coefficient in row 0
+  // exceeds the right-hand side) and deletes it. if the inherited clique
+  // table is neither updated nor rebuilt after the normalisation, clique
+  // merging extends row 1 (x3 + x4 <= 1) by the deleted x0 through the
+  // inherited cliques (x0, x3) and (x0, x4)
+  //   2 x0 + x1 + x2 <= 1
+  //          x3 + x4 <= 1
+  //   x0, ..., x4 binary
+  HighsLp lp;
+  lp.num_col_ = 5;
+  lp.num_row_ = 2;
+  lp.col_cost_ = {-1.0, -1.0, -1.0, -1.0, -1.0};
+  lp.col_lower_ = {0.0, 0.0, 0.0, 0.0, 0.0};
+  lp.col_upper_ = {1.0, 1.0, 1.0, 1.0, 1.0};
+  lp.integrality_.assign(5, HighsVarType::kInteger);
+  lp.row_lower_ = {-kHighsInf, -kHighsInf};
+  lp.row_upper_ = {1.0, 1.0};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = 5;
+  lp.a_matrix_.num_row_ = 2;
+  lp.a_matrix_.start_ = {0, 1, 2, 3, 4, 5};
+  lp.a_matrix_.index_ = {0, 0, 0, 1, 1};
+  lp.a_matrix_.value_ = {2.0, 1.0, 1.0, 1.0, 1.0};
+
+  highs::parallel::initialize_scheduler(1);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.setOptionValue("presolve_rule_test", kPresolveRuleProbing);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+  HighsProfiling profiling;
+
+  // a sub-MIP (dual-fixing probing is not used in sub-MIPs)
+  HighsMipSolver mipsolver(callback, options, lp, solution, true, 1);
+  mipsolver.timer_.start();
+  profiling.initialize(mipsolver.timer_, true, true);
+  mipsolver.setProfiling(&profiling);
+  mipsolver.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+  mipsolver.mipdata_->init();
+
+  // the inherited cliques, added before the domain propagation would fix
+  // x0 = 0; the cliques of the sub-MIP are not extracted yet
+  for (HighsInt col : {3, 4}) {
+    std::vector<HighsCliqueTable::CliqueVar> clique = {
+        HighsCliqueTable::CliqueVar(0, 1), HighsCliqueTable::CliqueVar(col, 1)};
+    mipsolver.mipdata_->cliquetable.addClique(mipsolver, clique.data(), 2);
+  }
+  REQUIRE(mipsolver.mipdata_->cliquetable.numCliques() == 2);
+  REQUIRE(!mipsolver.mipdata_->cliquesExtracted);
+  mipsolver.mipdata_->setupDomainPropagation();
+
+  presolve::HighsPostsolveStack& postsolve_stack =
+      mipsolver.mipdata_->postSolveStack;
+
+  presolve::HPresolve presolve;
+  presolve.setInput(mipsolver, -1);
+  REQUIRE(presolve.okSetupPresolveDataStructures());
+  HighsModelStatus status = presolve.run(postsolve_stack);
+  REQUIRE(status == HighsModelStatus::kNotset);
+
+  // x0 has been deleted, and no row of the reduced model contains it
+  const HighsLp& presolved = *mipsolver.model_;
+  for (HighsInt j = 0; j < presolved.num_col_; j++)
+    REQUIRE(postsolve_stack.getOrigColIndex(j) != 0);
+  REQUIRE(presolved.a_matrix_.start_[presolved.num_col_] ==
+          static_cast<HighsInt>(presolved.a_matrix_.index_.size()));
+  for (HighsInt i : presolved.a_matrix_.index_) {
+    REQUIRE(i >= 0);
+    REQUIRE(i < presolved.num_row_);
+  }
+
+  HighsTaskExecutor::shutdown(true);
+}
+
+TEST_CASE("test-substitute-zero-scale", "[highs_test_presolve_rules]") {
+  // issue #3633: substituting x0 = 0 x1 + 2 fixes x0 = 2, so no zero
+  // coefficients of x1 must be added to the rows of x0
+  //   min x1
+  //   x0 + x1 <= 4
+  //   2 x0 + x2 >= 1
+  //   0 <= x0 <= 3, x1 binary, x2 >= 0
+  HighsLp lp;
+  lp.num_col_ = 3;
+  lp.num_row_ = 2;
+  lp.sense_ = ObjSense::kMinimize;
+  lp.col_cost_ = {0.0, 1.0, 0.0};
+  lp.col_lower_ = {0.0, 0.0, 0.0};
+  lp.col_upper_ = {3.0, 1.0, kHighsInf};
+  lp.integrality_ = {HighsVarType::kContinuous, HighsVarType::kInteger,
+                     HighsVarType::kContinuous};
+  lp.row_lower_ = {-kHighsInf, 1.0};
+  lp.row_upper_ = {4.0, kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = 3;
+  lp.a_matrix_.num_row_ = 2;
+  lp.a_matrix_.start_ = {0, 2, 3, 4};
+  lp.a_matrix_.index_ = {0, 1, 0, 1};
+  lp.a_matrix_.value_ = {1.0, 2.0, 1.0, 1.0};
+
+  highs::parallel::initialize_scheduler(1);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+  HighsProfiling profiling;
+
+  HighsMipSolver mipsolver(callback, options, lp, solution);
+  mipsolver.timer_.start();
+  profiling.initialize(mipsolver.timer_, true, true);
+  mipsolver.setProfiling(&profiling);
+  mipsolver.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+  mipsolver.mipdata_->init();
+  mipsolver.mipdata_->setupDomainPropagation();
+
+  presolve::HighsPostsolveStack& postsolve_stack =
+      mipsolver.mipdata_->postSolveStack;
+
+  presolve::HPresolve presolve;
+  presolve.setInput(mipsolver, -1);
+  REQUIRE(presolve.okSetupPresolveDataStructures());
+  presolve.presolveTestSubstitute(postsolve_stack, 0, 1, 2.0, 0.0);
+
+  // x0 is fixed and removed, x1 remains in row 0 only and x2 in row 1 only,
+  // each with coefficient 1
+  const HighsLp& presolved = *mipsolver.model_;
+  REQUIRE(presolved.num_col_ == 2);
+  REQUIRE(presolved.num_row_ == 2);
+  for (HighsInt j = 0; j < presolved.num_col_; j++) {
+    HighsInt origCol = postsolve_stack.getOrigColIndex(j);
+    REQUIRE(origCol != 0);
+    HighsInt start = presolved.a_matrix_.start_[j];
+    REQUIRE(presolved.a_matrix_.start_[j + 1] - start == 1);
+    HighsInt origRow =
+        postsolve_stack.getOrigRowIndex(presolved.a_matrix_.index_[start]);
+    REQUIRE(origRow == (origCol == 1 ? 0 : 1));
+    REQUIRE(presolved.a_matrix_.value_[start] == 1.0);
+  }
+
+  // the rows account for x0 = 2
+  for (HighsInt i = 0; i < presolved.num_row_; i++) {
+    if (postsolve_stack.getOrigRowIndex(i) == 0)
+      REQUIRE(presolved.row_upper_[i] == 2.0);
+    else
+      REQUIRE(presolved.row_lower_[i] == -3.0);
+  }
+
+  HighsTaskExecutor::shutdown(true);
+}
+
+TEST_CASE("test-enumeration-substitution-fixing",
+          "[highs_test_presolve_rules]") {
+  // issue #3740: enumeration presolve stores pairs of binaries that are
+  // identical or complementary in all solutions as clique-table
+  // substitutions, and deletes the rows that become redundant. if the
+  // replacement column was fixed in the same call, the substitution was
+  // skipped, so the substituted column was left free and the presolved model
+  // was a relaxation of the original one. the model (model B of the issue)
+  //   min 0, all rows <=, all columns binary
+  // has the unique feasible point x = (1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1)
+  const HighsInt numCol = 11;
+  const std::vector<std::vector<std::pair<HighsInt, double>>> rows = {
+      {{0, -1},
+       {1, -1},
+       {2, -1},
+       {3, -1},
+       {4, -1},
+       {5, -1},
+       {6, -1},
+       {7, -1},
+       {8, -1}},
+      {{0, 1}, {1, 1}, {2, 1}, {3, 1}},
+      {{0, 1}, {1, 1}, {2, 1}, {3, 1}, {4, 1}},
+      {{1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 1}},
+      {{2, 1}, {3, 1}, {4, 1}, {5, 1}},
+      {{4, 1}, {5, 1}, {6, 1}, {7, 1}},
+      {{5, 1}, {6, 1}, {7, 1}, {8, 1}},
+      {{0, -1}, {1, 1}, {2, -1}},
+      {{1, -1}, {2, 1}, {3, -1}},
+      {{4, -1}, {5, -1}},
+      {{1, 1}, {2, -1}, {3, 1}},
+      {{2, 1}, {3, -1}, {4, 1}},
+      {{6, 1}, {8, 1}},
+      {{2, 1}, {9, -1}},
+      {{3, 1}, {9, -1}},
+      {{7, 1}, {10, -1}},
+      {{8, 1}, {10, -1}},
+      {{9, 1}, {10, 1}}};
+  const std::vector<double> rhs = {-6, 3, 4, 4, 3, 3, 3, 0, 0,
+                                   -1, 1, 1, 1, 0, 0, 0, 0, 1};
+  const std::vector<double> modelSolution = {1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1};
+
+  HighsLp lp;
+  lp.num_col_ = numCol;
+  lp.num_row_ = static_cast<HighsInt>(rows.size());
+  lp.sense_ = ObjSense::kMinimize;
+  lp.col_cost_.assign(numCol, 0.0);
+  lp.col_lower_.assign(numCol, 0.0);
+  lp.col_upper_.assign(numCol, 1.0);
+  lp.integrality_.assign(numCol, HighsVarType::kInteger);
+  lp.row_lower_.assign(lp.num_row_, -kHighsInf);
+  lp.row_upper_ = rhs;
+  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
+  lp.a_matrix_.num_col_ = numCol;
+  lp.a_matrix_.num_row_ = lp.num_row_;
+  lp.a_matrix_.start_ = {0};
+  for (const auto& row : rows) {
+    for (const auto& entry : row) {
+      lp.a_matrix_.index_.push_back(entry.first);
+      lp.a_matrix_.value_.push_back(entry.second);
+    }
+    lp.a_matrix_.start_.push_back(
+        static_cast<HighsInt>(lp.a_matrix_.index_.size()));
+  }
+  lp.a_matrix_.ensureColwise();
+
+  highs::parallel::initialize_scheduler(1);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.setOptionValue("presolve_rule_test", kPresolveRuleEnumeration);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+  HighsProfiling profiling;
+
+  HighsMipSolver mipsolver(callback, options, lp, solution);
+  mipsolver.timer_.start();
+  profiling.initialize(mipsolver.timer_, true, true);
+  mipsolver.setProfiling(&profiling);
+  mipsolver.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+  mipsolver.mipdata_->init();
+  mipsolver.mipdata_->setupDomainPropagation();
+
+  presolve::HighsPostsolveStack& postsolve_stack =
+      mipsolver.mipdata_->postSolveStack;
+
+  presolve::HPresolve presolve;
+  presolve.setInput(mipsolver, -1);
+  REQUIRE(presolve.okSetupPresolveDataStructures());
+  // enumeration presolve determines the unique feasible point, so the model
+  // is reduced to empty, and postsolve must recover the unique feasible point
+  REQUIRE(presolve.run(postsolve_stack) == HighsModelStatus::kOptimal);
+  REQUIRE(presolve.getPresolveStatus() == HighsPresolveStatus::kReducedToEmpty);
+  HighsSolution sol;
+  sol.value_valid = true;
+  postsolve_stack.undoPrimal(options, sol);
+  REQUIRE(sol.col_value == modelSolution);
+
+  HighsTaskExecutor::shutdown(true);
+}
+
+TEST_CASE("test-inherited-substitution-fixing", "[highs_test_presolve_rules]") {
+  // a sub-MIP inherits the substitutions of the clique table of its parent,
+  // and presolve applies them after the first fast presolve loop, before the
+  // domain is set up for propagation. presolve must not use the domain there
+  const HighsInt numCol = 3;
+  HighsLp lp;
+  lp.num_col_ = numCol;
+  lp.num_row_ = 1;
+  lp.sense_ = ObjSense::kMinimize;
+  lp.col_cost_ = {1.0, 1.0, 1.0};
+  lp.col_lower_.assign(numCol, 0.0);
+  lp.col_upper_.assign(numCol, 1.0);
+  lp.integrality_.assign(numCol, HighsVarType::kInteger);
+  lp.row_lower_ = {1.0};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.num_col_ = numCol;
+  lp.a_matrix_.num_row_ = lp.num_row_;
+  lp.a_matrix_.start_ = {0, 1, 2, 3};
+  lp.a_matrix_.index_ = {0, 0, 0};
+  lp.a_matrix_.value_ = {1.0, 1.0, 1.0};
+
+  highs::parallel::initialize_scheduler(1);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsProfiling profiling;
+
+  // parent: the cliques x0 + x1 <= 1 and (1 - x0) + (1 - x1) <= 1 give the
+  // substitution x1 := 1 - x0
+  HighsSolution parentSolution;
+  HighsMipSolver parent(callback, options, lp, parentSolution);
+  parent.timer_.start();
+  profiling.initialize(parent.timer_, true, true);
+  parent.setProfiling(&profiling);
+  parent.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(parent));
+  parent.mipdata_->init();
+  parent.mipdata_->setupDomainPropagation();
+  HighsCliqueTable& parentCliques = parent.mipdata_->cliquetable;
+  std::vector<HighsCliqueTable::CliqueVar> clique = {{0, 1}, {1, 1}};
+  parentCliques.addClique(parent, clique.data(), 2);
+  clique = {{0, 0}, {1, 0}};
+  parentCliques.addClique(parent, clique.data(), 2);
+  REQUIRE(parentCliques.getSubstitutions().size() == 1);
+
+  // sub-MIP: x0 is fixed to 1, so x1 is 0
+  HighsLp submip = lp;
+  submip.col_lower_[0] = 1.0;
+  HighsSolution solution;
+  HighsMipSolver mipsolver(callback, options, submip, solution, true, 1);
+  mipsolver.timer_.start();
+  mipsolver.setProfiling(&profiling);
+  mipsolver.clqtableinit = &parentCliques;
+  mipsolver.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+  mipsolver.mipdata_->init();
+
+  presolve::HighsPostsolveStack& postsolve_stack =
+      mipsolver.mipdata_->postSolveStack;
+
+  presolve::HPresolve presolve;
+  presolve.setInput(mipsolver, -1);
+  REQUIRE(presolve.okSetupPresolveDataStructures());
+  HighsModelStatus status = presolve.run(postsolve_stack);
+  REQUIRE(status != HighsModelStatus::kInfeasible);
+
+  HighsTaskExecutor::shutdown(true);
+}
+
 void solveAndCheck(const std::string& message, const HighsLp& lp, Highs& h,
                    const std::string& solver, bool use_presolve,
                    const HighsInt require_presolved_model_num_col,

@@ -1,4 +1,5 @@
-// #include <algorithm>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -15,7 +16,8 @@ const double egout_optimal_objective = 568.1007;
 const double egout_objective_target = 610;
 const HighsInt adlittle_ipm_iteration_limit = 5;
 const HighsInt adlittle_simplex_iteration_limit = 30;
-
+const HighsInt adlittle_pdlp_iteration_limit = 1;
+const HighsInt simplex_callback_frequency = 5;
 const HighsInt primal1_qp_iteration_limit = 5;
 
 const HighsInt kLogBufferSize = kIoBufferSize;
@@ -121,6 +123,20 @@ HighsCallbackFunctionType userInterruptCallback =
         REQUIRE(local_callback_data >= data_out->objective_function_value);
         // Update the double value pointed to from void* user_callback_data
         *(double*)user_callback_data = data_out->objective_function_value;
+      } else if (callback_type == kCallbackSimplexInterrupt) {
+        int first_iteration_count = *(static_cast<int*>(user_callback_data));
+        int iteration_count_difference =
+            data_out->simplex_iteration_count - first_iteration_count;
+        REQUIRE(iteration_count_difference % simplex_callback_frequency == 0);
+        if (dev_run)
+          printf(
+              "userInterruptCallback(type %2d; data %2d): %s with iteration "
+              "count = "
+              "%d\n",
+              callback_type, first_iteration_count, message.c_str(),
+              int(data_out->simplex_iteration_count));
+        data_in->user_interrupt = data_out->simplex_iteration_count >
+                                  adlittle_simplex_iteration_limit;
       } else {
         const int local_callback_data =
             user_callback_data ? static_cast<int>(reinterpret_cast<intptr_t>(
@@ -136,16 +152,6 @@ HighsCallbackFunctionType userInterruptCallback =
           //            printf("userInterruptCallback(type %2d; data %2d): %s",
           //                   callback_type, local_callback_data,
           //                   message.c_str());
-        } else if (callback_type == kCallbackSimplexInterrupt) {
-          if (dev_run)
-            printf(
-                "userInterruptCallback(type %2d; data %2d): %s with iteration "
-                "count = "
-                "%d\n",
-                callback_type, local_callback_data, message.c_str(),
-                int(data_out->simplex_iteration_count));
-          data_in->user_interrupt = data_out->simplex_iteration_count >
-                                    adlittle_simplex_iteration_limit;
         } else if (callback_type == kCallbackIpmInterrupt) {
           if (dev_run)
             printf(
@@ -156,6 +162,16 @@ HighsCallbackFunctionType userInterruptCallback =
                 int(data_out->ipm_iteration_count));
           data_in->user_interrupt =
               data_out->ipm_iteration_count > adlittle_ipm_iteration_limit;
+        } else if (callback_type == kCallbackPdlpInterrupt) {
+          if (dev_run)
+            printf(
+                "userInterruptCallback(type %2d; data %2d): %s with iteration "
+                "count = "
+                "%d\n",
+                callback_type, local_callback_data, message.c_str(),
+                int(data_out->pdlp_iteration_count));
+          data_in->user_interrupt =
+              data_out->pdlp_iteration_count > adlittle_pdlp_iteration_limit;
         } else if (callback_type == kCallbackMipInterrupt) {
           if (dev_run)
             printf(
@@ -406,12 +422,75 @@ TEST_CASE("highs-callback-solution-basis-logging", "[highs_callback]") {
   highs.resetThreadScheduler(true);
 }
 
+// An exception that reaches Highs::optimizeModelTryCatch must not stop
+// later solves of the same Highs instance, or leave the options changed.
+// Presolve and the solvers catch their own exceptions, so throw from a log
+// line between them, which solver selection (strategy 5) has passed
+TEST_CASE("highs-exception-then-solve-again", "[highs_callback]") {
+  std::string filename =
+      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  HighsCallbackFunctionType throwingLogCallback =
+      [](int callback_type, const std::string& message,
+         const HighsCallbackOutput* data_out, HighsCallbackInput* data_in,
+         void* user_callback_data) {
+        if (*static_cast<bool*>(user_callback_data) &&
+            message.find("Solving the presolved LP") != std::string::npos)
+          throw std::runtime_error("test exception");
+      };
+  for (const HighsInt strategy : {0, 5}) {
+    INFO("solver_select_strategy " << strategy);
+    bool throw_exception = true;
+    Highs highs;
+    // The logging callback is only called when output_flag is true
+    highs.setOptionValue("log_to_console", dev_run);
+    highs.setOptionValue("solver_select_strategy", strategy);
+    highs.setCallback(throwingLogCallback, &throw_exception);
+    highs.startCallback(kCallbackLogging);
+    highs.readModel(filename);
+    // run() fixes a column with infinite cost, and must undo this
+    highs.changeColCost(0, kHighsInf);
+    REQUIRE(highs.run() == HighsStatus::kError);
+    REQUIRE(highs.getModelStatus() == HighsModelStatus::kSolveError);
+    REQUIRE(highs.getOptions().solver == kHighsChooseString);
+    REQUIRE(highs.getLp().col_cost_[0] == kHighsInf);
+    throw_exception = false;
+    REQUIRE(highs.run() == HighsStatus::kOk);
+    REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+    const bool ipm_ran = highs.getInfo().ipm_iteration_count > 0;
+    REQUIRE(ipm_ran == (strategy == 5));
+
+    highs.resetThreadScheduler(true);
+  }
+  // An LP copied from a model solved by an outer run(), as in the MIP
+  // solver, carries its changes in mods_, which mustn't be undone here
+  bool throw_exception = true;
+  Highs highs;
+  highs.setOptionValue("log_to_console", dev_run);
+  highs.setCallback(throwingLogCallback, &throw_exception);
+  highs.startCallback(kCallbackLogging);
+  highs.readModel(filename);
+  HighsLp lp = highs.getLp();
+  lp.mods_.save_inf_cost_variable_index = {0};
+  lp.mods_.save_inf_cost_variable_cost = {kHighsInf};
+  lp.mods_.save_inf_cost_variable_lower = {-5};
+  lp.mods_.save_inf_cost_variable_upper = {kHighsInf};
+  highs.passModel(lp);
+  REQUIRE(highs.run() == HighsStatus::kError);
+  REQUIRE(highs.getLp().col_cost_[0] == lp.col_cost_[0]);
+  REQUIRE(highs.getLp().col_lower_[0] == lp.col_lower_[0]);
+  highs.resetThreadScheduler(true);
+}
+
 TEST_CASE("highs-callback-simplex-interrupt", "[highs_callback]") {
   std::string filename =
       std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  int first_iteration_count = 0;
+  void* p_user_callback_data = (void*)(&first_iteration_count);
   Highs highs;
   highs.setOptionValue("output_flag", dev_run);
-  highs.setCallback(userInterruptCallback);
+  highs.setOptionValue("simplex_callback_frequency",
+                       simplex_callback_frequency);
+  highs.setCallback(userInterruptCallback, p_user_callback_data);
   highs.startCallback(kCallbackSimplexInterrupt);
   highs.readModel(filename);
   HighsStatus status = highs.run();
@@ -419,6 +498,9 @@ TEST_CASE("highs-callback-simplex-interrupt", "[highs_callback]") {
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kInterrupt);
   REQUIRE(highs.getInfo().simplex_iteration_count >
           adlittle_simplex_iteration_limit);
+  REQUIRE(highs.getInfo().simplex_iteration_count %
+              simplex_callback_frequency ==
+          0);
 
   highs.resetThreadScheduler(true);
 }
@@ -447,6 +529,38 @@ TEST_CASE("highs-callback-ipm-interrupt", "[highs_callback]") {
     REQUIRE(highs.getInfo().ipm_iteration_count ==
             adlittle_ipm_iteration_limit + 1);
   }
+  highs.resetThreadScheduler(true);
+}
+
+TEST_CASE("highs-callback-pdlp-interrupt", "[highs_callback]") {
+  std::string filename =
+      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  // Don't presolve, so that PDLP solves the original LP
+  highs.setOptionValue("presolve", kHighsOffString);
+  highs.setOptionValue("solver", kHiPdlpString);
+  highs.setCallback(userInterruptCallback);
+  highs.startCallback(kCallbackPdlpInterrupt);
+  highs.readModel(filename);
+  REQUIRE(highs.run() == HighsStatus::kWarning);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kInterrupt);
+  REQUIRE(highs.getInfo().pdlp_iteration_count > adlittle_pdlp_iteration_limit);
+  // The solution returned is the latest iterate, rather than the
+  // initial point
+  const HighsSolution& solution = highs.getSolution();
+  REQUIRE(solution.value_valid);
+  double max_abs_value = 0;
+  for (double value : solution.col_value)
+    max_abs_value = std::max(max_abs_value, std::fabs(value));
+  REQUIRE(max_abs_value > 0);
+
+  // No interrupt when the callback is stopped
+  highs.stopCallback(kCallbackPdlpInterrupt);
+  highs.clearSolver();
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+
   highs.resetThreadScheduler(true);
 }
 
@@ -722,4 +836,99 @@ TEST_CASE("issue-3340", "[highs_callback]") {
   }
 
   highs.resetThreadScheduler(true);
+}
+
+TEST_CASE("issue-3821", "[highs_callback]") {
+  // min x0 + x1 s.t. x0 + x1 >= 3, x0, x1 integer in [0, 10]
+  struct Result {
+    HighsInt mode;
+    HighsInt num_call = 0;
+    bool done = false;
+    HighsStatus status = HighsStatus::kOk;
+    bool user_has_solution = false;
+    std::vector<double> user_solution;
+  };
+  const double inf = kHighsInf;
+  for (HighsInt mode = 0; mode < 5; mode++) {
+    INFO("mode " << mode);
+    Highs highs;
+    highs.setOptionValue("output_flag", dev_run);
+    highs.setOptionValue("presolve", kHighsOffString);
+    HighsLp lp;
+    lp.num_col_ = 2;
+    lp.num_row_ = 1;
+    lp.col_cost_ = {1, 1};
+    lp.col_lower_ = {0, 0};
+    lp.col_upper_ = {10, 10};
+    lp.row_lower_ = {3};
+    lp.row_upper_ = {inf};
+    lp.a_matrix_.start_ = {0, 1, 2};
+    lp.a_matrix_.index_ = {0, 0};
+    lp.a_matrix_.value_ = {1, 1};
+    lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+    REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+    Result result;
+    result.mode = mode;
+    highs.setCallback(
+        [](int, const std::string&, const HighsCallbackOutput*,
+           HighsCallbackInput* data_in, void* user_data) {
+          auto& result = *static_cast<Result*>(user_data);
+          if (result.done) return;
+          if (result.mode == 4 && result.num_call++ == 0) {
+            // Values set, then withdrawn, in one callback mustn't
+            // leak into the next callback
+            std::vector<HighsInt> index = {0};
+            std::vector<double> value = {1};
+            data_in->setSolution(1, index.data(), value.data());
+            data_in->user_has_solution = false;
+            return;
+          }
+          result.done = true;
+          if (result.mode == 0) {
+            // Dense call with num_entries < num_col: error, nothing set
+            std::vector<double> value = {1};
+            result.status = data_in->setSolution(1, value.data());
+          } else if (result.mode == 1) {
+            // Two partial sparse calls are combined
+            std::vector<HighsInt> index0 = {0}, index1 = {1};
+            std::vector<double> value0 = {1}, value1 = {2};
+            data_in->setSolution(1, index0.data(), value0.data());
+            result.status =
+                data_in->setSolution(1, index1.data(), value1.data());
+          } else if (result.mode == 2) {
+            // Duplicate index: warning, last value used
+            std::vector<HighsInt> index = {0, 0, 1};
+            std::vector<double> value = {0, 1, 2};
+            result.status =
+                data_in->setSolution(3, index.data(), value.data());
+          } else if (result.mode == 3) {
+            // Value infeasible for bounds: warning, value still used
+            std::vector<HighsInt> index = {0, 1};
+            std::vector<double> value = {11, 2};
+            result.status =
+                data_in->setSolution(2, index.data(), value.data());
+          } else {
+            std::vector<HighsInt> index = {1};
+            std::vector<double> value = {2};
+            result.status =
+                data_in->setSolution(1, index.data(), value.data());
+          }
+          result.user_has_solution = data_in->user_has_solution;
+          result.user_solution = data_in->user_solution;
+        },
+        &result);
+    highs.startCallback(kCallbackMipUserSolution);
+    highs.run();
+    REQUIRE(result.done);
+    const std::vector<std::vector<double>> expected = {
+        {kHighsUndefined, kHighsUndefined}, {1, 2}, {1, 2}, {11, 2},
+        {kHighsUndefined, 2}};
+    const std::vector<HighsStatus> expected_status = {
+        HighsStatus::kError, HighsStatus::kOk, HighsStatus::kWarning,
+        HighsStatus::kWarning, HighsStatus::kOk};
+    REQUIRE(result.status == expected_status[mode]);
+    REQUIRE(result.user_has_solution == (mode != 0));
+    REQUIRE(result.user_solution == expected[mode]);
+    highs.resetThreadScheduler(true);
+  }
 }

@@ -32,6 +32,7 @@ jobs:
         run: |
           ls 
           ./Release/bin/csharpexample.exe
+          ctest -C Release -R '^csharp-cancellation$' --output-on-failure --no-tests=error
 
   fast_build_debug:
     runs-on: windows-latest
@@ -58,3 +59,4 @@ jobs:
         run: |
           ls 
           ./Debug/bin/csharpexample.exe
+          ctest -C Debug -R '^csharp-cancellation$' --output-on-failure --no-tests=error

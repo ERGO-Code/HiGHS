@@ -48,6 +48,7 @@ const double kExcessivelyLargeIntegerBoundValue = 1e5;
 const HighsInt kNoThreadInstance = -1;
 const bool kAllowDeveloperAssert = false;
 const bool kExtendInvertWhenAddingRows = false;
+const HighsInt kSimplexCallbackFrequencyDefault = 100;
 
 enum class HighsLogType { kInfo = 1, kDetailed, kVerbose, kWarning, kError };
 
@@ -259,7 +260,8 @@ enum HighsCallbackType : int {
   kCallbackMipUserSolution,           // 9
   kCallbackQpFirstFeasiblePoint,      // 10
   kCallbackQpInterrupt,               // 11
-  kCallbackMax = kCallbackQpInterrupt,
+  kCallbackPdlpInterrupt,             // 12
+  kCallbackMax = kCallbackPdlpInterrupt,
   kNumCallbackType
 };
 

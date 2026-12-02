@@ -57,56 +57,61 @@ void testPrimalDualObjective(Highs& h,
 }
 
 TEST_CASE("qp-unbounded", "[qpsolver]") {
-  std::string filename;
-  filename = std::string(HIGHS_DIR) + "/check/instances/qpunbounded.lp";
-  // Maximize
-  //  obj: x2 + [ - x1^2 ]/2
-  // Bounds
-  //  0 <= x1 <= 40
-  // End
-  Highs highs;
-  highs.setOptionValue("output_flag", dev_run);
-  REQUIRE(highs.readModel(filename) == HighsStatus::kOk);
+  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
+  std::string model_file = test_name + ".lp";
+  FILE* file = fopen(model_file.c_str(), "w");
+  fprintf(file, "%s",
+          "Maximize\nobj: x2 + [ - x1^2 ]/2\nBounds\n 0 <= x1 <= 40\nEnd\n");
+  fclose(file);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
 
   for (HighsInt k = 0; k < 2; k++) {
     for (auto& solver : solvers) {
-      highs.setOptionValue("solver", solver);
-      REQUIRE(highs.run() == HighsStatus::kOk);
-      REQUIRE(highs.getModelStatus() == unboundedStatus(solver));
+      h.setOptionValue("solver", solver);
+      REQUIRE(h.run() == HighsStatus::kOk);
+      REQUIRE(h.getModelStatus() == unboundedStatus(solver));
       // Test the oracle Hessian
-      highs.setOptionValue("test_qp_oracle", true);
-      REQUIRE(highs.run() == HighsStatus::kOk);
-      REQUIRE(highs.getModelStatus() == unboundedStatus(solver));
-      highs.setOptionValue("test_qp_oracle", false);
+      h.setOptionValue("test_qp_oracle", true);
+      REQUIRE(h.run() == HighsStatus::kOk);
+      REQUIRE(h.getModelStatus() == unboundedStatus(solver));
+      h.setOptionValue("test_qp_oracle", false);
     }
     // Now flip the cost and bounds of x2 (which has index 0 since it
     // appears first in LP file objective) for code coverage
-    REQUIRE(highs.changeColCost(0, -highs.getLp().col_cost_[0]) ==
-            HighsStatus::kOk);
-    REQUIRE(highs.changeColBounds(0, -highs.getLp().col_upper_[0],
-                                  -highs.getLp().col_lower_[0]) ==
-            HighsStatus::kOk);
-    highs.clearSolver();
+    REQUIRE(h.changeColCost(0, -h.getLp().col_cost_[0]) == HighsStatus::kOk);
+    REQUIRE(h.changeColBounds(0, -h.getLp().col_upper_[0],
+                              -h.getLp().col_lower_[0]) == HighsStatus::kOk);
+    h.clearSolver();
   }
 
-  highs.resetThreadScheduler(true);
+  std::remove(model_file.c_str());
+
+  h.resetThreadScheduler(true);
 }
 
 TEST_CASE("qp-infeasible", "[qpsolver]") {
-  std::string filename;
-  filename = std::string(HIGHS_DIR) + "/check/instances/qpinfeasible.lp";
+  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
+  std::string model_file = test_name + ".lp";
+  FILE* file = fopen(model_file.c_str(), "w");
+  fprintf(file, "%s",
+          "Maximize\n obj: x2 + [ - x1^2 ]/2\ns.t.\n x1 + x2 >= 42\nBounds\n 0 "
+          "<= x1 <= 10\n 0 <= x2 <= 10\nEnd\n");
+  fclose(file);
 
-  Highs highs;
-  highs.setOptionValue("output_flag", dev_run);
-  REQUIRE(highs.readModel(filename) == HighsStatus::kOk);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
 
   for (auto& solver : solvers) {
-    highs.setOptionValue("solver", solver);
-    REQUIRE(highs.run() == HighsStatus::kOk);
-    REQUIRE(highs.getModelStatus() == HighsModelStatus::kInfeasible);
+    h.setOptionValue("solver", solver);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kInfeasible);
   }
 
-  highs.resetThreadScheduler(true);
+  std::remove(model_file.c_str());
+  h.resetThreadScheduler(true);
 }
 
 TEST_CASE("qpsolver", "[qpsolver]") {
@@ -1705,6 +1710,17 @@ TEST_CASE("test-assess-model", "[qpsolver]") {
   REQUIRE(h.passModel(model) == HighsStatus::kOk);
   REQUIRE(h.run() == HighsStatus::kOk);
   CheckSolutionAndObjective();
+
+  h.resetGlobalScheduler(true);
+}
+
+TEST_CASE("issue-3835", "[qpsolver]") {
+  std::string filename = std::string(HIGHS_DIR) + "/check/instances/3835.mps";
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  REQUIRE(h.readModel(filename) == HighsStatus::kOk);
+
+  REQUIRE(h.run() == HighsStatus::kOk);
 
   h.resetGlobalScheduler(true);
 }

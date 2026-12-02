@@ -1554,6 +1554,10 @@ void Highs_resetThreadScheduler(HighsInt blocking) {
   Highs::resetThreadScheduler(blocking != 0);
 }
 
+HighsInt Highs_getThreadSchedulerNumThreads(void) {
+  return Highs::getThreadSchedulerNumThreads();
+}
+
 const void* Highs_getCallbackDataOutItem(const HighsCallbackDataOut* data_out,
                                          const char* item_name) {
   // Accessor function for HighsCallbackDataOut
@@ -1610,42 +1614,45 @@ const void* Highs_getCallbackDataOutItem(const HighsCallbackDataOut* data_out,
   return nullptr;
 }
 
+// Every C API function that modifies the HighsCallbackInput behind
+// data_in->cbdata must go through this, since data_in is copied back
+// over it when the C callback returns (see Highs::setCallback)
+template <typename F>
+static HighsInt callbackInputCall(HighsCallbackDataIn* data_in, F f) {
+  if (data_in == nullptr || data_in->cbdata == nullptr)
+    return static_cast<HighsInt>(HighsStatus::kError);
+  HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
+  const HighsStatus status = f(*obj);
+  data_in->user_has_solution = obj->user_has_solution ? 1 : 0;
+  return static_cast<HighsInt>(status);
+}
+
 HighsInt Highs_setCallbackSolution(HighsCallbackDataIn* data_in,
                                    HighsInt num_entries, const double* value) {
-  if (data_in != nullptr && data_in->cbdata != nullptr) {
-    HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    return static_cast<int>(obj->setSolution(num_entries, value));
-  } else
-    return static_cast<int>(HighsStatus::kError);
+  return callbackInputCall(data_in, [&](HighsCallbackInput& obj) {
+    return obj.setSolution(num_entries, value);
+  });
 }
 
 HighsInt Highs_setCallbackSparseSolution(HighsCallbackDataIn* data_in,
                                          HighsInt num_entries,
                                          const HighsInt* index,
                                          const double* value) {
-  if (data_in != nullptr && data_in->cbdata != nullptr) {
-    HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    return static_cast<int>(obj->setSolution(num_entries, index, value));
-  } else
-    return static_cast<int>(HighsStatus::kError);
+  return callbackInputCall(data_in, [&](HighsCallbackInput& obj) {
+    return obj.setSolution(num_entries, index, value);
+  });
 }
 
 HighsInt Highs_repairCallbackSolution(HighsCallbackDataIn* data_in) {
-  if (data_in != nullptr && data_in->cbdata != nullptr) {
-    HighsCallbackInput* obj = static_cast<HighsCallbackInput*>(data_in->cbdata);
-    return static_cast<int>(obj->repairSolution());
-  } else
-    return static_cast<int>(HighsStatus::kError);
+  return callbackInputCall(
+      data_in, [](HighsCallbackInput& obj) { return obj.repairSolution(); });
 }
 
 // *********************
 // * Deprecated methods*
 // *********************
 
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
 const char* Highs_compilationDate(void) { return "Deprecated"; }
-#pragma GCC diagnostic pop
 
 HighsInt Highs_call(const HighsInt num_col, const HighsInt num_row,
                     const HighsInt num_nz, const double* col_cost,

@@ -18,6 +18,8 @@ HPresolve::Result HPresolve::presolveRuleTest(
     return presolveRuleTestParallelRowsAndCols(postsolve_stack);
   } else if (options->presolve_rule_test == kPresolveRuleProbing) {
     return presolveRuleTestProbing(postsolve_stack);
+  } else if (options->presolve_rule_test == kPresolveRuleEnumeration) {
+    return presolveRuleTestEnumeration(postsolve_stack);
   } else if (options->presolve_rule_test == kPresolveRuleFourierMotzkin) {
     return presolveRuleTestFourierMotzkin(postsolve_stack);
   } else if (options->presolve_rule_test == kPresolveRuleAggregator) {
@@ -60,6 +62,14 @@ HPresolve::Result HPresolve::presolveRuleTestProbing(
   if (mipsolver == nullptr) return Result::kStopped;
   return runProbing(postsolve_stack);
 }
+HPresolve::Result HPresolve::presolveRuleTestEnumeration(
+    HighsPostsolveStack& postsolve_stack) {
+  assert(options->presolve_rule_test == kPresolveRuleEnumeration);
+  highsLogUser(options->log_options, HighsLogType::kInfo,
+               "HPresolve::presolveRuleTestEnumeration\n");
+  if (mipsolver == nullptr) return Result::kStopped;
+  return enumerateSolutions(postsolve_stack);
+}
 HPresolve::Result HPresolve::presolveRuleTestFourierMotzkin(
     HighsPostsolveStack& postsolve_stack) {
   assert(options->presolve_rule_test == kPresolveRuleFourierMotzkin);
@@ -78,5 +88,22 @@ HPresolve::Result HPresolve::presolveRuleTestAggregator(
   for (HighsInt col = 0; col < model->num_col_; col++)
     if (!colDeleted[col]) updateRowDualImpliedBounds(col);
   return aggregator(postsolve_stack);
+}
+HPresolve::Result HPresolve::presolveTestTransformColumn(
+    HighsPostsolveStack& postsolve_stack, HighsInt col, double scale,
+    double constant) {
+  return transformColumn(postsolve_stack, col, scale, constant);
+}
+HPresolve::Result HPresolve::presolveTestSubstitute(
+    HighsPostsolveStack& postsolve_stack, HighsInt substcol, HighsInt staycol,
+    double offset, double scale) {
+  Result result = substitute(substcol, staycol, offset, scale);
+  if (result != Result::kOk) return result;
+  // write the presolved problem to the model as at the end of presolve, so
+  // that it can be inspected
+  shrinkProblem(postsolve_stack);
+  toCSC(model->a_matrix_.value_, model->a_matrix_.index_,
+        model->a_matrix_.start_);
+  return Result::kOk;
 }
 }  // namespace presolve

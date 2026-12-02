@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 // mcs -out:highscslib.dll -t:library highs_csharp_api.cs -unsafe
 
@@ -63,6 +64,13 @@ public enum HighsModelStatus
     kInterrupt,
     kMemoryLimit,
     kHighsInterrupt
+}
+
+public enum HighsSolutionStatus
+{
+    kNone = 0,
+    kInfeasible = 1,
+    kFeasible = 2
 }
 
 public enum HighsIntegrality
@@ -185,6 +193,32 @@ public class HighsLpSolver : IDisposable
 
     private const string highslibname = "highs";
 
+    // Interrupt callback types from highs_c_api.h.
+    private const int kHighsCallbackSimplexInterrupt = 1;
+    private const int kHighsCallbackIpmInterrupt = 2;
+    private const int kHighsCallbackMipInterrupt = 6;
+    private const int kHighsCallbackQpInterrupt = 11;
+    private const int kHighsCallbackPdlpInterrupt = 12;
+
+    private static readonly int[] interruptCallbackTypes =
+    {
+        kHighsCallbackSimplexInterrupt,
+        kHighsCallbackIpmInterrupt,
+        kHighsCallbackMipInterrupt,
+        kHighsCallbackQpInterrupt,
+        kHighsCallbackPdlpInterrupt
+    };
+
+#if HIGHS_STDCALL
+    private const CallingConvention callbackCallingConvention = CallingConvention.StdCall;
+#else
+    private const CallingConvention callbackCallingConvention = CallingConvention.Cdecl;
+#endif
+
+    [UnmanagedFunctionPointer(callbackCallingConvention)]
+    private delegate void HighsCCallback(int callbackType, IntPtr message,
+        IntPtr dataOut, IntPtr dataIn, IntPtr userData);
+
     [DllImport(highslibname)]
     private static extern int Highs_call(
         Int32 numcol,
@@ -214,6 +248,12 @@ public class HighsLpSolver : IDisposable
 
     [DllImport(highslibname)]
     private static extern int Highs_run(IntPtr highs);
+
+    [DllImport(highslibname, CallingConvention = callbackCallingConvention)]
+    private static extern int Highs_setCallback(IntPtr highs, HighsCCallback callback, IntPtr userData);
+
+    [DllImport(highslibname, CallingConvention = callbackCallingConvention)]
+    private static extern int Highs_startCallback(IntPtr highs, int callbackType);
 
     [DllImport(highslibname)]
     private static extern int Highs_readModel(IntPtr highs, string filename);
@@ -609,6 +649,40 @@ public class HighsLpSolver : IDisposable
     [DllImport(highslibname)]
     private static extern int Highs_writeOptionsDeviations(IntPtr highs, string filename);
 
+    [DllImport(highslibname)]
+    private static extern int Highs_initializeExtras(byte[] directory, int search_if_empty);
+
+    [DllImport(highslibname)]
+    private static extern void Highs_resetThreadScheduler(int blocking);
+
+    [DllImport(highslibname)]
+    private static extern int Highs_getThreadSchedulerNumThreads();
+
+    // The scheduler belongs to the calling thread and is shared by all solvers
+    // on it. Reset it before changing the threads option.
+    public static void resetThreadScheduler(bool blocking = false)
+    {
+        Highs_resetThreadScheduler(blocking ? 1 : 0);
+    }
+
+    // Threads used by the calling thread's scheduler, or 0 if it has none
+    public static int getThreadSchedulerNumThreads()
+    {
+        return Highs_getThreadSchedulerNumThreads();
+    }
+
+    // Loads highs_extras from directory, for apps where it is not next to the
+    // highs library. Call before creating a solver: the first load attempt,
+    // including the implicit one, fixes the result for the process.
+    public static HighsStatus initializeExtras(string directory, bool searchIfEmpty = true)
+    {
+        // Windows loads from an absolute folder only
+        if (!string.IsNullOrEmpty(directory)) directory = System.IO.Path.GetFullPath(directory);
+        // null-terminated UTF-8 by hand: netstandard2.0 has no LPUTF8Str
+        byte[] utf8 = directory == null ? null : Encoding.UTF8.GetBytes(directory + "\0");
+        return (HighsStatus)Highs_initializeExtras(utf8, searchIfEmpty ? 1 : 0);
+    }
+
     public static HighsStatus call(HighsModel model, ref HighsSolution sol, ref HighsBasis bas, ref HighsModelStatus modelstatus)
     {
         int nc = model.colcost.Length;
@@ -678,6 +752,59 @@ public class HighsLpSolver : IDisposable
     public HighsStatus run()
     {
         return (HighsStatus)HighsLpSolver.Highs_run(this.highs);
+    }
+
+    /// <summary>
+    /// Runs the solver with cooperative cancellation at native interrupt checks.
+    /// If HiGHS interrupts the solve, it retains the incumbent solution, if one exists.
+    /// </summary>
+    /// <param name="cancellationToken">A token that may be canceled from another thread.</param>
+    /// <returns>
+    /// The native solve status. A user interrupt returns <see cref="HighsStatus.kWarning"/>
+    /// and sets the model status to <see cref="HighsModelStatus.kInterrupt"/>.
+    /// </returns>
+    public HighsStatus run(CancellationToken cancellationToken)
+    {
+        if (!cancellationToken.CanBeCanceled)
+        {
+            return this.run();
+        }
+
+        HighsCCallback callback = (callbackType, message, dataOut, dataIn, userData) =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // user_interrupt is the first int in HighsCallbackDataIn.
+                Marshal.WriteInt32(dataIn, 1);
+            }
+        };
+
+        HighsStatus status = (HighsStatus)Highs_setCallback(this.highs, callback, IntPtr.Zero);
+        try
+        {
+            if (status != HighsStatus.kOk)
+            {
+                return status;
+            }
+
+            foreach (int callbackType in interruptCallbackTypes)
+            {
+                status = (HighsStatus)Highs_startCallback(this.highs, callbackType);
+                if (status != HighsStatus.kOk)
+                {
+                    return status;
+                }
+            }
+
+            return this.run();
+        }
+        finally
+        {
+            // Setting the callback also disables all active callback types.
+            Highs_setCallback(this.highs, null, IntPtr.Zero);
+            // Native code holds only a function pointer, so keep the delegate alive until it is cleared.
+            GC.KeepAlive(callback);
+        }
     }
 
     public HighsStatus readModel(string filename)
@@ -1024,6 +1151,8 @@ public class HighsLpSolver : IDisposable
             MipGap = this.GetValueOrFallback(HighsLpSolver.Highs_getDoubleInfoValue, "mip_gap", double.NaN),
             DualBound = this.GetValueOrFallback(HighsLpSolver.Highs_getDoubleInfoValue, "mip_dual_bound", double.NaN),
             ObjectiveValue = this.GetValueOrFallback(HighsLpSolver.Highs_getDoubleInfoValue, "objective_function_value", double.NaN),
+            PrimalSolutionStatus = (HighsSolutionStatus)this.GetValueOrFallback(HighsLpSolver.Highs_getIntInfoValue,
+                "primal_solution_status", (int)HighsSolutionStatus.kNone),
             NodeCount = this.GetValueOrFallback(HighsLpSolver.Highs_getInt64InfoValue, "mip_node_count", 0L),
             IpmIterationCount = this.GetValueOrFallback(HighsLpSolver.Highs_getIntInfoValue, "ipm_iteration_count", 0),
             SimplexIterationCount = this.GetValueOrFallback(HighsLpSolver.Highs_getIntInfoValue, "simplex_iteration_count", 0),
@@ -1210,5 +1339,10 @@ public class SolutionInfo
     /// Gets or sets the objective value.
     /// </summary>
     public double ObjectiveValue { get; set; }
+
+    /// <summary>
+    /// Gets or sets the primal solution status.
+    /// </summary>
+    public HighsSolutionStatus PrimalSolutionStatus { get; set; }
 }
 }

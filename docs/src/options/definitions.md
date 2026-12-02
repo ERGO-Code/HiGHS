@@ -127,6 +127,12 @@
 - Range: {-2147483647, 2147483647}
 - Default: 0
 
+## [solver\_select\_strategy](@id option-solver-select-strategy)
+- Strategy for automatic LP solver selection when solver is "choose" and, for LPs without a basis in the MIP solver, when mip\_lp\_solver is "choose": 0 => Simplex only; 1 => Fitted model on columns, rows and nonzeros; 2 => Fitted model on ranked features
+- Type: integer
+- Range: {0, 8}
+- Default: 0
+
 ## [simplex\_strategy](@id option-simplex-strategy)
 - Strategy for simplex solver 0 => Choose; 1 => Dual (serial); 2 => Dual (SIP); 3 => Dual (PAMI); 4 => Primal
 - Type: integer
@@ -168,6 +174,12 @@
 - Type: integer
 - Range: {1, 8}
 - Default: 8
+
+## [simplex\_callback\_frequency](@id option-simplex-callback-frequency)
+- Frequency of the (per-iteration) simplex callback
+- Type: integer
+- Range: {1, 2147483647}
+- Default: 100
 
 ## [output\_flag](@id option-output-flag)
 - Enables or disables solver output
@@ -390,6 +402,11 @@
 - Type: boolean
 - Default: "false"
 
+## [mip\_find\_analytic\_centre](@id option-mip-find-analytic-centre)
+- Compute the analytic centre at the root node. If false, centre-based variable fixing and the central rounding heuristic are not used
+- Type: boolean
+- Default: "true"
+
 ## [mip\_allow\_cut\_separation\_at\_nodes](@id option-mip-allow-cut-separation-at-nodes)
 - Whether cut separation at nodes other than the root node is permitted
 - Type: boolean
@@ -414,7 +431,7 @@
 - Default: 5
 
 ## [mip\_lp\_solver](@id option-mip-lp-solver)
-- MIP LP solver: "choose", "simplex", "ipm", "ipx" or "hipo"
+- MIP LP solver: "choose", "simplex", "ipm", "ipx" or "hipo". Only "choose" allows solver\_select\_strategy to act
 - Type: string
 - Default: "choose"
 

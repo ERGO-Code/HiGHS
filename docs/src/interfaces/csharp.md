@@ -17,7 +17,7 @@ The nuget package Highs.Native is on https://www.nuget.org, at https://www.nuget
 It can be added to your C# project with `dotnet`
 
 ```shell
-dotnet add package Highs.Native --version 1.16.0
+dotnet add package Highs.Native --version 1.16.1
 ```
 
 The nuget package contains runtime libraries for
@@ -26,6 +26,7 @@ The nuget package contains runtime libraries for
 * `win-x86`
 * `linux-x64`
 * `linux-arm64`
+* `linux-arm`
 * `macos-x64`
 * `macos-arm64`
 
@@ -52,4 +53,22 @@ The C# API can be called directly. Here are observations on calling the HiGHS C#
 
 This is the normal way to call plain old C from C# with the great simplification
 that you don't have to write the PInvoke declarations yourself.
+
+#### Cancel a solve
+
+Pass a `CancellationToken` to `solver.run(token)` and call `Cancel()` on its
+`CancellationTokenSource` to request an interrupt, for example from another
+thread. HiGHS checks the token periodically during simplex, IPM, MIP, QP and
+HiPDLP solves; cuPDLP-C does not check it. A solve can finish before reaching
+an interrupt check.
+
+Wait for `run` to return before reading results or disposing the solver. When
+HiGHS acts on the request, `run` returns `HighsStatus.kWarning` and
+`GetModelStatus()` returns `HighsModelStatus.kInterrupt`. If
+`solver.getInfo().PrimalSolutionStatus` is `HighsSolutionStatus.kFeasible`, use
+`solver.getSolution()` to retrieve the primal solution. For a MIP this is the
+incumbent at interruption.
+
+If you compile the wrapper separately against a 32-bit Windows HiGHS library
+built with `STDCALL=ON`, define `HIGHS_STDCALL` when compiling the C# wrapper.
 
