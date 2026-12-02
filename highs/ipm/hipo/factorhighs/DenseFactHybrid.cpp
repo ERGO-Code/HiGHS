@@ -126,7 +126,9 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
       // SOLVE COLUMNS
       // ===========================================================================
       // solve block R with D
-      callAndTime_dtrsm('L', 'U', 'T', 'U', jb, M, 1.0, D, jb, R, jb, data);
+      // with jb = 1, D is unit triangular of size 1 and the solve does nothing
+      if (jb > 1)
+        callAndTime_dtrsm('L', 'U', 'T', 'U', jb, M, 1.0, D, jb, R, jb, data);
 
       // make copy of partially solved columns
       std::copy_n(R, (Int64)jb * M, T.data());
