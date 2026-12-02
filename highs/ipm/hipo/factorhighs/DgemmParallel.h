@@ -21,11 +21,11 @@ class dgemmParalleliser {
   dgemmParalleliser(const double* P, const double* R, double* Q, Int col,
                     Int jb, DataCollector& data);
 
-  void run(Int start, Int end, double beta) const;
+  void run(Int start, Int end) const;
 };
 
 void dgemmParallel(const double* P, const double* R, double* Q, Int col, Int jb,
-                   Int row, Int nb, double beta, DataCollector& data);
+                   Int row, Int nb, DataCollector& data);
 
 }  // namespace hipo
 

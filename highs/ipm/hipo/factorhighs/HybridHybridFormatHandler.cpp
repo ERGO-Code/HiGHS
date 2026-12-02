@@ -67,7 +67,7 @@ Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
   Int sn_start = S_->snStart(sn_);
   const Int* pivot_sign = &S_->pivotSign().data()[sn_start];
 
-  return denseFactFH('H', ldf_, sn_size_, frontal_, clique_ptr_, pivot_sign,
+  return denseFactFH(ldf_, sn_size_, frontal_, clique_ptr_, pivot_sign,
                      static_reg, reg_thresh, reg_, unreg_pivots_, swaps_,
                      pivot_2x2_, scratch, data_, FH_opt_);
 }

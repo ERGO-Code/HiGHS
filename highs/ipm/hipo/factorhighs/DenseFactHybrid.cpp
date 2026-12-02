@@ -13,16 +13,14 @@ namespace hipo {
 
 // Factorisation with "hybrid formats".
 
-Int denseFactFH(char format, Int n, Int k, double* A, double* B,
-                const Int* pivot_sign, const double* static_reg, double thresh,
-                double* totalreg, double* unreg_pivots, Int* swaps,
-                double* pivot_2x2, ScratchArena& scratch, DataCollector& data,
+Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
+                const double* static_reg, double thresh, double* totalreg,
+                double* unreg_pivots, Int* swaps, double* pivot_2x2,
+                ScratchArena& scratch, DataCollector& data,
                 const FHoptions& options) {
   // ===========================================================================
   // Partial blocked factorisation
-  // Matrix A is in format FH
-  // Matrix B is in format FP, if format == 'P'
-  //                       FH, if format == 'H'
+  // Matrices A and B are in format FH
   // BLAS calls: daxpy, dgemm, dtrsm
   // ===========================================================================
 
@@ -57,10 +55,6 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
 
   // number of blocks in Schur complement
   const Int s_blocks = (ns - 1) / nb + 1;
-
-  // buffer for full-format of block of columns of Schur complement
-  std::vector<double> schur_buf;
-  if (format == 'P') schur_buf.resize(ns * nb);
 
   // ===========================================================================
   // LOOP OVER BLOCKS
@@ -192,7 +186,7 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
 
         // perform gemm (potentially) in parallel
         if (options.parallel_node)
-          dgemmParallel(P, Rjj, Q, col_jj, jb, row_jj, nb, 1.0, data);
+          dgemmParallel(P, Rjj, Q, col_jj, jb, row_jj, nb, data);
         else
           callAndTime_dgemm('T', 'N', col_jj, row_jj, jb, -1.0, P, jb, Rjj, jb,
                             1.0, Q, col_jj, data);
@@ -217,29 +211,15 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
           const Int ncol = std::min(nb, nrow);
 
           const double* P = &T[offset];
-          double* Q = format == 'P' ? schur_buf.data() : &B[B_offset];
+          double* Q = &B[B_offset];
           const double* Rjj = &R[offset];
-
-          // beta is 0 to avoid initialising schur_buf if format=='P'
-          double beta = format == 'P' ? 0.0 : 1.0;
 
           // perform gemm (potentially) in parallel
           if (options.parallel_node)
-            dgemmParallel(P, Rjj, Q, ncol, jb, nrow, nb, beta, data);
+            dgemmParallel(P, Rjj, Q, ncol, jb, nrow, nb, data);
           else
             callAndTime_dgemm('T', 'N', ncol, nrow, jb, -1.0, P, jb, Rjj, jb,
-                              beta, Q, ncol, data);
-
-          if (format == 'P') {
-            // schur_buf contains Schur complement in hybrid format (with full
-            // diagonal blocks). Store it by columns in B (with full diagonal
-            // blocks).
-            for (Int buf_row = 0; buf_row < nrow; ++buf_row) {
-              const Int N = ncol;
-              callAndTime_daxpy(N, 1.0, &schur_buf[buf_row * ncol], 1,
-                                &B[B_offset + buf_row], nrow, data);
-            }
-          }
+                              1.0, Q, ncol, data);
 
           B_offset += nrow * ncol;
           offset += jb * ncol;
