@@ -23,7 +23,7 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
   // Matrix A is in format FH
   // Matrix B is in format FP, if format == 'P'
   //                       FH, if format == 'H'
-  // BLAS calls: dscal, daxpy, dgemm, dtrsm
+  // BLAS calls: daxpy, dgemm, dtrsm
   // ===========================================================================
 
   HIPO_CLOCK_CREATE_2;
@@ -137,7 +137,8 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
         if (pivot_2x2_current[col] == 0.0) {
           // 1x1 pivots
           step = 1;
-          callAndTime_dscal(M, D[col + jb * col], &R[col], jb, data);
+          const double d = D[col + jb * col];
+          for (Int i = 0; i < M; ++i) R[col + (Int64)i * jb] *= d;
         } else {
           // 2x2 pivots
           step = 2;
@@ -156,9 +157,9 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
           for (Int i = 0; i < M; ++i) c1_temp[i] = c1[(Int64)i * jb];
 
           // solve col and col+1
-          callAndTime_dscal(M, i_d1, c1, jb, data);
+          for (Int i = 0; i < M; ++i) c1[(Int64)i * jb] *= i_d1;
           callAndTime_daxpy(M, i_off, c2, jb, c1, jb, data);
-          callAndTime_dscal(M, i_d2, c2, jb, data);
+          for (Int i = 0; i < M; ++i) c2[(Int64)i * jb] *= i_d2;
           callAndTime_daxpy(M, i_off, c1_temp.data(), 1, c2, jb, data);
         }
       }

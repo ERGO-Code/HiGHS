@@ -167,7 +167,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
   // ===========================================================================
   // Factorisation kernel
   // Matrix A is in format F
-  // BLAS calls: dscal, dger
+  // BLAS calls: daxpy, dger
   // ===========================================================================
 
   // check input
@@ -232,7 +232,8 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
           for (Int i = 0; i < M; ++i) temp[i] = A[j + (j + 1 + i) * lda];
 
           // scale row j
-          callAndTime_dscal(M, 1.0 / Ajj, &A[j + (j + 1) * lda], lda, data);
+          const double inv_Ajj = 1.0 / Ajj;
+          for (Int i = 0; i < M; ++i) A[j + (j + 1 + i) * lda] *= inv_Ajj;
 
           // update rest of the matrix
           callAndTime_dger(M, M, -1.0, temp.data(), 1, &A[j + (j + 1) * lda],
@@ -275,9 +276,9 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
           for (Int i = 0; i < M; ++i) temp2[i] = r2[i * lda];
 
           // solve rows j,j+1
-          callAndTime_dscal(M, i_d1, r1, lda, data);
+          for (Int i = 0; i < M; ++i) r1[i * lda] *= i_d1;
           callAndTime_daxpy(M, i_off, temp2.data(), 1, r1, lda, data);
-          callAndTime_dscal(M, i_d2, r2, lda, data);
+          for (Int i = 0; i < M; ++i) r2[i * lda] *= i_d2;
           callAndTime_daxpy(M, i_off, temp.data(), 1, r2, lda, data);
 
           // update rest of the matrix
