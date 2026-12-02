@@ -46,6 +46,15 @@ const double kAlphaBK = 0.01;  //(sqrt(17.0) + 1.0) / 8.0;
 const Int kBlockGrainSize = 1;
 const Int kBlockParallelThreshold = 5;
 
+// Sizes below which denseFactFH uses loops instead of BLAS, for OpenBLAS and
+// for Apple Accelerate
+const Int64 kSmallSchurWork = 512;
+const Int kSmallTrsmCols = 8;
+const Int64 kSmallTrsmWork = 4096;
+const Int64 kSmallSchurWorkApple = 64;
+const Int kSmallTrsmColsApple = 0;
+const Int64 kSmallTrsmWorkApple = 64;
+
 // regularisation
 const double kDynamicDiagCoeff = 1e-24;
 const double kDroppedPivot = 1e128;
