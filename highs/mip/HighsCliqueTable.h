@@ -117,8 +117,7 @@ class HighsCliqueTable {
   std::vector<std::pair<HighsInt, CliqueVar>> cliqueextensions;
   std::vector<HighsBool> iscandidate;
   // literals that got new edges, for skipping unchanged cliques in clique
-  // merging; the stack contains each literal whose state is not kUnchanged
-  // exactly once
+  // merging
   struct ChangedLiterals {
     enum State : uint8_t {
       kUnchanged = 0,
@@ -129,27 +128,35 @@ class HighsCliqueTable {
       // if no call is running)
       kChangedNow = 2
     };
+    // state of each literal (by index())
     std::vector<uint8_t> state;
+    // literals whose state is not kUnchanged, each exactly once
     std::vector<CliqueVar> stack;
 
+    // resizes for numCols columns (two literals per column); new literals are
+    // unchanged
     void resize(size_t numCols) { state.resize(2 * numCols, kUnchanged); }
 
+    // returns whether the literal changed since the previous complete clique
+    // merging call
     bool isChanged(CliqueVar v) const { return state[v.index()] != kUnchanged; }
 
+    // marks the literal as changed in the current clique merging call (or
+    // since the previous call if no call is running)
     void flag(CliqueVar v) {
       if (state[v.index()] == kUnchanged) stack.push_back(v);
       state[v.index()] = kChangedNow;
     }
 
-    // at the start of a clique merging call, all changes so far are changes
-    // before it
+    // at the start of a clique merging call, marks all changes so far as
+    // changes before it
     void startMerging() {
       for (CliqueVar v : stack) state[v.index()] = kChangedBefore;
     }
 
-    // after a complete clique merging call, the changes before it are
-    // consumed; after an early stop, they are kept for the cliques that were
-    // not processed
+    // at the end of a clique merging call: if the call was complete, the
+    // changes before it are consumed (the literals become unchanged); after an
+    // early stop, they are kept for the cliques that were not processed
     void finishMerging(bool stoppedEarly) {
       if (stoppedEarly) return;
       size_t numKept = 0;
@@ -163,9 +170,9 @@ class HighsCliqueTable {
       stack.resize(numKept);
     }
 
-    // map the literals to the columns of a reduced problem with numCols
-    // columns (newColIndex is -1 for deleted columns); only used between
-    // clique merging calls
+    // maps the literals to the columns of a reduced problem with numCols
+    // columns (newColIndex is -1 for deleted columns); changed literals of the
+    // remaining columns stay changed; only used between clique merging calls
     void reindex(const std::vector<HighsInt>& newColIndex, size_t numCols) {
       std::vector<CliqueVar> oldStack;
       std::swap(oldStack, stack);
