@@ -16,6 +16,8 @@
 #include "lp_data/HighsCallback.h"
 #include "lp_data/HighsIis.h"
 #include "lp_data/HighsLpUtils.h"
+#include "lp_data/HighsMipSolverObject.h"
+#include "lp_data/HighsQpSolverObject.h"
 #include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
 #include "lp_data/HighsSolutionDebug.h"
@@ -1508,6 +1510,8 @@ class Highs {
   }
 
   HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis);
+  HighsQpSolverObject getQpSolverObject(HighsModel& model);
+  HighsMipSolverObject getMipSolverObject(HighsLp& lp);  
 
   // Start of deprecated methods
 

@@ -25,7 +25,6 @@
 #include "ipm/IpxWrapper.h"
 #include "lp_data/HighsCallbackStruct.h"
 #include "lp_data/HighsInfoDebug.h"
-#include "lp_data/HighsLpSolverObject.h"
 #include "lp_data/HighsSolve.h"
 #include "mip/HighsMipSolver.h"
 #include "model/HighsHessianUtils.h"
@@ -4727,11 +4726,7 @@ HighsStatus Highs::callSolveMip(HighsLp& lp, const std::string& message) {
   // Check that the model is column-wise
   assert(lp.a_matrix_.isColwise());
 
-  HighsMipSolverObject solver_object(lp, solution_,
-                                     saved_objective_and_solution_, info_,
-                                     callback_, options_, timer_);
-  solver_object.setProfiling(this->profiling_);
-
+  HighsMipSolverObject solver_object = this->getMipSolverObject(lp);
   // Solve the MIP
   return_status = solveMip(solver_object, message);
   // Extract the model status
@@ -4747,9 +4742,7 @@ HighsStatus Highs::callSolveQp(HighsModel& model, const std::string& message) {
   // Check that the model is column-wise
   assert(model.lp_.a_matrix_.isColwise());
 
-  HighsQpSolverObject solver_object(model, basis_, solution_, info_, callback_,
-                                    options_, timer_);
-  solver_object.setProfiling(this->profiling_);
+  HighsQpSolverObject solver_object = this->getQpSolverObject(model);
 
   // Solve the QP
   return_status = solveQp(solver_object, message);
@@ -5539,6 +5532,25 @@ HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis) {
 				    this->solution_, this->info_,
 				    this->ekk_instance_, this->callback_, this->options_,
 				    this->timer_);
+  solver_object.setProfiling(this->profiling_);
+  solver_object.model_status_ = this->model_status_;
+  return solver_object;
+}
+
+HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model) {
+  HighsQpSolverObject solver_object(model, this->basis_,
+				    this->solution_, this->info_,
+				    this->callback_, this->options_,
+				    this->timer_);
+  solver_object.setProfiling(this->profiling_);
+  solver_object.model_status_ = this->model_status_;
+  return solver_object;
+}
+
+HighsMipSolverObject Highs::getMipSolverObject(HighsLp& lp) {
+  HighsMipSolverObject solver_object(lp, solution_,
+                                     saved_objective_and_solution_, info_,
+                                     callback_, options_, timer_);
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = this->model_status_;
   return solver_object;
