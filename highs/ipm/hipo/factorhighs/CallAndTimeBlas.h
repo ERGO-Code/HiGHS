@@ -6,10 +6,6 @@
 
 namespace hipo {
 
-// level 1
-void callAndTime_daxpy(Int n, double da, const double* dx, Int incx, double* dy,
-                       Int incy, DataCollector& data);
-
 // level 2
 void callAndTime_dgemv(char trans, Int m, Int n, double alpha, const double* A,
                        Int lda, const double* x, Int incx, double beta,
@@ -19,9 +15,6 @@ void callAndTime_dtpsv(char uplo, char trans, char diag, Int n,
                        DataCollector& data);
 void callAndTime_dtrsv(char uplo, char trans, char diag, Int n, const double* A,
                        Int lda, double* x, Int incx, DataCollector& data);
-void callAndTime_dger(Int m, Int n, double alpha, const double* x, Int incx,
-                      const double* y, Int incy, double* A, Int lda,
-                      DataCollector& data);
 
 // level 3
 void callAndTime_dgemm(char transa, char transb, Int m, Int n, Int k,

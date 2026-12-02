@@ -15,15 +15,6 @@ namespace hipo {
 #define DIAG(x) (x) == 'N' ? CblasNonUnit : CblasUnit
 #define SIDE(x) (x) == 'L' ? CblasLeft : CblasRight
 
-// level 1
-
-void callAndTime_daxpy(Int n, double da, const double* dx, Int incx, double* dy,
-                       Int incy, DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
-  HighsExtras::blas::daxpy(n, da, dx, incx, dy, incy);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_axpy);
-}
-
 // level 2
 
 void callAndTime_dgemv(char trans, Int m, Int n, double alpha, const double* A,
@@ -50,14 +41,6 @@ void callAndTime_dtrsv(char uplo, char trans, char diag, Int n, const double* A,
   HighsExtras::blas::dtrsv(CblasColMajor, UPLO(uplo), TRANS(trans), DIAG(diag),
                            n, A, lda, x, incx);
   HIPO_CLOCK_STOP(3, data, kTimeBlas_trsv);
-}
-
-void callAndTime_dger(Int m, Int n, double alpha, const double* x, Int incx,
-                      const double* y, Int incy, double* A, Int lda,
-                      DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
-  HighsExtras::blas::dger(CblasColMajor, m, n, alpha, x, incx, y, incy, A, lda);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_ger);
 }
 
 // level 3

@@ -151,18 +151,12 @@ void DataCollector::printTimes(const Logger& logger) const {
 
 #if HIPO_TIMING_LEVEL >= 3
 
-  double total_blas_time = times[kTimeBlas_axpy] + times[kTimeBlas_gemv] +
-                           times[kTimeBlas_trsv] + times[kTimeBlas_tpsv] +
-                           times[kTimeBlas_ger] + times[kTimeBlas_trsm] +
+  double total_blas_time = times[kTimeBlas_gemv] + times[kTimeBlas_trsv] +
+                           times[kTimeBlas_tpsv] + times[kTimeBlas_trsm] +
                            times[kTimeBlas_syrk] + times[kTimeBlas_gemm];
 
   log_stream << "BLAS time               \t" << fix(total_blas_time, 8, 4)
              << '\n';
-  log_stream << "\taxpy:           \t" << fix(times[kTimeBlas_axpy], 8, 4)
-             << " (" << fix(times[kTimeBlas_axpy] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls[kTimeBlas_axpy - kTimeBlasStart], 10)
-             << " calls\n";
   log_stream << "\tgemv:           \t" << fix(times[kTimeBlas_gemv], 8, 4)
              << " (" << fix(times[kTimeBlas_gemv] / total_blas_time * 100, 4, 1)
              << "%) in "
@@ -177,11 +171,6 @@ void DataCollector::printTimes(const Logger& logger) const {
              << " (" << fix(times[kTimeBlas_tpsv] / total_blas_time * 100, 4, 1)
              << "%) in "
              << integer(blas_calls[kTimeBlas_tpsv - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\tger:            \t" << fix(times[kTimeBlas_ger], 8, 4)
-             << " (" << fix(times[kTimeBlas_ger] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls[kTimeBlas_ger - kTimeBlasStart], 10)
              << " calls\n";
   log_stream << "\ttrsm:           \t" << fix(times[kTimeBlas_trsm], 8, 4)
              << " (" << fix(times[kTimeBlas_trsm] / total_blas_time * 100, 4, 1)

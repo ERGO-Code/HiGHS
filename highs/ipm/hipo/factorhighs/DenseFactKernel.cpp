@@ -1,6 +1,5 @@
 #include <limits>
 
-#include "CallAndTimeBlas.h"
 #include "DataCollector.h"
 #include "DenseFact.h"
 #include "FactorHighsOptions.h"
@@ -166,7 +165,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
   // ===========================================================================
   // Factorisation kernel
   // Matrix A is in format F
-  // BLAS calls: daxpy, dger
+  // No BLAS calls
   // ===========================================================================
 
   // check input
@@ -234,9 +233,12 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
           const double inv_Ajj = 1.0 / Ajj;
           for (Int i = 0; i < M; ++i) A[j + (j + 1 + i) * lda] *= inv_Ajj;
 
-          // update rest of the matrix
-          callAndTime_dger(M, M, -1.0, temp.data(), 1, &A[j + (j + 1) * lda],
-                           lda, &A[j + 1 + (j + 1) * lda], lda, data);
+          // update the upper triangle of the rest of the matrix
+          for (Int q = 0; q < M; ++q) {
+            const double y = A[j + (j + 1 + q) * lda];
+            double* col = &A[j + 1 + (j + 1 + q) * lda];
+            for (Int p = 0; p <= q; ++p) col[p] -= temp[p] * y;
+          }
         }
       } else {
         // 2x2 pivots
@@ -275,16 +277,21 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
           for (Int i = 0; i < M; ++i) temp2[i] = r2[i * lda];
 
           // solve rows j,j+1
-          for (Int i = 0; i < M; ++i) r1[i * lda] *= i_d1;
-          callAndTime_daxpy(M, i_off, temp2.data(), 1, r1, lda, data);
-          for (Int i = 0; i < M; ++i) r2[i * lda] *= i_d2;
-          callAndTime_daxpy(M, i_off, temp.data(), 1, r2, lda, data);
+          for (Int i = 0; i < M; ++i) {
+            r1[i * lda] = temp[i] * i_d1 + i_off * temp2[i];
+            r2[i * lda] = temp2[i] * i_d2 + i_off * temp[i];
+          }
 
-          // update rest of the matrix
-          callAndTime_dger(M, M, -1.0, temp.data(), 1, r1, lda,
-                           &A[j + 2 + (j + 2) * lda], lda, data);
-          callAndTime_dger(M, M, -1.0, temp2.data(), 1, r2, lda,
-                           &A[j + 2 + (j + 2) * lda], lda, data);
+          // update the upper triangle of the rest of the matrix
+          for (Int q = 0; q < M; ++q) {
+            const double y1 = r1[q * lda];
+            const double y2 = r2[q * lda];
+            double* col = &A[j + 2 + (j + 2 + q) * lda];
+            for (Int p = 0; p <= q; ++p) {
+              col[p] -= temp[p] * y1;
+              col[p] -= temp2[p] * y2;
+            }
+          }
         }
       }
     }

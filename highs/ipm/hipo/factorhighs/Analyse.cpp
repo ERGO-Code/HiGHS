@@ -1308,7 +1308,7 @@ void Analyse::computeStackSize() {
   const double matrix_bytes = (n_ + 1.0 + nz_) * sizeof(Int);
   const double reg_bytes = 2.0 * n_ * sizeof(double);
   const double scratch_bytes = (std::max(largest_block_column, (Int64)n_) +
-                                2.0 * largest_front + 4.0 * FH_opt_.nb) *
+                                largest_front + 4.0 * FH_opt_.nb) *
                                sizeof(double);
   memory_estimate_ =
       factor_bytes + stack_bytes + matrix_bytes + reg_bytes + scratch_bytes;

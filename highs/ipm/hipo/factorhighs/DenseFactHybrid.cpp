@@ -21,7 +21,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   // ===========================================================================
   // Partial blocked factorisation
   // Matrices A and B are in format FH
-  // BLAS calls: daxpy, dgemm, dtrsm
+  // BLAS calls: dgemm, dtrsm
   // ===========================================================================
 
   HIPO_CLOCK_CREATE_2;
@@ -148,15 +148,13 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
           double i_d2 = D[col + 1 + jb * (col + 1)];
           double i_off = pivot_2x2_current[col];
 
-          // copy of original col1, fully written before being read
-          ScratchBuffer<double> c1_temp(scratch, M);
-          for (Int i = 0; i < M; ++i) c1_temp[i] = c1[(Int64)i * jb];
-
           // solve col and col+1
-          for (Int i = 0; i < M; ++i) c1[(Int64)i * jb] *= i_d1;
-          callAndTime_daxpy(M, i_off, c2, jb, c1, jb, data);
-          for (Int i = 0; i < M; ++i) c2[(Int64)i * jb] *= i_d2;
-          callAndTime_daxpy(M, i_off, c1_temp.data(), 1, c2, jb, data);
+          for (Int i = 0; i < M; ++i) {
+            const double x1 = c1[(Int64)i * jb];
+            const double x2 = c2[(Int64)i * jb];
+            c1[(Int64)i * jb] = x1 * i_d1 + i_off * x2;
+            c2[(Int64)i * jb] = x2 * i_d2 + i_off * x1;
+          }
         }
       }
 
