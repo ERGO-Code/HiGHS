@@ -154,8 +154,9 @@ class HPresolve {
 
     // marks the row as checked and sets the indicators of the columns of the
     // row vector
-    template <typename RowVector>
-    void setChecked(HighsInt row, RowVector rowVector) {
+    template <typename RowStorageFormat>
+    void setChecked(HighsInt row,
+                    const HighsMatrixSlice<RowStorageFormat>& rowVector) {
       rowChecked[row] = true;
       for (const auto& nz : rowVector) colInCheckedRow[nz.index()] = true;
     }
@@ -165,8 +166,9 @@ class HPresolve {
 
     // if the column's indicator is set, resets the marks of the rows of the
     // column vector and clears the indicator
-    template <typename ColVector>
-    void resetCol(HighsInt col, ColVector colVector) {
+    template <typename ColStorageFormat>
+    void resetCol(HighsInt col,
+                  const HighsMatrixSlice<ColStorageFormat>& colVector) {
       if (!colInCheckedRow[col]) return;
       for (const auto& nz : colVector) rowChecked[nz.index()] = false;
       colInCheckedRow[col] = false;
