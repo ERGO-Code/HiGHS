@@ -114,7 +114,7 @@ Int denseFactFH(char format, Int n, Int k, double* A, double* B,
 
     if (options.pivoting) {
       // swap columns in R
-      applySwaps(swaps_current, M, jb, R, data);
+      applySwaps(swaps_current, M, jb, R);
 
       // unswap regularisation and pivots, to keep them with original ordering
       permuteWithSwaps(regul_current, swaps_current, jb, true);

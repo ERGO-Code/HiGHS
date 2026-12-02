@@ -1,7 +1,6 @@
 #include "Swaps.h"
 
-#include "CallAndTimeBlas.h"
-#include "DataCollector.h"
+#include <utility>
 
 namespace hipo {
 
@@ -22,7 +21,7 @@ void permuteWithSwaps(double* x, const Int* swaps, Int n, bool reverse) {
 }
 
 void swapCols(char uplo, Int n, double* A, Int lda, Int i, Int j, Int* swaps,
-              Int* sign, DataCollector& data) {
+              Int* sign) {
   // Exchange rows/cols i and j of symmetric matrix A
 
   // make sure that i < j
@@ -34,17 +33,13 @@ void swapCols(char uplo, Int n, double* A, Int lda, Int i, Int j, Int* swaps,
 
   // swap rest of rows/cols
   if (uplo == 'L') {
-    callAndTime_dswap(i, &A[i], lda, &A[j], lda, data);
-    callAndTime_dswap(n - j - 1, &A[j + 1 + i * lda], 1, &A[j + 1 + j * lda], 1,
-                      data);
-    callAndTime_dswap(j - i - 1, &A[i + 1 + i * lda], 1, &A[j + (i + 1) * lda],
-                      lda, data);
+    for (Int k = 0; k < i; ++k) std::swap(A[i + k * lda], A[j + k * lda]);
+    for (Int k = j + 1; k < n; ++k) std::swap(A[k + i * lda], A[k + j * lda]);
+    for (Int k = i + 1; k < j; ++k) std::swap(A[k + i * lda], A[j + k * lda]);
   } else {
-    callAndTime_dswap(i, &A[i * lda], 1, &A[j * lda], 1, data);
-    callAndTime_dswap(n - j - 1, &A[i + (j + 1) * lda], lda,
-                      &A[j + (j + 1) * lda], lda, data);
-    callAndTime_dswap(j - i - 1, &A[i + (i + 1) * lda], lda,
-                      &A[i + 1 + j * lda], 1, data);
+    for (Int k = 0; k < i; ++k) std::swap(A[k + i * lda], A[k + j * lda]);
+    for (Int k = j + 1; k < n; ++k) std::swap(A[i + k * lda], A[j + k * lda]);
+    for (Int k = i + 1; k < j; ++k) std::swap(A[i + k * lda], A[k + j * lda]);
   }
 
   // swap pivot sign
@@ -54,13 +49,15 @@ void swapCols(char uplo, Int n, double* A, Int lda, Int i, Int j, Int* swaps,
   swaps[i] = j;
 }
 
-void applySwaps(const Int* swaps, Int nrow, Int ncol, double* R,
-                DataCollector& data) {
+void applySwaps(const Int* swaps, Int nrow, Int ncol, double* R) {
   // apply the column swaps to block R
   for (Int i = 0; i < ncol; ++i) {
     if (swaps[i] != i) {
       // swap col i and col swaps[i]
-      callAndTime_dswap(nrow, &R[i], ncol, &R[swaps[i]], ncol, data);
+      double* col_i = &R[i];
+      double* col_s = &R[swaps[i]];
+      for (Int row = 0; row < nrow; ++row)
+        std::swap(col_i[(Int64)row * ncol], col_s[(Int64)row * ncol]);
     }
   }
 }

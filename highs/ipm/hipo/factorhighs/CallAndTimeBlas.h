@@ -9,8 +9,6 @@ namespace hipo {
 // level 1
 void callAndTime_daxpy(Int n, double da, const double* dx, Int incx, double* dy,
                        Int incy, DataCollector& data);
-void callAndTime_dswap(Int n, double* dx, Int incx, double* dy, Int incy,
-                       DataCollector& data);
 
 // level 2
 void callAndTime_dgemv(char trans, Int m, Int n, double alpha, const double* A,

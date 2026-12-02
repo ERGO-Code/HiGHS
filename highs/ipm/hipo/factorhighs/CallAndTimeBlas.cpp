@@ -24,13 +24,6 @@ void callAndTime_daxpy(Int n, double da, const double* dx, Int incx, double* dy,
   HIPO_CLOCK_STOP(3, data, kTimeBlas_axpy);
 }
 
-void callAndTime_dswap(Int n, double* dx, Int incx, double* dy, Int incy,
-                       DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
-  HighsExtras::blas::dswap(n, dx, incx, dy, incy);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_swap);
-}
-
 // level 2
 
 void callAndTime_dgemv(char trans, Int m, Int n, double alpha, const double* A,

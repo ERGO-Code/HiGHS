@@ -58,16 +58,15 @@ static void staticReg(double& pivot, Int sign, double reg, double& totalreg,
 
 // swap columns i and j, together with their static regularisation
 static void swapPivots(Int n, double* A, Int lda, Int i, Int j, Int* swaps,
-                       Int* sign, double* static_reg, DataCollector& data) {
-  swapCols('U', n, A, lda, i, j, swaps, sign, data);
+                       Int* sign, double* static_reg) {
+  swapCols('U', n, A, lda, i, j, swaps, sign);
   if (i != j) std::swap(static_reg[i], static_reg[j]);
 }
 
 static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
                               Int* swaps, Int* sign, double* static_reg,
                               double thresh, const FHoptions& options,
-                              double* totalreg, double* unreg_pivots,
-                              DataCollector& data) {
+                              double* totalreg, double* unreg_pivots) {
   // Perform Bunch-Kaufman pivoting within a block of the supernode (see Schenk,
   // Gartner, ETNA 2006).
   // It works only for upper triangular A.
@@ -105,7 +104,7 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
   if (std::max(std::abs(Acc), gamma_c) <= thresh || sign_c * Acc < 0 ||
       j == n - 1) {
     // Must accept current pivot
-    swapPivots(n, A, lda, j, c, swaps, sign, static_reg, data);
+    swapPivots(n, A, lda, j, c, swaps, sign, static_reg);
 
     double old_pivot = A[j + lda * j];
     staticReg(A[j + lda * j], sign_c, reg_c, totalreg[j], unreg_pivots[j]);
@@ -129,22 +128,22 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
     if ((std::abs(Acc) >= kAlphaBK * gamma_c ||
          std::abs(Acc) * gamma_r >= kAlphaBK * gamma_c * gamma_c)) {
       // Accept current pivot
-      swapPivots(n, A, lda, j, c, swaps, sign, static_reg, data);
+      swapPivots(n, A, lda, j, c, swaps, sign, static_reg);
       staticReg(A[j + lda * j], sign_c, reg_c, totalreg[j], unreg_pivots[j]);
     } else if (std::abs(Arr) >= kAlphaBK * gamma_r) {
       // Use pivot r
-      swapPivots(n, A, lda, j, r, swaps, sign, static_reg, data);
+      swapPivots(n, A, lda, j, r, swaps, sign, static_reg);
       staticReg(A[j + lda * j], sign_r, reg_r, totalreg[j], unreg_pivots[j]);
     } else {
       // Use 2x2 pivot (c,r)
 
       // Move column c into position j. If r was in position j, it is now in
       // position c.
-      swapPivots(n, A, lda, j, c, swaps, sign, static_reg, data);
+      swapPivots(n, A, lda, j, c, swaps, sign, static_reg);
       const Int r_pos = r == j ? c : r;
 
       // Move column r into position j+1
-      swapPivots(n, A, lda, j + 1, r_pos, swaps, sign, static_reg, data);
+      swapPivots(n, A, lda, j + 1, r_pos, swaps, sign, static_reg);
       flag_2x2 = true;
       staticReg(A[j + lda * j], sign_c, reg_c, totalreg[j], unreg_pivots[j]);
       staticReg(A[j + 1 + lda * (j + 1)], sign_r, reg_r, totalreg[j + 1],
@@ -199,7 +198,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
       if (options.pivoting) {
         flag_2x2 =
             blockBunchKaufman(j, n, A, lda, swaps, pivot_sign, static_reg,
-                              thresh, options, totalreg, unreg_pivots, data);
+                              thresh, options, totalreg, unreg_pivots);
       }
 
       // cannot do 2x2 pivoting on last column
