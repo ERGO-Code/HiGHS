@@ -304,14 +304,13 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
           hasSingleDownLock && isEquation(downLockRow)
               ? downLockRow
               : (hasSingleUpLock && isEquation(upLockRow) ? upLockRow : -1);
-      if (equationRow != -1 && !singleEquationChecked[equationRow]) {
+      if (equationRow != -1 && !singleEquationChecks.isChecked(equationRow)) {
         // see section 6.1 "Extension of dual fixing for single equations",
         // Achterberg et al., Presolve Reductions in Mixed Integer
         // Programming, INFORMS Journal on Computing 32(2):473-506.
         HPRESOLVE_CHECKED_CALL(handleSingleEquation(equationRow));
         assert(!rowDeleted[equationRow]);
-        singleEquationChecked[equationRow] = true;
-        ++numSingleEquationChecked;
+        singleEquationChecks.setChecked(equationRow, getRowVector(equationRow));
         if (colDeleted[col]) return Result::kOk;
       } else if (mipsolver != nullptr && model->col_lower_[col] != -kHighsInf &&
                  model->col_upper_[col] != kHighsInf) {
