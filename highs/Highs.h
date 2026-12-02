@@ -1507,6 +1507,8 @@ class Highs {
     return HighsStatus::kOk;
   }
 
+  HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis);
+
   // Start of deprecated methods
 
   std::string compilationDate() const { return "deprecated"; }

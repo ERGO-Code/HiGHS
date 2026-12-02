@@ -3197,9 +3197,7 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
       const bool already_profiling = this->profiling_;
       if (!already_profiling)
         this->initializeSingleThreadedProfiling(&profiling);
-      HighsLpSolverObject solver_object(lp, modifiable_basis, solution_, info_,
-                                        ekk_instance_, callback_, options_,
-                                        timer_);
+      HighsLpSolverObject solver_object = this->getLpSolverObject(lp, modifiable_basis);
       solver_object.setProfiling(this->profiling_);
       HighsStatus return_status = formSimplexLpBasisAndFactor(solver_object);
       if (!already_profiling) this->clearProfiling();
@@ -4697,8 +4695,7 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message) {
   // Check that the model is column-wise
   assert(lp.a_matrix_.isColwise());
 
-  HighsLpSolverObject solver_object(lp, basis_, solution_, info_, ekk_instance_,
-                                    callback_, options_, timer_);
+  HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_);
   solver_object.setProfiling(this->profiling_);
 
   // Solve the LP
@@ -5537,4 +5534,12 @@ HighsStatus Highs::nullArgumentError(const std::string& method,
                "Highs::%s: Parameter \"%s\" cannot be NULL\n", method.c_str(),
                argument.c_str());
   return HighsStatus::kError;
+}
+
+HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis) {
+  HighsLpSolverObject solver_object(lp, basis,
+				    this->solution_, this->info_,
+				    this->ekk_instance_, this->callback_, this->options_,
+				    this->timer_);
+  return solver_object;
 }
