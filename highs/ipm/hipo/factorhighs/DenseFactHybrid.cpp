@@ -165,12 +165,6 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
     // ===========================================================================
     // FACTORISE DIAGONAL BLOCK
     // ===========================================================================
-    double max_in_R = -1.0;
-    if (jb == 1) {
-      for (Int64 i = 0; i < M * jb; ++i)
-        max_in_R = std::max(max_in_R, std::abs(R[i]));
-    }
-
     double* regul_current = &totalreg[j * nb];
     double* unreg_pivots_current = &unreg_pivots[j * nb];
     std::copy_n(&pivot_sign[j * nb], jb, pivot_sign_current.data());
@@ -206,46 +200,49 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
           callAndTime_dtrsm('L', 'U', 'T', 'U', jb, M, 1.0, D, jb, R, jb, data);
       }
 
-      // make copy of partially solved columns
-      std::copy_n(R, (Int64)jb * M, T.data());
-
-      // solve block R with pivots
-      Int step = 1;
-      for (Int col = 0; col < jb; col += step) {
+      // Copy R into T and solve R with the pivots, in one pass over the rows
+      // of R. The columns of 2x2 pivots are scaled by 1 in this pass and
+      // solved in a second one.
+      ScratchBuffer<double> col_scale(scratch, jb);
+      bool has_2x2 = false;
+      for (Int col = 0; col < jb;) {
         if (pivot_2x2_current[col] == 0.0) {
-          // 1x1 pivots
-          step = 1;
-          const double d = D[col + jb * col];
-          for (Int i = 0; i < M; ++i) R[col + (Int64)i * jb] *= d;
+          col_scale[col] = D[col + jb * col];
+          ++col;
         } else {
-          // 2x2 pivots
-          step = 2;
-
-          // columns affected
-          double* c1 = &R[col];
-          double* c2 = &R[col + 1];
-
-          // inverse of 2x2 pivot
-          double i_d1 = D[col + jb * col];
-          double i_d2 = D[col + 1 + jb * (col + 1)];
-          double i_off = pivot_2x2_current[col];
-
-          // solve col and col+1
-          for (Int i = 0; i < M; ++i) {
-            const double x1 = c1[(Int64)i * jb];
-            const double x2 = c2[(Int64)i * jb];
-            c1[(Int64)i * jb] = x1 * i_d1 + i_off * x2;
-            c2[(Int64)i * jb] = x2 * i_d2 + i_off * x1;
-          }
+          col_scale[col] = 1.0;
+          col_scale[col + 1] = 1.0;
+          has_2x2 = true;
+          col += 2;
+        }
+      }
+      for (Int i = 0; i < M; ++i) {
+        double* R_row = &R[(Int64)jb * i];
+        double* T_row = &T[(Int64)jb * i];
+        for (Int col = 0; col < jb; ++col) {
+          const double x = R_row[col];
+          T_row[col] = x;
+          R_row[col] = x * col_scale[col];
         }
       }
 
-      // check entries of L
-      /*double max_in_R = -1.0;
-      for (Int64 i = 0; i < M * jb; ++i) {
-        max_in_R = std::max(max_in_R, std::abs(R[i]));
+      // solve the columns of 2x2 pivots, one row at a time
+      if (has_2x2) {
+        for (Int i = 0; i < M; ++i) {
+          double* R_row = &R[(Int64)jb * i];
+          for (Int col = 0; col < jb; ++col) {
+            const double i_off = pivot_2x2_current[col];
+            if (i_off == 0.0) continue;
+            const double i_d1 = D[col + jb * col];
+            const double i_d2 = D[col + 1 + jb * (col + 1)];
+            const double x1 = R_row[col];
+            const double x2 = R_row[col + 1];
+            R_row[col] = x1 * i_d1 + i_off * x2;
+            R_row[col + 1] = x2 * i_d2 + i_off * x1;
+            ++col;
+          }
+        }
       }
-      if (max_in_R > 1e8) printf("%.1e, %5d %5d\n", max_in_R, jb, M);*/
 
       // ===========================================================================
       // UPDATE FRONTAL

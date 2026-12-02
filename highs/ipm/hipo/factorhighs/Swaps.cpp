@@ -50,15 +50,15 @@ void swapCols(char uplo, Int n, double* A, Int lda, Int i, Int j, Int* swaps,
 }
 
 void applySwaps(const Int* swaps, Int nrow, Int ncol, double* R) {
-  // apply the column swaps to block R
-  for (Int i = 0; i < ncol; ++i) {
-    if (swaps[i] != i) {
-      // swap col i and col swaps[i]
-      double* col_i = &R[i];
-      double* col_s = &R[swaps[i]];
-      for (Int row = 0; row < nrow; ++row)
-        std::swap(col_i[(Int64)row * ncol], col_s[(Int64)row * ncol]);
-    }
+  // apply the column swaps to block R, stored by rows, one row at a time
+  Int first = 0;
+  while (first < ncol && swaps[first] == first) ++first;
+  if (first == ncol) return;
+
+  for (Int row = 0; row < nrow; ++row) {
+    double* R_row = &R[(Int64)ncol * row];
+    for (Int i = first; i < ncol; ++i)
+      if (swaps[i] != i) std::swap(R_row[i], R_row[swaps[i]]);
   }
 }
 
