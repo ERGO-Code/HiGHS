@@ -386,7 +386,7 @@ void launchKernelUpdateY_wrapper(
     const double* d_rhs, const bool* d_is_equality,
     double dual_step, int n_rows, gpuStream_t stream)
 {
-    if (n_rows <= 0) return;  // an empty grid is an invalid launch
+    if (n_rows <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n_rows, block_size);
 
@@ -404,7 +404,7 @@ void launchKernelUpdateAverages_wrapper(
     const double* d_x_next, const double* d_y_next,
     double weight, int n_cols, int n_rows, gpuStream_t stream)
 {
-    if (n_cols <= 0 && n_rows <= 0) return;  // an empty grid is an invalid launch
+    if (n_cols <= 0 && n_rows <= 0) return;
     const int block_size = 256;
     dim3 config_x = GetLaunchConfig(n_cols, block_size);
     dim3 config_y = GetLaunchConfig(n_rows, block_size);
@@ -419,7 +419,7 @@ void launchKernelScaleVector_wrapper(
     double* d_out, const double* d_in,
     double scale, int n, gpuStream_t stream)
 {
-    if (n <= 0) return;  // an empty grid is an invalid launch
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
 
@@ -448,8 +448,6 @@ void launchCheckConvergenceKernels_wrapper(
     int block_size = 256;
 
     // 2. Launch Primal Kernel
-    // An empty grid is an invalid launch, and a kernel with nothing to sum
-    // adds nothing to the results.
     dim3 grid_rows = GetLaunchConfig(n_rows, block_size);
     if (n_rows > 0)
       kernelCheckPrimal<<<grid_rows, block_size, 0, stream>>>(
@@ -474,7 +472,7 @@ void launchKernelHalpernPrimalMinor_wrapper(
     const double* d_var_lb, const double* d_var_ub,
     const double* d_step_size, int n, gpuStream_t stream)
 {
-    if (n <= 0) return;  // an empty grid is an invalid launch
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernPrimalMinor<<<config.x, block_size, 0, stream>>>(
@@ -490,7 +488,7 @@ void launchKernelHalpernPrimalMajor_wrapper(
     const double* d_var_ub, const double* d_step_size, int n,
     double* d_dual_slack, gpuStream_t stream)
 {
-    if (n <= 0) return;  // an empty grid is an invalid launch
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernPrimalMajor<<<config.x, block_size, 0, stream>>>(
@@ -506,7 +504,7 @@ void launchKernelHalpernDualMinor_wrapper(
     const bool* d_is_equality, const double* d_step_size, int n,
     gpuStream_t stream)
 {
-    if (n <= 0) return;  // an empty grid is an invalid launch
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernDualMinor<<<config.x, block_size, 0, stream>>>(
@@ -521,7 +519,7 @@ void launchKernelHalpernDualMajor_wrapper(
     const double* d_rhs, const bool* d_is_equality,
     const double* d_step_size, int n, gpuStream_t stream)
 {
-    if (n <= 0) return;  // an empty grid is an invalid launch
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernDualMajor<<<config.x, block_size, 0, stream>>>(
@@ -535,7 +533,7 @@ void launchKernelHalpernBlend_wrapper(
     const double* d_initial, const int* d_halpern_iteration, int k_offset,
     double reflection_coeff, int n, gpuStream_t stream)
 {
-    if (n <= 0) return;  // an empty grid is an invalid launch
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernBlend<<<config.x, block_size, 0, stream>>>(

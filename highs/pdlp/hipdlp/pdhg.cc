@@ -1578,8 +1578,7 @@ bool PDLPSolver::checkConvergence(const HighsInt iter,
 double PDLPSolver::powerMethod() {
   const HighsLp& lp = lp_;
   double op_norm_sq = 1.0;
-  // Without nonzeros A*A' is zero, so lambda would be 0 and the step size
-  // infinite, as in powerMethodGpu().
+  // Without nonzeros the step size would be infinite
   if (lp.num_col_ == 0 || lp.num_row_ == 0 || lp.a_matrix_.numNz() == 0)
     return op_norm_sq;
 
@@ -1641,10 +1640,8 @@ double PDLPSolver::powerMethod() {
     // Start from a vector
     x_vec.assign(lp.num_col_, 1);
   } else if (power_method == kCuPdlpAATPowerMethod) {
-    // As in powerMethodGpu(), start from a random vector, since a vector of
-    // ones can be in the null space of A' (for instance with flow
-    // conservation rows), and iterate until the residual of the eigenpair
-    // is small.
+    // As in powerMethodGpu(). A vector of ones can be in the null space of
+    // A', for instance with flow conservation rows.
     x_vec.resize(lp.num_row_);
     std::mt19937 engine_aat(12345);
     for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
@@ -1698,18 +1695,13 @@ double PDLPSolver::powerMethod() {
 
       } else {
         // cuPDLP-C power method on AA', as in powerMethodGpu()
-        //
-        // q = x / norm(x)
         double x_norm = std::sqrt(linalg::dot(x_vec, x_vec));
         if (!(x_norm > 0) || !std::isfinite(x_norm)) break;
         for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
           x_vec[iRow] /= x_norm;
-        // z = AA'q = A(A'q)
         matrix.productTranspose(y_vec, x_vec);
         matrix.product(z_vec, y_vec);
-        // Rayleigh quotient lambda = q'AA'q, since q'q = 1
         lambda = linalg::dot(x_vec, z_vec);
-        // Stop when z - lambda q is small
         double residual_sq = 0;
         for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
           const double r = z_vec[iRow] - lambda * x_vec[iRow];
@@ -1737,8 +1729,7 @@ double PDLPSolver::powerMethod() {
 
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
 double PDLPSolver::powerMethodGpu() {
-  // Without nonzeros A*A' is zero, so the iteration below would stop with
-  // lambda = 0 and the step size would be infinite.
+  // Without nonzeros the step size would be infinite
   if (a_num_rows_ == 0 || a_num_cols_ == 0 || a_nnz_ == 0) return 1.0;
 
   const int max_iter = 5000;
@@ -2692,8 +2683,7 @@ void PDLPSolver::setupGpu() {
 }
 
 void PDLPSolver::cleanupGpu() {
-  // Descriptors and handles first, since they refer to the memory and to the
-  // stream, which is destroyed last.
+  // The stream goes last, after the handles bound to it
   if (vec_x_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_x_desc_));
   if (vec_y_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_y_desc_));
   if (vec_ax_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_ax_desc_));
