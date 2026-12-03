@@ -37,7 +37,7 @@ void CliqueStack::init(Int64 stack_size) {
 }
 
 double* CliqueStack::setup(Int64 clique_size, bool on_top, bool& reallocation) {
-  // Set up the workspace, not initialised: the dense factorisation writes it
+  // Clear workspace
 
   assert(!workspace_ && !worksize_);
   reallocation = false;
@@ -56,6 +56,9 @@ double* CliqueStack::setup(Int64 clique_size, bool on_top, bool& reallocation) {
     workspace_ =
         on_top ? stack_ + top_end_ - clique_size : stack_ + bottom_end_;
     worksize_ = clique_size;
+
+    // initialize workspace to zero
+    std::memset(workspace_, 0, worksize_ * sizeof(double));
   }
 
   return workspace_;
@@ -66,16 +69,6 @@ const double* CliqueStack::getChild(Int& child_sn) const {
   // pointer to its data.
 
   const SnPushed& child = pushed_.back();
-  assert(child.on_top != work_on_top_ || !worksize_);
-  child_sn = child.sn;
-  return stack_ + child.offset;
-}
-
-const double* CliqueStack::peekChild(Int k, Int& child_sn) const {
-  // Get the clique pushed k-th from the last (k = 0 is the last)
-
-  assert(k >= 0 && k < (Int)pushed_.size());
-  const SnPushed& child = pushed_[pushed_.size() - 1 - k];
   assert(child.on_top != work_on_top_ || !worksize_);
   child_sn = child.sn;
   return stack_ + child.offset;

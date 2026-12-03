@@ -25,12 +25,10 @@ struct FactoriseOutputs {
 // - initFrontal: to set to zero the entries of the frontal matrix.
 // - assembleOriginal: to set the entries of the original matrix in the columns
 //                of the supernode.
-// - assembleChildFrontal: to sum the clique of a child supernode into the
-//                frontal matrix, before the dense factorisation.
-// - assembleChildClique: to sum the clique of a child supernode into the
-//                clique, after the dense factorisation.
+// - assembleChild: to sum the clique of a child supernode into frontal and
+//                clique.
 // - denseFactorise: to perform the dense partial factorisation of frontal,
-//                writing the Schur complement in clique.
+//                storing the Schur complement in clique.
 // and, as a static function, since Factorise lays out the factor before any
 // handler exists:
 // - frontalSize: the number of entries of the frontal matrix of a supernode.
@@ -97,10 +95,8 @@ class FormatHandler {
   virtual void initFrontal() = 0;
   virtual void assembleOriginal(const Int* ptr, const Int* src,
                                 const double* vals) = 0;
-  virtual void assembleChildFrontal(Int child_sn, const double* child,
-                                    ScratchArena& scratch) = 0;
-  virtual void assembleChildClique(Int child_sn, const double* child,
-                                   ScratchArena& scratch) = 0;
+  virtual void assembleChild(Int child_sn, const double* child,
+                             ScratchArena& scratch) = 0;
   virtual Int denseFactorise(double reg_thresh, const double* static_reg,
                              ScratchArena& scratch) = 0;
 };

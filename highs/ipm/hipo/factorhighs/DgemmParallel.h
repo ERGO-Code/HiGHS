@@ -7,7 +7,7 @@
 namespace hipo {
 
 // parallelise dgemm for use within factorisation
-// Performs Q <- beta * Q - R P^T in hybrid format, with beta 0 or 1.
+// Performs Q <- Q - R P^T in hybrid format.
 // Parallelised over the rows of R and Q.
 class dgemmParalleliser {
   const double* P_;
@@ -15,18 +15,17 @@ class dgemmParalleliser {
   double* Q_;
   const Int col_;
   const Int jb_;
-  const double beta_;
   DataCollector& data_;
 
  public:
   dgemmParalleliser(const double* P, const double* R, double* Q, Int col,
-                    Int jb, double beta, DataCollector& data);
+                    Int jb, DataCollector& data);
 
   void run(Int start, Int end) const;
 };
 
 void dgemmParallel(const double* P, const double* R, double* Q, Int col, Int jb,
-                   Int row, Int nb, double beta, DataCollector& data);
+                   Int row, Int nb, DataCollector& data);
 
 }  // namespace hipo
 

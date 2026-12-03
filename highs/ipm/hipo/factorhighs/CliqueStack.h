@@ -23,14 +23,11 @@
 //   needed. If the parameter is correct, there will be no reallocation of stack
 //   during its operation.
 // - use setup, with the size of the clique that is being computed and its part
-//   of the stack, to reserve enough elements in the workspace, which are not
-//   initialised. This also returns a pointer to write the new clique. The
-//   workspace is the space at the free end of its part, where the clique is
-//   computed and then stays.
+//   of the stack, to initialize enough elements in the workspace. This also
+//   returns a pointer to write the new clique. The workspace is the space at
+//   the free end of its part, where the clique is computed and then stays.
 // - use getChild to obtain information about the child clique that was pushed
 //   last. This also returns a pointer to read the data of the child clique.
-//   peekChild does the same for the k-th child clique from the last, without
-//   removing any.
 // - use popChild when the last child clique is no longer needed, to move on to
 //   the next one.
 // - use pushWork, with the ID of supernode that is being processed, when all
@@ -69,7 +66,6 @@ class CliqueStack {
   void init(Int64 size);
   double* setup(Int64 clique_size, bool on_top, bool& reallocation);
   const double* getChild(Int& child_sn) const;
-  const double* peekChild(Int k, Int& child_sn) const;
   void popChild();
   void pushWork(Int sn);
 

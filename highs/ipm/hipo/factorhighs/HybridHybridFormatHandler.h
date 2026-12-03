@@ -54,10 +54,8 @@ class HybridHybridFormatHandler final : public FormatHandler {
   void initFrontal() override;
   void assembleOriginal(const Int* ptr, const Int* src,
                         const double* vals) override;
-  void assembleChildFrontal(Int child_sn, const double* child,
-                            ScratchArena& scratch) override;
-  void assembleChildClique(Int child_sn, const double* child,
-                           ScratchArena& scratch) override;
+  void assembleChild(Int child_sn, const double* child,
+                     ScratchArena& scratch) override;
   Int denseFactorise(double reg_thresh, const double* static_reg,
                      ScratchArena& scratch) override;
 };

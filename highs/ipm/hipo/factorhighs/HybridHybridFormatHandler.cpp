@@ -18,8 +18,7 @@ HybridHybridFormatHandler::HybridHybridFormatHandler(
     : FormatHandler(S, sn, frontal, clique_ptr, FH_opt, outputs),
       data_{data},
       nb_{FH_opt_.nb} {
-  // initialise frontal; the clique needs no initialisation, since the dense
-  // factorisation writes it
+  // initialise frontal; the clique is initialised where it is stored
   initFrontal();
 }
 
@@ -191,26 +190,25 @@ void HybridHybridFormatHandler::assembleChildInto(const Target& target,
   }
 }
 
-static Int childCliqueSize(const Symbolic& S, Int child_sn) {
-  const Int child_sn_size = S.snStart(child_sn + 1) - S.snStart(child_sn);
-  return S.ptr(child_sn + 1) - S.ptr(child_sn) - child_sn_size;
-}
-
-void HybridHybridFormatHandler::assembleChildFrontal(Int child_sn,
-                                                     const double* child_data,
-                                                     ScratchArena& scratch) {
+void HybridHybridFormatHandler::assembleChild(Int child_sn,
+                                              const double* child_data,
+                                              ScratchArena& scratch) {
   HIPO_CLOCK_CREATE_2;
-  assembleChildInto(frontalTarget(), child_sn, child_data,
-                    childCliqueSize(*S_, child_sn), scratch);
+
+  const Int child_begin = S_->snStart(child_sn);
+  const Int child_end = S_->snStart(child_sn + 1);
+  const Int child_sn_size = child_end - child_begin;
+  const Int child_clique_size =
+      S_->ptr(child_sn + 1) - S_->ptr(child_sn) - child_sn_size;
+
+  HIPO_CLOCK_START(2);
+  assembleChildInto(frontalTarget(), child_sn, child_data, child_clique_size,
+                    scratch);
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleChildrenFrontal);
-}
 
-void HybridHybridFormatHandler::assembleChildClique(Int child_sn,
-                                                    const double* child_data,
-                                                    ScratchArena& scratch) {
-  HIPO_CLOCK_CREATE_2;
-  assembleChildInto(cliqueTarget(), child_sn, child_data,
-                    childCliqueSize(*S_, child_sn), scratch);
+  HIPO_CLOCK_START(2);
+  assembleChildInto(cliqueTarget(), child_sn, child_data, child_clique_size,
+                    scratch);
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleChildrenClique);
 }
 

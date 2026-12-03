@@ -48,14 +48,13 @@ static void solveSmall(Int jb, Int M, const double* D, double* R) {
   }
 }
 
-// Both compute Q(r, c) = beta * Q(r, c) - sum_t P(c, t) * R(r, t), as
-// dgemm('T', 'N', ncol, nrow, jb, -1.0, P, jb, R, jb, beta, Q, ncol), with beta
-// 0 if overwrite and 1 otherwise; P, R, Q are stored by rows.
+// Both compute Q(r, c) -= sum_t P(c, t) * R(r, t), as dgemm('T', 'N', ncol,
+// nrow, jb, -1.0, P, jb, R, jb, 1.0, Q, ncol); P, R, Q are stored by rows.
 
 // One dot product of row c of P and row r of R per entry of Q.
 // Pro: no copy, each entry written once. Con: the sum does not vectorise.
 static void updateByDots(Int ncol, Int nrow, Int jb, const double* P,
-                         const double* R, double* Q, bool overwrite) {
+                         const double* R, double* Q) {
   for (Int r = 0; r < nrow; ++r) {
     const double* R_row = &R[(Int64)jb * r];
     double* Q_row = &Q[(Int64)ncol * r];
@@ -63,7 +62,7 @@ static void updateByDots(Int ncol, Int nrow, Int jb, const double* P,
       const double* P_row = &P[(Int64)jb * c];
       double dot = 0.0;
       for (Int t = 0; t < jb; ++t) dot += P_row[t] * R_row[t];
-      Q_row[c] = overwrite ? -dot : Q_row[c] - dot;
+      Q_row[c] -= dot;
     }
   }
 }
@@ -71,8 +70,7 @@ static void updateByDots(Int ncol, Int nrow, Int jb, const double* P,
 // One axpy per row of Q and pivot t, with column t of P transposed into Pt.
 // Pro: vectorises along the row. Con: copies P, rewrites each row jb times.
 static void updateByAxpys(Int ncol, Int nrow, Int jb, const double* P,
-                          const double* R, double* Q, double* Pt,
-                          bool overwrite) {
+                          const double* R, double* Q, double* Pt) {
   const double* P_cols = P;
   if (jb > 1) {
     for (Int c = 0; c < ncol; ++c)
@@ -83,13 +81,7 @@ static void updateByAxpys(Int ncol, Int nrow, Int jb, const double* P,
   for (Int r = 0; r < nrow; ++r) {
     const double* R_row = &R[(Int64)jb * r];
     double* Q_row = &Q[(Int64)ncol * r];
-    Int t = 0;
-    if (overwrite) {
-      const double R_rt = R_row[0];
-      for (Int c = 0; c < ncol; ++c) Q_row[c] = -(R_rt * P_cols[c]);
-      t = 1;
-    }
-    for (; t < jb; ++t) {
+    for (Int t = 0; t < jb; ++t) {
       const double R_rt = R_row[t];
       const double* P_col = &P_cols[(Int64)ncol * t];
       for (Int c = 0; c < ncol; ++c) Q_row[c] -= R_rt * P_col[c];
@@ -106,8 +98,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
                 const FHoptions& options) {
   // ===========================================================================
   // Partial blocked factorisation
-  // Matrices A and B are in format FH; B is overwritten by the first block of
-  // pivots, so it needs no initialisation
+  // Matrices A and B are in format FH
   // BLAS calls: dgemm, dtrsm
   // ===========================================================================
 
@@ -296,7 +287,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
 
         // perform gemm (potentially) in parallel
         if (options.parallel_node)
-          dgemmParallel(P, Rjj, Q, col_jj, jb, row_jj, nb, 1.0, data);
+          dgemmParallel(P, Rjj, Q, col_jj, jb, row_jj, nb, data);
         else
           callAndTime_dgemm('T', 'N', col_jj, row_jj, jb, -1.0, P, jb, Rjj, jb,
                             1.0, Q, col_jj, data);
@@ -311,11 +302,6 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
       HIPO_CLOCK_START(2);
       if (k < n) {
         Int64 B_offset{};
-
-        // the first block of pivots writes the Schur complement, the others
-        // add to it; the children are summed into it afterwards
-        const bool overwrite = j == 0;
-        const double beta = overwrite ? 0.0 : 1.0;
 
         // small updates use loops: dots if few columns compared to pivots
         const bool small_update =
@@ -339,14 +325,14 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
 
           // perform gemm (potentially) in parallel
           if (small_update && by_dots)
-            updateByDots(ncol, nrow, jb, P, Rjj, Q, overwrite);
+            updateByDots(ncol, nrow, jb, P, Rjj, Q);
           else if (small_update)
-            updateByAxpys(ncol, nrow, jb, P, Rjj, Q, Pt.data(), overwrite);
+            updateByAxpys(ncol, nrow, jb, P, Rjj, Q, Pt.data());
           else if (options.parallel_node)
-            dgemmParallel(P, Rjj, Q, ncol, jb, nrow, nb, beta, data);
+            dgemmParallel(P, Rjj, Q, ncol, jb, nrow, nb, data);
           else
             callAndTime_dgemm('T', 'N', ncol, nrow, jb, -1.0, P, jb, Rjj, jb,
-                              beta, Q, ncol, data);
+                              1.0, Q, ncol, data);
 
           B_offset += nrow * ncol;
           offset += jb * ncol;
