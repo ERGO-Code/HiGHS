@@ -1,0 +1,122 @@
+name: hipo-blas-check
+
+# DEBUG (temporary): hipo-fetch / windows (Release, x64) fails when OpenBLAS uses
+# its AVX512 kernels (cores Cooperlake, SkylakeX), and passes when OpenBLAS is
+# built without them (NO_AVX512). This builds the same configuration with
+# HIPO_BLAS_CHECK, which reports each BLAS call that does not preserve the
+# registers that the Windows x64 calling convention requires, or that writes
+# past its output. The runner CPU cannot be chosen, so each variant runs several
+# times, and a job that lands on a CPU without AVX512 stops after the first step.
+# NO_AVX512=ON is the reference: no reports are expected there.
+
+# workflow_dispatch works only once the file is on the default branch, so the
+# job runs on pushes to this branch
+on:
+  push:
+    branches: [hipo-assembly]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # do not use vcpkg, as in hipo-fetch
+  VCPKG_INSTALLATION_ROOT: ""
+
+jobs:
+  windows:
+    name: windows NO_AVX512=${{ matrix.no_avx512 }} (${{ matrix.copy }})
+    runs-on: [windows-latest]
+    strategy:
+      fail-fast: false
+      matrix:
+        no_avx512: ["OFF", "ON"]
+        copy: [1, 2, 3, 4, 5, 6]
+
+    steps:
+      # only a CPU with AVX512 can show the failure
+      - name: CPU
+        id: cpu
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | ForEach-Object { Write-Host $_.Name }
+          # 41 is PF_AVX512F_INSTRUCTIONS_AVAILABLE
+          Add-Type -Namespace Win -Name K32 -MemberDefinition `
+            '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);'
+          $avx512 = [Win.K32]::IsProcessorFeaturePresent(41)
+          Write-Host "AVX512: $avx512"
+          "avx512=$($avx512.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if (-not $avx512) { Write-Host "No AVX512: skipping the other steps" }
+
+      - uses: actions/checkout@v6
+        if: steps.cpu.outputs.avx512 == 'true'
+
+      # as in hipo-fetch, with NO_AVX512 and HIPO_BLAS_CHECK
+      - name: Configure CMake
+        if: steps.cpu.outputs.avx512 == 'true'
+        shell: pwsh
+        run: |
+          cmake `
+          -S "$env:GITHUB_WORKSPACE" `
+          -B "${{ github.workspace }}/build" `
+          -A x64 `
+          -DHIPO=ON `
+          -DALL_TESTS=ON `
+          -DBUILD_OPENBLAS=ON `
+          -DHIGHS_OPENBLAS_REQUIRE_OPTIMIZED=ON `
+          -DNO_AVX512=${{ matrix.no_avx512 }} `
+          -DHIPO_BLAS_CHECK=ON
+
+      - name: Build
+        if: steps.cpu.outputs.avx512 == 'true'
+        shell: pwsh
+        run: cmake --build build --parallel --config Release --target highs-bin highs_extras unit_tests
+
+      # 80bau3b with one thread (the check for writes past the output is
+      # reliable only then) and with the default threads, then the unit test.
+      # Full logs are in groups; a summary is printed at the end.
+      - name: Run
+        if: ${{ !cancelled() && steps.cpu.outputs.avx512 == 'true' }}
+        shell: pwsh
+        run: |
+          $exe = ".\build\Release\bin\highs.exe"
+          $tests = Get-ChildItem build -Recurse -Filter unit_tests.exe | Select-Object -First 1
+          $model = "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps"
+          $env:OPENBLAS_VERBOSE = "2"
+          $summary = @()
+
+          foreach ($threads in @("1", "default")) {
+            $opt = @("solver = hipo", "run_crossover = off",
+                     "timeless_log = true", "log_dev_level = 1")
+            if ($threads -ne "default") { $opt += "threads = $threads" }
+            Set-Content -Path debug.opt -Value $opt
+            Write-Host "::group::80bau3b, threads $threads"
+            $out = & $exe --options_file debug.opt $model 2>&1
+            $code = $LASTEXITCODE
+            $out | ForEach-Object { Write-Host $_ }
+            Write-Host "::endgroup::"
+            $core = $out | Select-String "Core:" -Raw | Select-Object -First 1
+            $status = $out | Select-String "^Model status" -Raw | Select-Object -First 1
+            $err = $out | Select-String "^Error:" -Raw | Select-Object -First 1
+            # "HIPO BLAS CHECK: active" confirms the check is built in; reports
+            # start with "HIPO BLAS CHECK " and the routine
+            $active = [bool]($out | Select-String "^HIPO BLAS CHECK: active")
+            $checks = @($out | Select-String "^HIPO BLAS CHECK " -Raw)
+            $summary += "80bau3b, threads $threads | exit $code | $core | $status | $err | check active $active | $($checks.Count) reports"
+            $summary += $checks | Select-Object -First 10 | ForEach-Object { "    $_" }
+          }
+
+          Write-Host "::group::unit test test-hipo-deterministic"
+          $out = & $tests.FullName "test-hipo-deterministic" 2>&1
+          $code = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          Write-Host "::endgroup::"
+          $result = $out | Select-String "^test cases:|^All tests passed" -Raw | Select-Object -Last 1
+          $checks = @($out | Select-String "^HIPO BLAS CHECK " -Raw)
+          $summary += "test-hipo-deterministic | exit $code | $result | $($checks.Count) reports"
+          $summary += $checks | Select-Object -First 10 | ForEach-Object { "    $_" }
+
+          Write-Host "===== Summary, NO_AVX512=${{ matrix.no_avx512 }}"
+          $summary | ForEach-Object { Write-Host $_ }
+          exit 0

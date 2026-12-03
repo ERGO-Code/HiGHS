@@ -243,6 +243,16 @@ option(BUILD_OPENBLAS "Build OpenBLAS" OFF)
 message(STATUS "Build OpenBLAS: ${BUILD_OPENBLAS}")
 option(NO_AVX512 "Build OpenBLAS without AVX512" OFF)
 
+# DEBUG (temporary): check that the BLAS calls of HiPO preserve the registers
+# that the Windows x64 calling convention requires (MSVC on x64 only)
+option(HIPO_BLAS_CHECK "Check registers around the BLAS calls of HiPO" OFF)
+if(HIPO_BLAS_CHECK)
+  if(NOT (MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8))
+    message(FATAL_ERROR "HIPO_BLAS_CHECK needs MSVC on x64")
+  endif()
+  enable_language(ASM_MASM)
+endif()
+
 if (HIPO_PYTHON OR BUILD_STATIC_EXE)
   set(NO_AVX512 ON)
 endif()

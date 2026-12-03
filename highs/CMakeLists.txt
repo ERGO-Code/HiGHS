@@ -194,6 +194,15 @@ else()
 
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
 
+  # DEBUG (temporary): see HIPO_BLAS_CHECK in the top-level CMakeLists.txt
+  # The assembly is built on its own, so that the MSVC options of highs (e.g.
+  # /bigobj, /Zc:preprocessor) do not reach ml64.
+  if(HIPO_BLAS_CHECK)
+    add_library(hipo_blas_check OBJECT ipm/hipo/factorhighs/BlasCheck.asm)
+    target_sources(highs PRIVATE $<TARGET_OBJECTS:hipo_blas_check>)
+    target_compile_definitions(highs PRIVATE HIPO_BLAS_CHECK)
+  endif()
+
   # Optional GPU (CUDA or HIP)
   if (CUPDLP_GPU OR HIPDLP_GPU)
 
