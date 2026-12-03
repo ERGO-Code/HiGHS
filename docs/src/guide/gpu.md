@@ -68,9 +68,7 @@ nvcc --version
 ```
 
 For AMD GPUs, [ROCm](https://rocm.docs.amd.com/) 10.0 or newer is
-required instead. It provides the HIP compiler and the hipBLAS and
-hipSPARSE libraries, see [Building HiGHS with AMD GPU support](@ref
-gpu-build-amd) for details.
+required instead.
 
 ### Build HiGHS with GPU support
 
@@ -79,5 +77,3 @@ gpu-build).
 
 For AMD GPUs, see [Building HiGHS with AMD GPU support](@ref
 gpu-build-amd).
-This uses ROCm / HIP and its hipBLAS and hipSPARSE libraries
-instead of CUDA.

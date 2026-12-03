@@ -237,20 +237,9 @@ cmake -S. -Bbuild -DHIPDLP_HIP=ON \
   -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++
 ```
 
-The HIP backend compiles the same HiPDLP source as the CUDA backend,
-selecting the AMD implementation at build time. Once built, the solver
-is selected at run time by setting the [__solver__](@ref
-option-solver) option to "hipdlp". Only HiPDLP has an AMD backend, so
-with `solver = "pdlp"` the cuPDLP-C solver runs on the CPU in a HIP
-build.
-
-If no AMD GPU is visible at run time (for example because
-`HIP_VISIBLE_DEVICES` hides it, or the driver is not loaded), HiPDLP
-reports an error and the solve returns with model status "Solve error".
-A HIP build cannot fall back to running HiPDLP on the CPU.
-
-To check that HiPDLP runs on the GPU, solve one of the test LPs of the
-repository with it
+How the solver and the device are chosen at run time is described in
+[GPU acceleration](@ref gpu). To check that HiPDLP runs on the GPU,
+solve one of the test LPs of the repository with it
 
 ```
 ./build/bin/highs --solver hipdlp check/instances/afiro.mps
@@ -265,14 +254,6 @@ HIP device: <name of the AMD GPU>
 Model status        : Optimal
 ```
 
-While a larger LP is being solved, `amd-smi monitor` shows the GPU
-utilisation and memory usage rise.
-
 The example `call_highs_hipdlp`, also registered as the ctest
-`cxx_examples_call_highs_hipdlp`, solves a small LP on the GPU and
-checks the result. For more coverage, configure with `-DALL_TESTS=ON`
-and run the HiPDLP unit tests on the GPU
-
-```
-./build/bin/unit_tests "[hipdlp]"
-```
+`cxx_examples_call_highs_hipdlp`, does the same check and verifies the
+result.
