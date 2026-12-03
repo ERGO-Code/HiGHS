@@ -74,6 +74,16 @@ const double* CliqueStack::getChild(Int& child_sn) const {
   return stack_ + child.offset;
 }
 
+const double* CliqueStack::peekChild(Int k, Int& child_sn) const {
+  // Get the clique pushed k-th from the last (k = 0 is the last)
+
+  assert(k >= 0 && k < (Int)pushed_.size());
+  const SnPushed& child = pushed_[pushed_.size() - 1 - k];
+  assert(child.on_top != work_on_top_ || !worksize_);
+  child_sn = child.sn;
+  return stack_ + child.offset;
+}
+
 void CliqueStack::popChild() {
   // Remove the clique pushed last, which is at the free end of its part
 

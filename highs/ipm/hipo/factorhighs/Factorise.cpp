@@ -161,9 +161,12 @@ void Factorise::processSupernode(Int sn) {
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleOriginal);
 
   // ===================================================
-  // Assemble frontal matrices of children
+  // Assemble children into the frontal matrix
   // ===================================================
+  // The cliques of the children are kept until the dense factorisation has
+  // written the clique of sn, and are then summed into it.
   Int child_sn = S_.firstChildReverse(sn);
+  Int child_from_last = 0;
   while (child_sn != -1) {
     // Child contribution is found:
     // - in cliquestack, if we are processing the tree in serial.
@@ -189,21 +192,15 @@ void Factorise::processSupernode(Int sn) {
       }
     } else {
       Int child;
-      child_clique = stack_.getChild(child);
+      child_clique = stack_.peekChild(child_from_last, child);
       assert(child == child_sn);
     }
 
-    FH.assembleChild(child_sn, child_clique, scratch_);
-
-    // Schur contribution of the child is no longer needed
-    if (parallel) {
-      cliques_.give(child_sn);
-    } else {
-      stack_.popChild();
-    }
+    FH.assembleChildFrontal(child_sn, child_clique, scratch_);
 
     // move on to the next child
     child_sn = S_.nextChildReverse(child_sn);
+    ++child_from_last;
   }
 
   if (flag_stop_.load(std::memory_order_relaxed)) return;
@@ -227,6 +224,33 @@ void Factorise::processSupernode(Int sn) {
     return;
   }
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseDenseFact);
+
+  // ===================================================
+  // Assemble children into the clique
+  // ===================================================
+  // The dense factorisation has written the clique; the children are summed
+  // into it in the same order, and are then no longer needed.
+  child_sn = S_.firstChildReverse(sn);
+  while (child_sn != -1) {
+    const double* child_clique;
+    if (parallel) {
+      child_clique = cliques_.data(child_sn);
+    } else {
+      Int child;
+      child_clique = stack_.getChild(child);
+      assert(child == child_sn);
+    }
+
+    FH.assembleChildClique(child_sn, child_clique, scratch_);
+
+    if (parallel) {
+      cliques_.give(child_sn);
+    } else {
+      stack_.popChild();
+    }
+
+    child_sn = S_.nextChildReverse(child_sn);
+  }
 
   HIPO_CLOCK_START(2);
   if (serial) stack_.pushWork(sn);
