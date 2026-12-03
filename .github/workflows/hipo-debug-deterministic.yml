@@ -1,13 +1,11 @@
 name: hipo-debug-deterministic
 
-# Investigates the failure of 80bau3b on hipo-fetch / windows (Release, ON,
-# x64), the only Windows job that builds an optimised OpenBLAS from source
-# (clang-cl, DYNAMIC_ARCH, AVX512 on). So far it passed on an AMD runner (core
-# Zen) and in Debug on an Intel runner (core Cooperlake). Hypothesis: it fails
-# in Release only with the AVX512 kernels of this OpenBLAS build. The runner CPU
-# cannot be chosen, so the same job runs several times, to land on Intel
-# runners too; on each, 80bau3b and the failing unit tests run with the core
-# that OpenBLAS selects and with AVX2 cores forced.
+# hipo-fetch / windows (Release, ON, x64), with and without the AVX512 kernels
+# of OpenBLAS (NO_AVX512, which FindHipoDeps passes to the clang-cl OpenBLAS
+# build). Hypothesis: the failures happen only with the AVX512 kernels, which
+# OpenBLAS selects on Intel runners (e.g. core Cooperlake). The runner CPU cannot
+# be chosen, so each variant runs several times; the CPU and the OpenBLAS core
+# are printed, since only the Intel runners tell the variants apart.
 
 # workflow_dispatch works only once the file is on the default branch, so the
 # job runs on pushes to this branch
@@ -23,17 +21,19 @@ concurrency:
 env:
   # do not use vcpkg, as in hipo-fetch
   VCPKG_INSTALLATION_ROOT: ""
-  # configure options of hipo-fetch / windows
-  HIGHS_CMAKE_ARGS: "-A x64 -DHIPO=ON -DALL_TESTS=ON -DBUILD_OPENBLAS=ON -DHIGHS_OPENBLAS_REQUIRE_OPTIMIZED=ON"
 
 jobs:
-  cores:
-    name: cores ${{ matrix.copy }}
+  windows:
+    name: windows NO_AVX512=${{ matrix.no_avx512 }} (${{ matrix.copy }})
     runs-on: [windows-latest]
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4, 5, 6]
+        config: [Release]
+        all_tests: [ON]
+        arch: ["x64"]
+        no_avx512: ["OFF", "ON"]
+        copy: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v6
@@ -43,54 +43,40 @@ jobs:
         run: |
           Get-CimInstance Win32_Processor | ForEach-Object { Write-Host $_.Name }
 
+      # as in hipo-fetch, with NO_AVX512
       - name: Configure CMake
         shell: pwsh
         run: |
-          cmake -S "$env:GITHUB_WORKSPACE" -B build $env:HIGHS_CMAKE_ARGS.Split(" ")
+          cmake `
+          -S "$env:GITHUB_WORKSPACE" `
+          -B "${{ github.workspace }}/build" `
+          -A ${{ matrix.arch }} `
+          -DHIPO=ON `
+          -DALL_TESTS=${{ matrix.all_tests }} `
+          -DBUILD_OPENBLAS=ON `
+          -DHIGHS_OPENBLAS_REQUIRE_OPTIMIZED=ON `
+          -DNO_AVX512=${{ matrix.no_avx512 }}
 
       - name: Build
         shell: pwsh
-        run: cmake --build build --parallel --config Release --target highs-bin highs_extras unit_tests
-
-      # Each variant sets OPENBLAS_CORETYPE (unset: the core OpenBLAS selects).
-      # Forcing a core that the CPU does not support crashes (exit -1073741795).
-      # The full log of each run is in its own group, and a summary is printed
-      # at the end.
-      - name: Run 80bau3b and the failing unit tests
-        if: always()
-        shell: pwsh
+        working-directory: ${{github.workspace}}/build
         run: |
-          $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
-          $exe = ".\build\Release\bin\highs.exe"
-          $tests = Get-ChildItem build -Recurse -Filter unit_tests.exe | Select-Object -First 1
-          $model = "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps"
-          Set-Content -Path debug.opt -Value @("solver = hipo",
-            "run_crossover = off", "timeless_log = true", "log_dev_level = 1")
+          cmake --build . --parallel --config ${{ matrix.config }}
+
+      # prints the OpenBLAS core in use
+      - name: Test executable
+        shell: pwsh
+        working-directory: ${{github.workspace}}/build
+        run: |
           $env:OPENBLAS_VERBOSE = "2"
-          $summary = @()
-          foreach ($core in @("", "Cooperlake", "SkylakeX", "Haswell", "Zen")) {
-            $name = if ($core) { $core } else { "selected" }
-            $env:OPENBLAS_CORETYPE = if ($core) { $core } else { $null }
+          & ".\${{ matrix.config }}\bin\highs.exe" --solver=hipo --run_crossover=off `
+          "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps"
 
-            Write-Host "::group::80bau3b, core $name"
-            $out = & $exe --options_file debug.opt $model 2>&1
-            $code = $LASTEXITCODE
-            $out | ForEach-Object { Write-Host $_ }
-            Write-Host "::endgroup::"
-            $used = $out | Select-String "Core:" -Raw | Select-Object -First 1
-            $status = $out | Select-String "^Model status" -Raw | Select-Object -First 1
-            $iters = $out | Select-String "^HiPO iterations" -Raw | Select-Object -First 1
-            $err = $out | Select-String "^Error:" -Raw | Select-Object -First 1
-            $summary += "80bau3b, core $name | exit $code | $used | $status | $iters | $err"
-
-            Write-Host "::group::unit tests, core $name"
-            $out = & $tests.FullName "[highs_hipo],presolve-solve-postsolve-lp,solver-select-ipm-if-large" 2>&1
-            $code = $LASTEXITCODE
-            $out | ForEach-Object { Write-Host $_ }
-            Write-Host "::endgroup::"
-            $result = $out | Select-String "^test cases:|^All tests passed" -Raw | Select-Object -Last 1
-            $summary += "unit tests, core $name | exit $code | $result"
-          }
-          Write-Host "===== Summary, CPU $cpu"
-          $summary | ForEach-Object { Write-Host $_ }
-          exit 0
+      # runs also if 80bau3b failed above, but not if the run was cancelled
+      - name: Ctest
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: ${{github.workspace}}/build
+        run: |
+          ctest --parallel --timeout 300 --output-on-failure -C ${{ matrix.config }} `
+          -E "openblas_utest|openblas_utest_ext|xscblat|xdcblat|xccblat|xzcblat"
