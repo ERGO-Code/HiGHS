@@ -1,9 +1,15 @@
 name: hipo-debug-deterministic
 
-# Investigates the HiPO failures of hipo-fetch / windows (Release, ON, x64):
-# builds some commits of the branch on that configuration and runs HiPO with
-# different threading settings, to tell numerical differences from threading
-# problems.
+# Investigates the failure of 80bau3b on hipo-fetch / windows (Release, ON,
+# x64), the only Windows job that builds an optimised OpenBLAS from source
+# (clang-cl, DYNAMIC_ARCH). The jobs answer:
+# - kernels: does it depend on HiPO's small kernels, or on the OpenBLAS core
+#   chosen at run time?
+# - debug: does it happen without optimisation (HiGHS built in Debug)?
+# - clang-cl: does it happen with HiGHS built by clang-cl instead of MSVC?
+# - asan: is there an out-of-bounds access (MSVC AddressSanitizer)?
+# The jobs build the pushed commit; HIPO_SMALL_KERNELS needs the temporary code
+# in DenseFactHybrid.cpp.
 
 # workflow_dispatch works only once the file is on the default branch, so the
 # job runs on pushes to this branch
@@ -19,136 +25,150 @@ concurrency:
 env:
   # do not use vcpkg, as in hipo-fetch
   VCPKG_INSTALLATION_ROOT: ""
+  # configure options of hipo-fetch / windows
+  HIGHS_CMAKE_ARGS: "-A x64 -DHIPO=ON -DALL_TESTS=ON -DBUILD_OPENBLAS=ON -DHIGHS_OPENBLAS_REQUIRE_OPTIMIZED=ON"
 
 jobs:
-  windows:
-    name: windows ${{ matrix.ref }}
+  kernels:
     runs-on: [windows-latest]
-    strategy:
-      fail-fast: false
-      matrix:
-        config: [Release]
-        all_tests: [ON]
-        arch: ["x64"]
-        # full SHAs, as checkout needs them
-        ref:
-          - c31d2ed45b911ed004d54a6917a886e2bc037266
-
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ matrix.ref }}
-
-      - name: Commit
-        shell: pwsh
-        run: git log -1 --oneline
 
       - name: Configure CMake
         shell: pwsh
         run: |
-          cmake `
-          -S "$env:GITHUB_WORKSPACE" `
-          -B "${{ github.workspace }}/build" `
-          -A ${{ matrix.arch }} `
-          -DHIPO=ON `
-          -DALL_TESTS=${{ matrix.all_tests }} `
-          -DBUILD_OPENBLAS=ON `
-          -DHIGHS_OPENBLAS_REQUIRE_OPTIMIZED=ON
+          cmake -S "$env:GITHUB_WORKSPACE" -B build $env:HIGHS_CMAKE_ARGS.Split(" ")
 
       - name: Build
         shell: pwsh
-        working-directory: ${{github.workspace}}/build
+        run: cmake --build build --parallel --config Release --target highs-bin highs_extras
+
+      # Each variant sets some environment variables and runs 80bau3b. The full
+      # log of each run is in its own group, and a summary is printed at the end.
+      - name: Run 80bau3b with variants
+        if: always()
+        shell: pwsh
         run: |
-          cmake --build . --parallel --config ${{ matrix.config }}
+          $exe = ".\build\Release\bin\highs.exe"
+          $model = "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps"
+          Set-Content -Path debug.opt -Value @("solver = hipo",
+            "run_crossover = off", "timeless_log = true", "log_dev_level = 1")
+          $variants = [ordered]@{
+            "default"       = @{}
+            "small none"    = @{ HIPO_SMALL_KERNELS = "none" }
+            "small notrsm"  = @{ HIPO_SMALL_KERNELS = "notrsm" }
+            "small nodots"  = @{ HIPO_SMALL_KERNELS = "nodots" }
+            "small noaxpys" = @{ HIPO_SMALL_KERNELS = "noaxpys" }
+            "core SkylakeX" = @{ OPENBLAS_CORETYPE = "SkylakeX" }
+            "core Haswell"  = @{ OPENBLAS_CORETYPE = "Haswell" }
+            "core Zen"      = @{ OPENBLAS_CORETYPE = "Zen" }
+            "core Sandybridge" = @{ OPENBLAS_CORETYPE = "Sandybridge" }
+            "core Nehalem"  = @{ OPENBLAS_CORETYPE = "Nehalem" }
+          }
+          $summary = @()
+          foreach ($name in $variants.Keys) {
+            # OPENBLAS_VERBOSE=2 prints the core that OpenBLAS selects
+            $env:OPENBLAS_VERBOSE = "2"
+            $env:HIPO_SMALL_KERNELS = $null
+            $env:OPENBLAS_CORETYPE = $null
+            foreach ($kv in $variants[$name].GetEnumerator()) {
+              Set-Item -Path "env:$($kv.Key)" -Value $kv.Value
+            }
+            Write-Host "::group::$name"
+            $out = & $exe --options_file debug.opt $model 2>&1
+            $code = $LASTEXITCODE
+            $out | ForEach-Object { Write-Host $_ }
+            Write-Host "::endgroup::"
+            $core = ($out | Select-String "Core:").Line
+            $status = ($out | Select-String "^Model status").Line
+            $iters = ($out | Select-String "^HiPO iterations").Line
+            $err = ($out | Select-String "^Error:").Line
+            $summary += "$name | exit $code | $core | $status | $iters | $err"
+          }
+          Write-Host "===== Summary"
+          $summary | ForEach-Object { Write-Host $_ }
+          exit 0
+
+  debug:
+    runs-on: [windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          cmake -S "$env:GITHUB_WORKSPACE" -B build $env:HIGHS_CMAKE_ARGS.Split(" ")
+
+      # OpenBLAS is still built in Release, by its own project
+      - name: Build Debug
+        shell: pwsh
+        run: cmake --build build --parallel --config Debug --target highs-bin highs_extras
 
       - name: Run 80bau3b
         if: always()
         shell: pwsh
-        working-directory: ${{github.workspace}}/build
         run: |
-          $exe = ".\${{ matrix.config }}\bin\highs.exe"
-          $summary = @()
-          $opt = @("solver = hipo", "run_crossover = off",
-                    "timeless_log = true", "log_dev_level = 2")
-          Set-Content -Path "$name.opt" -Value $opt
-          Write-Host "::group::$name $m"
-          & $exe --options_file "$name.opt" `
-            "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
-          exit 0
-
-      - name: Unit tests [highs_hipo] and the other failing tests
-        if: always()
-        shell: pwsh
-        working-directory: ${{github.workspace}}/build
-        run: |
-          $exe = Get-ChildItem -Recurse -Filter unit_tests.exe | Select-Object -First 1
-          Write-Host "Running $($exe.FullName)"
-          & $exe.FullName "[highs_hipo],presolve-solve-postsolve-lp,solver-select-ipm-if-large"
+          $env:OPENBLAS_VERBOSE = "2"
+          & ".\build\Debug\bin\highs.exe" --solver hipo --run_crossover off `
+            --log_dev_level 1 "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
           Write-Host "Exit code: $LASTEXITCODE"
           exit 0
 
-  windows-uplook:
-    name: windows ${{ matrix.ref }}
+  clang-cl:
     runs-on: [windows-latest]
-    strategy:
-      fail-fast: false
-      matrix:
-        config: [Release]
-        all_tests: [ON]
-        arch: ["x64"]
-        # full SHAs, as checkout needs them
-        ref:
-          - c31d2ed45b911ed004d54a6917a886e2bc037266
-
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ matrix.ref }}
 
-      - name: Commit
-        shell: pwsh
-        run: git log -1 --oneline
-
+      # same options, with Visual Studio's clang-cl toolset for HiGHS itself
       - name: Configure CMake
         shell: pwsh
         run: |
-          cmake `
-          -S "$env:GITHUB_WORKSPACE" `
-          -B "${{ github.workspace }}/build" `
-          -A ${{ matrix.arch }} `
-          -DHIPO=ON `
-          -DALL_TESTS=${{ matrix.all_tests }} `
-          -DBUILD_OPENBLAS=ON `
-          -DHIGHS_OPENBLAS_REQUIRE_OPTIMIZED=ON
+          cmake -S "$env:GITHUB_WORKSPACE" -B build -T ClangCL $env:HIGHS_CMAKE_ARGS.Split(" ")
 
       - name: Build
         shell: pwsh
-        working-directory: ${{github.workspace}}/build
-        run: |
-          cmake --build . --parallel --config ${{ matrix.config }}
+        run: cmake --build build --parallel --config Release --target highs-bin highs_extras
 
       - name: Run 80bau3b
         if: always()
         shell: pwsh
-        working-directory: ${{github.workspace}}/build
         run: |
-          $exe = ".\${{ matrix.config }}\bin\highs.exe"
-          $summary = @()
-          $opt = @("solver = hipo", "run_crossover = off",
-                    "timeless_log = true", "log_dev_level = 2", "hipo_factor = uplooking")
-          Set-Content -Path "$name.opt" -Value $opt
-          Write-Host "::group::$name $m"
-          & $exe --options_file "$name.opt" `
-            "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
+          $env:OPENBLAS_VERBOSE = "2"
+          & ".\build\Release\bin\highs.exe" --solver hipo --run_crossover off `
+            --log_dev_level 1 "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
+          Write-Host "Exit code: $LASTEXITCODE"
           exit 0
 
-      - name: Unit tests [highs_hipo] and the other failing tests
+  asan:
+    runs-on: [windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+
+      # AddressSanitizer for HiGHS (OpenBLAS is built by its own project,
+      # without it); RelWithDebInfo, since /fsanitize=address does not work with
+      # the /RTC1 of Debug builds
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          cmake -S "$env:GITHUB_WORKSPACE" -B build $env:HIGHS_CMAKE_ARGS.Split(" ") `
+            "-DCMAKE_C_FLAGS=/fsanitize=address /Zi" `
+            "-DCMAKE_CXX_FLAGS=/fsanitize=address /Zi /EHsc" `
+            "-DCMAKE_EXE_LINKER_FLAGS=/INCREMENTAL:NO" `
+            "-DCMAKE_SHARED_LINKER_FLAGS=/INCREMENTAL:NO"
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build --parallel --config RelWithDebInfo --target highs-bin highs_extras
+
+      # the ASan runtime DLL is next to the MSVC compiler
+      - name: Run 80bau3b
         if: always()
         shell: pwsh
-        working-directory: ${{github.workspace}}/build
         run: |
-          $exe = Get-ChildItem -Recurse -Filter unit_tests.exe | Select-Object -First 1
-          Write-Host "Running $($exe.FullName)"
-          & $exe.FullName "[highs_hipo],presolve-solve-postsolve-lp,solver-select-ipm-if-large"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $msvc = Get-ChildItem "$vs\VC\Tools\MSVC" | Sort-Object Name | Select-Object -Last 1
+          $env:PATH = "$($msvc.FullName)\bin\Hostx64\x64;$env:PATH"
+          & ".\build\RelWithDebInfo\bin\highs.exe" --solver hipo --run_crossover off `
+            --log_dev_level 1 "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
           Write-Host "Exit code: $LASTEXITCODE"
           exit 0

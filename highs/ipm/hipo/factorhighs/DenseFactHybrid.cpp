@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 
 #include "CallAndTimeBlas.h"
 #include "DataCollector.h"
@@ -32,6 +35,32 @@ static const SmallSizes& smallSizes() {
       HighsExtras::blas::getInfo() &&
       is_substring_case(HighsExtras::blas::getInfo()->provider, "apple");
   return apple ? kSmallSizesApple : kSmallSizesDefault;
+}
+
+// DEBUG (temporary): the environment variable HIPO_SMALL_KERNELS disables small
+// kernels, as a list containing notrsm, nodots, noaxpys, or none for all
+struct SmallKernels {
+  bool trsm = true;
+  bool dots = true;
+  bool axpys = true;
+};
+
+static const SmallKernels& smallKernels() {
+  static const SmallKernels kernels = [] {
+    SmallKernels k;
+    const char* env = std::getenv("HIPO_SMALL_KERNELS");
+    if (env) {
+      const std::string v(env);
+      const bool none = v.find("none") != std::string::npos;
+      k.trsm = !none && v.find("notrsm") == std::string::npos;
+      k.dots = !none && v.find("nodots") == std::string::npos;
+      k.axpys = !none && v.find("noaxpys") == std::string::npos;
+    }
+    std::fprintf(stderr, "HIPO_SMALL_KERNELS: trsm %d dots %d axpys %d\n",
+                 k.trsm, k.dots, k.axpys);
+    return k;
+  }();
+  return kernels;
 }
 
 // As dtrsm('L', 'U', 'T', 'U', jb, M, 1.0, D, jb, R, jb), by forward
@@ -198,7 +227,8 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
       const SmallSizes& small = smallSizes();
       const bool solve_with_D = jb > 1;
       const bool solve_small =
-          jb <= small.trsm_cols || (Int64)jb * jb * M <= small.trsm_work;
+          smallKernels().trsm &&
+          (jb <= small.trsm_cols || (Int64)jb * jb * M <= small.trsm_work);
 
       // scaling of each column by its pivot; 2x2 pivots are scaled by 1 here
       // and solved separately
@@ -304,9 +334,10 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
         Int64 B_offset{};
 
         // small updates use loops: dots if few columns compared to pivots
-        const bool small_update =
-            jb == 1 || (Int64)jb * ns * ns <= smallSizes().schur_work;
         const bool by_dots = jb > 1 && ns <= 2 * jb;
+        const bool small_update =
+            (jb == 1 || (Int64)jb * ns * ns <= smallSizes().schur_work) &&
+            (by_dots ? smallKernels().dots : smallKernels().axpys);
         const bool need_Pt = small_update && !by_dots && jb > 1;
         ScratchBuffer<double> Pt(scratch,
                                  need_Pt ? (Int64)jb * std::min(nb, ns) : 0);
