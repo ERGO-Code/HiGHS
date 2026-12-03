@@ -79,6 +79,9 @@ TEST_CASE("check-set-mip-solution", "[highs_check_solution]") {
   const HighsInfo& info = highs.getInfo();
   if (dev_run) highsPrintStringAsHeading("Solving from scratch");
   highs.setOptionValue("output_flag", dev_run);
+  // presolve solves flugpl completely, leaving no search for a start solution
+  // to change (test 3 below uses the column names of flugpl)
+  highs.setOptionValue("presolve", kHighsOffString);
   highs.readModel(model_file);
   HighsLp lp = highs.getLp();
 
@@ -96,6 +99,7 @@ TEST_CASE("check-set-mip-solution", "[highs_check_solution]") {
 
   highs.clear();
   highs.setOptionValue("output_flag", dev_run);
+  highs.setOptionValue("presolve", kHighsOffString);
 
   auto headerAndPassModel = [&](const std::string& title) {
     if (dev_run) highsPrintStringAsHeading(title);

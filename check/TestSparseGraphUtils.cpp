@@ -53,7 +53,7 @@ void toCsc(const Adjacency& adj, std::vector<I>& ptr, std::vector<I>& idx) {
 
 // Nodes reachable from start without passing through a blocked node.
 std::vector<HighsBool> reachableFrom(const Adjacency& adj, HighsInt start,
-                                const std::vector<HighsBool>& blocked) {
+                                     const std::vector<HighsBool>& blocked) {
   std::vector<HighsBool> seen(adj.size(), false);
   std::vector<HighsInt> queue{start};
   seen[start] = true;
@@ -78,7 +78,8 @@ void checkReach(const Adjacency& adj, HighsInt start,
                 const std::vector<I>& out, I newtop, I top,
                 const std::vector<I>& marked, I marker) {
   const HighsInt n = adj.size();
-  const std::vector<HighsBool> expected = reachableFrom(adj, start, blocked_before);
+  const std::vector<HighsBool> expected =
+      reachableFrom(adj, start, blocked_before);
 
   REQUIRE(newtop <= top);
   REQUIRE(newtop >= 0);
@@ -181,8 +182,8 @@ TEST_CASE("ipx-depth-first-search", "[highs_sparse_graph]") {
           start, Ap.data(), Ai.data(), use_colmap ? colmap.data() : nullptr,
           top, istack.data(), marked.data(), marker, work.data());
 
-      checkReach<Int>(adj, start, blocked, acyclic, istack, newtop, top,
-                      marked, marker);
+      checkReach<Int>(adj, start, blocked, acyclic, istack, newtop, top, marked,
+                      marker);
       // Output from earlier calls is left in place.
       REQUIRE(std::equal(output_before.begin(), output_before.end(),
                          istack.begin() + top));
@@ -222,10 +223,9 @@ TEST_CASE("ipx-augmenting-path", "[highs_sparse_graph]") {
     Int num_matched = 0;
     for (Int jstart : col_order) {
       const std::vector<Int> jmatch_before = jmatch;
-      const bool matched =
-          ipx::AugmentingPath(jstart, Ap.data(), Ai.data(), jmatch.data(),
-                              cheap.data(), marked.data(), work.data(),
-                              work2.data(), work3.data());
+      const bool matched = ipx::AugmentingPath(
+          jstart, Ap.data(), Ai.data(), jmatch.data(), cheap.data(),
+          marked.data(), work.data(), work2.data(), work3.data());
 
       // The matching is valid: each matched row lies in its column, no
       // column is matched twice, and excluded rows are untouched.

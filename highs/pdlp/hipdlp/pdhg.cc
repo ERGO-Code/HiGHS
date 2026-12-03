@@ -1887,7 +1887,7 @@ HighsStatus PDLPSolver::setup(const HighsOptions& options, HighsTimer& timer,
   //  params.omega = 0; Not set in parse_options_file
   params_.primal_feasibility_tolerance = options.primal_feasibility_tolerance;
   params_.dual_feasibility_tolerance = options.dual_feasibility_tolerance;
-  params_.optimality_tolerance = options.pdlp_optimality_tolerance;
+  params_.optimality_tolerance = options.optimality_tolerance;
   // Possibly over-write with uniform KKT tolerance
   if (options.kkt_tolerance != kDefaultKktTolerance) {
     params_.primal_feasibility_tolerance = options.kkt_tolerance;

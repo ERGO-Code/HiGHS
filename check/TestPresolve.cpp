@@ -138,8 +138,65 @@ TEST_CASE("postsolve-no-basis", "[highs_test_presolve]") {
 
 TEST_CASE("presolve-solve-postsolve-mip", "[highs_test_presolve]") {
   std::string model_file =
-      std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
+      std::string(HIGHS_DIR) + "/check/instances/egout.mps";
   presolveSolvePostsolve(model_file);
+}
+
+TEST_CASE("presolve-gcd-column-order", "[highs_test_presolve]") {
+  // r0: 3x + 2y - 4z = -3, r1: 3x + 2y - z = -4, so r0 - r1 gives -3z = 1 and
+  // there is no integer point. with x first, presolve must still find the
+  // substitution x = 2w + 1 in r0 (issue #3713)
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  HighsLp lp;
+  lp.num_col_ = 3;
+  lp.num_row_ = 2;
+  lp.col_cost_ = {0, 0, 0};
+  lp.col_lower_ = {-kHighsInf, 5, -kHighsInf};
+  lp.col_upper_ = {2, kHighsInf, kHighsInf};
+  lp.row_lower_ = {-3, -4};
+  lp.row_upper_ = {-3, -4};
+  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
+  lp.a_matrix_.start_ = {0, 3, 6};
+  lp.a_matrix_.index_ = {0, 1, 2, 0, 1, 2};
+  lp.a_matrix_.value_ = {3, 2, -4, 3, 2, -1};
+  lp.integrality_.assign(3, HighsVarType::kInteger);
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.presolve() == HighsStatus::kOk);
+  REQUIRE(highs.getModelPresolveStatus() == HighsPresolveStatus::kInfeasible);
+}
+
+TEST_CASE("presolve-gcd-doubleton", "[highs_test_presolve]") {
+  // r0: 2x + 3y = 8 cannot be substituted directly, since neither coefficient
+  // divides the other one. the gcd substitution y = 2w gives x + 3w = 4,
+  // which can be substituted, so presolve removes the row
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {1, 1};
+  lp.col_lower_ = {0, 0};
+  lp.col_upper_ = {10, 10};
+  lp.row_lower_ = {8};
+  lp.row_upper_ = {8};
+  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
+  lp.a_matrix_.start_ = {0, 2};
+  lp.a_matrix_.index_ = {0, 1};
+  lp.a_matrix_.value_ = {2, 3};
+  lp.integrality_.assign(2, HighsVarType::kInteger);
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.presolve() == HighsStatus::kOk);
+  REQUIRE(highs.getModelPresolveStatus() ==
+          HighsPresolveStatus::kReducedToEmpty);
+
+  // the optimal solution x = 1, y = 2 is recovered by postsolve
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(highs.getInfo().objective_function_value == 3);
+  const std::vector<double>& colValue = highs.getSolution().col_value;
+  REQUIRE(colValue[0] == 1);
+  REQUIRE(colValue[1] == 2);
 }
 
 TEST_CASE("presolve-solve-postsolve-relaxation", "[highs_test_presolve]") {

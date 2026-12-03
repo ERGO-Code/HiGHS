@@ -44,11 +44,9 @@ void HighsCallback::clearHighsCallbackOutput() {
 void HighsCallback::clearHighsCallbackInput() {
   size_t num_col = highs != nullptr ? highs->getNumCol() : 0;
 
-  // make sure buffer size is correct and reset the contents if previously used
-  if (this->data_in.user_has_solution ||
-      num_col != this->data_in.user_solution.size()) {
-    this->data_in.user_solution.assign(num_col, kHighsUndefined);
-  }
+  // Always reset: setSolution accumulates values into this buffer, and
+  // user_has_solution may be false although values were written
+  this->data_in.user_solution.assign(num_col, kHighsUndefined);
 
   this->data_in.user_interrupt = false;
   this->data_in.user_has_solution = false;
@@ -171,31 +169,42 @@ HighsCallbackInput HighsCallbackInput::operator=(
   return *this;
 }
 
-// User provides a full solution
+// User provides a full solution: num_entries must equal num_col
 HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
                                             const double* value) {
   return this->setSolution(num_entries, nullptr, value);
 }
 
-// User provides a partial solution which, in a special case could -
-// via the call from setSolution(num_entries, value), or by a user -
-// be a full solution with/without index being nullptr
+// User provides a partial solution, or a full solution if index is
+// nullptr
 HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
                                             const HighsInt* index,
                                             const double* value) {
+  if (num_entries > 0 && !value)
+    return highs->nullArgumentError("setSolution", "value");
   const auto& lp = highs->getLp();
   const auto& options = highs->getOptions();
 
   assert(user_solution.size() == static_cast<size_t>(lp.num_col_));
 
+  // Warnings (duplicate indices, values infeasible for bounds) don't
+  // prevent the values being used: feasibility is checked when the
+  // MIP solver queries the solution
   HighsStatus return_status =
       assessUserColValues(lp, options, num_entries, index, value);
-  if (return_status != HighsStatus::kOk) return return_status;
+  if (return_status == HighsStatus::kError || num_entries == 0)
+    return return_status;
 
-  assignUserColValues(lp.num_col_, user_solution, num_entries, index, value);
+  // Don't use assignUserColValues, since it clears col_value:
+  // user_solution is cleared before each callback, so values from
+  // repeated calls within one callback are combined
+  const bool packed = index != nullptr;
+  const HighsInt to_ix = packed ? num_entries : lp.num_col_;
+  for (HighsInt iX = 0; iX < to_ix; iX++)
+    user_solution[packed ? index[iX] : iX] = value[iX];
 
   user_has_solution = true;
-  return HighsStatus::kOk;
+  return return_status;
 }
 
 HighsStatus HighsCallbackInput::repairSolution() {
