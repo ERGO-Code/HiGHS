@@ -127,6 +127,7 @@ static const HighsInt kHighsCallbackMipDefineLazyConstraints = 8;
 static const HighsInt kHighsCallbackCallbackMipUserSolution = 9;
 static const HighsInt kHighsCallbackQpFirstFeasiblePoint = 10;
 static const HighsInt kHighsCallbackQpInterrupt = 11;
+static const HighsInt kHighsCallbackPdlpInterrupt = 12;
 
 // Constants for Highs_getCallbackDataOutItem. These do not appear in the C++
 // API.
@@ -2625,6 +2626,18 @@ HighsInt Highs_getIis(void* highs, HighsInt* iis_num_col, HighsInt* iis_num_row,
 void Highs_resetThreadScheduler(const HighsInt blocking);
 
 /**
+ * Get the number of threads used by the scheduler of the calling thread.
+ *
+ * If the `threads` option is nonzero and differs from this value,
+ * `Highs_resetThreadScheduler` must be called before the next `Highs_run` or
+ * `Highs_XXXcall`. A `threads` option of 0 accepts a scheduler of any size.
+ *
+ * @returns The number of scheduler threads, or 0 if the calling thread has no
+ * scheduler.
+ */
+HighsInt Highs_getThreadSchedulerNumThreads(void);
+
+/**
  * Get a void* pointer to a callback data item
  *
  * @param data_out      A pointer to the HighsCallbackDataOut instance.
@@ -2682,7 +2695,8 @@ HighsInt Highs_repairCallbackSolution(HighsCallbackDataIn* data_in);
 /**
  * @brief Initialize optional extras and cache the result.
  *
- * @param directory Directory containing the extras library. NULL means empty.
+ * @param directory Directory containing the extras library, UTF-8 encoded.
+ *                  NULL means empty.
  * @param search_if_empty If nonzero, search default library directories when
  *                        directory is NULL or empty.
  * @return kHighsStatusOk on success, kHighsStatusError on failure.
