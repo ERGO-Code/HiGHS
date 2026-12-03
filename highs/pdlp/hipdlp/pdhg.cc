@@ -1720,7 +1720,9 @@ double PDLPSolver::powerMethod() {
 
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
 double PDLPSolver::powerMethodGpu() {
-  if (a_num_rows_ == 0 || a_num_cols_ == 0) return 1.0;
+  // Without nonzeros A*A' is zero, so the iteration below would stop with
+  // lambda = 0 and the step size would be infinite.
+  if (a_num_rows_ == 0 || a_num_cols_ == 0 || a_nnz_ == 0) return 1.0;
 
   const int max_iter = 5000;
   const double tolerance = 1e-4;
