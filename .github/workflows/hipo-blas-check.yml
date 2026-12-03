@@ -13,7 +13,7 @@ name: hipo-blas-check
 # job runs on pushes to this branch
 on:
   push:
-    branches: [hipo-assembly]
+    branches: [blas-test]
   workflow_dispatch:
 
 concurrency:
