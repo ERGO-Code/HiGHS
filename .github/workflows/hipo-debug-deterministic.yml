@@ -64,6 +64,7 @@ jobs:
             "core Zen"      = @{ OPENBLAS_CORETYPE = "Zen" }
             "core Sandybridge" = @{ OPENBLAS_CORETYPE = "Sandybridge" }
             "core Nehalem"  = @{ OPENBLAS_CORETYPE = "Nehalem" }
+            "core Prescott" = @{ OPENBLAS_CORETYPE = "Prescott" }
           }
           $summary = @()
           foreach ($name in $variants.Keys) {
@@ -79,11 +80,13 @@ jobs:
             $code = $LASTEXITCODE
             $out | ForEach-Object { Write-Host $_ }
             Write-Host "::endgroup::"
-            $core = ($out | Select-String "Core:").Line
-            $status = ($out | Select-String "^Model status").Line
-            $iters = ($out | Select-String "^HiPO iterations").Line
-            $err = ($out | Select-String "^Error:").Line
-            $summary += "$name | exit $code | $core | $status | $iters | $err"
+            # -Raw gives the matched text, also for lines that came from stderr
+            $core = $out | Select-String "Core:" -Raw | Select-Object -First 1
+            $small = $out | Select-String "HIPO_SMALL_KERNELS:" -Raw | Select-Object -First 1
+            $status = $out | Select-String "^Model status" -Raw | Select-Object -First 1
+            $iters = $out | Select-String "^HiPO iterations" -Raw | Select-Object -First 1
+            $err = $out | Select-String "^Error:" -Raw | Select-Object -First 1
+            $summary += "$name | exit $code | $core | $small | $status | $iters | $err"
           }
           Write-Host "===== Summary"
           $summary | ForEach-Object { Write-Host $_ }
@@ -109,8 +112,10 @@ jobs:
         shell: pwsh
         run: |
           $env:OPENBLAS_VERBOSE = "2"
-          & ".\build\Debug\bin\highs.exe" --solver hipo --run_crossover off `
-            --log_dev_level 1 "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
+          Set-Content -Path debug.opt -Value @("solver = hipo",
+            "run_crossover = off", "timeless_log = true", "log_dev_level = 1")
+          & ".\build\Debug\bin\highs.exe" --options_file debug.opt `
+            "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
           Write-Host "Exit code: $LASTEXITCODE"
           exit 0
 
@@ -134,8 +139,10 @@ jobs:
         shell: pwsh
         run: |
           $env:OPENBLAS_VERBOSE = "2"
-          & ".\build\Release\bin\highs.exe" --solver hipo --run_crossover off `
-            --log_dev_level 1 "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
+          Set-Content -Path debug.opt -Value @("solver = hipo",
+            "run_crossover = off", "timeless_log = true", "log_dev_level = 1")
+          & ".\build\Release\bin\highs.exe" --options_file debug.opt `
+            "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
           Write-Host "Exit code: $LASTEXITCODE"
           exit 0
 
@@ -150,11 +157,13 @@ jobs:
       - name: Configure CMake
         shell: pwsh
         run: |
+          # CMake's default flags are kept (METIS needs /DWIN32); incremental
+          # linking is not compatible with ASan
           cmake -S "$env:GITHUB_WORKSPACE" -B build $env:HIGHS_CMAKE_ARGS.Split(" ") `
-            "-DCMAKE_C_FLAGS=/fsanitize=address /Zi" `
-            "-DCMAKE_CXX_FLAGS=/fsanitize=address /Zi /EHsc" `
-            "-DCMAKE_EXE_LINKER_FLAGS=/INCREMENTAL:NO" `
-            "-DCMAKE_SHARED_LINKER_FLAGS=/INCREMENTAL:NO"
+            "-DCMAKE_C_FLAGS=/DWIN32 /D_WINDOWS /W3 /fsanitize=address" `
+            "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /W3 /GR /EHsc /fsanitize=address" `
+            "-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO" `
+            "-DCMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO=/debug /INCREMENTAL:NO"
 
       - name: Build
         shell: pwsh
@@ -168,7 +177,9 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $msvc = Get-ChildItem "$vs\VC\Tools\MSVC" | Sort-Object Name | Select-Object -Last 1
           $env:PATH = "$($msvc.FullName)\bin\Hostx64\x64;$env:PATH"
-          & ".\build\RelWithDebInfo\bin\highs.exe" --solver hipo --run_crossover off `
-            --log_dev_level 1 "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
+          Set-Content -Path debug.opt -Value @("solver = hipo",
+            "run_crossover = off", "timeless_log = true", "log_dev_level = 1")
+          & ".\build\RelWithDebInfo\bin\highs.exe" --options_file debug.opt `
+            "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
           Write-Host "Exit code: $LASTEXITCODE"
           exit 0
