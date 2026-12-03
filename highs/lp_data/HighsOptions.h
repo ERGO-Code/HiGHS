@@ -1364,9 +1364,10 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_string);
 
     record_double = new OptionRecordDouble(
-        "ipm_optimality_tolerance", "IPM optimality tolerance", advanced,
-        &ipm_optimality_tolerance, kMinimumIpmTolerance, kDefaultIpmTolerance,
-        kHighsInf);
+        "ipm_optimality_tolerance",
+        "IPM optimality tolerance: redundant option!", advanced,
+        &ipm_optimality_tolerance, kDefaultOptimalityTolerance,
+        kDefaultOptimalityTolerance, kDefaultOptimalityTolerance);
     records.push_back(record_double);
 
     record_bool = new OptionRecordBool(
@@ -1479,9 +1480,10 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_int);
 
     record_double = new OptionRecordDouble(
-        "pdlp_optimality_tolerance", "PDLP optimality tolerance", advanced,
-        &pdlp_optimality_tolerance, kMinimumKktTolerance, kDefaultKktTolerance,
-        kHighsInf);
+        "pdlp_optimality_tolerance",
+        "PDLP optimality tolerance: redundant option!", advanced,
+        &pdlp_optimality_tolerance, kDefaultOptimalityTolerance,
+        kDefaultOptimalityTolerance, kDefaultOptimalityTolerance);
     records.push_back(record_double);
 
     record_bool = new OptionRecordBool("test_qp_oracle",
@@ -1781,8 +1783,8 @@ class HighsOptions : public HighsOptionsStruct {
     record_double = new OptionRecordDouble(
         "start_crossover_tolerance",
         "Tolerance to be satisfied before IPM crossover will start", advanced,
-        &start_crossover_tolerance, kMinimumIpmTolerance, kDefaultIpmTolerance,
-        kHighsInf);
+        &start_crossover_tolerance, kMinimumOptimalityTolerance,
+        kDefaultOptimalityTolerance, kHighsInf);
     records.push_back(record_double);
 
     record_bool = new OptionRecordBool(

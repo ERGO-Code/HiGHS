@@ -441,9 +441,9 @@
 - Default: "choose"
 
 ## [ipm\_optimality\_tolerance](@id option-ipm-optimality-tolerance)
-- IPM optimality tolerance
+- IPM optimality tolerance: redundant option!
 - Type: double
-- Range: [1e-12, inf]
+- Range: [1e-08, 1e-08]
 - Default: 1e-08
 
 ## [mip\_search\_simulate\_concurrency](@id option-mip-search-simulate-concurrency)
@@ -537,10 +537,10 @@
 - Default: 1
 
 ## [pdlp\_optimality\_tolerance](@id option-pdlp-optimality-tolerance)
-- PDLP optimality tolerance
+- PDLP optimality tolerance: redundant option!
 - Type: double
-- Range: [1e-10, inf]
-- Default: 1e-07
+- Range: [1e-08, 1e-08]
+- Default: 1e-08
 
 ## [test\_qp\_oracle](@id option-test-qp-oracle)
 - Use an oracle for the QP Hessian
