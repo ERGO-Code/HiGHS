@@ -1751,14 +1751,31 @@ void Solver::terminateStagnation() {
     setStatus2(kStatusNoProgress);
     resetToBestIter(iter_);
   } else {
-    if (checkTerminationKkt(true)) {
+    // The last iterate may be frozen or degraded, so the best one is checked
+    // first, and the last one only if the best one fails. If neither passes,
+    // the best one is kept.
+    bool at_best = it_->best_iter != iter_ && it_->swapBest();
+    bool accept = checkTerminationKkt(true);
+    if (!accept && at_best) {
+      it_->swapBest();
+      accept = checkTerminationKkt(true);
+      if (accept)
+        at_best = false;
+      else
+        it_->swapBest();
+    }
+    if (at_best) {
+      prev_point_valid_ = false;
+      printOutput(true);
+    }
+
+    if (accept) {
       logger_.printw(
           "HiPO stagnated but HiGHS considers the solution acceptable\n");
       logger_.print("=== Primal-dual feasible point found\n");
       setStatus1(kStatusOptimal);
     } else {
       setStatus1(kStatusNoProgress);
-      resetToBestIter(iter_);
     }
   }
 }

@@ -1,5 +1,7 @@
 #include "Model.h"
 
+#include <utility>
+
 #include "Parameters.h"
 #include "Status.h"
 #include "ipm/IpxWrapper.h"
@@ -494,6 +496,14 @@ void Model::resetBounds() {
   for (Int i : free_variables_) {
     lower_[i] = best_lower_[next];
     upper_[i] = best_upper_[next];
+    ++next;
+  }
+}
+void Model::swapBounds() {
+  Int next = 0;
+  for (Int i : free_variables_) {
+    std::swap(lower_[i], best_lower_[next]);
+    std::swap(upper_[i], best_upper_[next]);
     ++next;
   }
 }
