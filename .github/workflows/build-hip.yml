@@ -35,6 +35,19 @@ jobs:
     container:
       # 24.04 + ROCm 10.x; the "-full" image bundles hipBLAS / hipSPARSE
       image: rocm/dev-ubuntu-24.04:10.0.0-full
+    strategy:
+      fail-fast: false
+      matrix:
+        # The host C/C++ compiler. With GCC only the HIP sources go through
+        # the ROCm clang, and the link uses the default linker.
+        include:
+          - host: amdclang
+            cc: amdclang
+            cxx: amdclang++
+          - host: gcc
+            cc: gcc
+            cxx: g++
+    name: hip-compile (${{ matrix.host }})
 
     steps:
       - uses: actions/checkout@v6
@@ -44,9 +57,9 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            cmake make git ca-certificates zlib1g-dev
+            cmake make git ca-certificates zlib1g-dev gcc g++
           cmake --version
-          hipcc --version || /opt/rocm/bin/hipcc --version
+          /opt/rocm/bin/amdclang++ --version
 
       - name: Configure CMake (HIP backend)
         shell: bash
@@ -57,8 +70,8 @@ jobs:
             -DHIPDLP_HIP=ON \
             -DBUILD_TESTING=OFF \
             -DBUILD_EXAMPLES=ON \
-            -DCMAKE_C_COMPILER=amdclang \
-            -DCMAKE_CXX_COMPILER=amdclang++ \
+            -DCMAKE_C_COMPILER=${{ matrix.cc }} \
+            -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
             -DCMAKE_BUILD_TYPE=Release
 
       - name: Build (compile + link, no GPU execution)
