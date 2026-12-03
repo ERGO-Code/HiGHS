@@ -1,7 +1,9 @@
 name: hipo-debug-deterministic
 
-# Reproduces test-hipo-deterministic on the configuration of
-# hipo-fetch / windows (Release, ON, x64), and prints the HiPO logs.
+# Investigates the HiPO failures of hipo-fetch / windows (Release, ON, x64):
+# builds some commits of the branch on that configuration and runs HiPO with
+# different threading settings, to tell numerical differences from threading
+# problems.
 
 # workflow_dispatch works only once the file is on the default branch, so the
 # job runs on pushes to this branch
@@ -20,6 +22,7 @@ env:
 
 jobs:
   windows:
+    name: windows ${{ matrix.ref }}
     runs-on: [windows-latest]
     strategy:
       fail-fast: false
@@ -27,9 +30,20 @@ jobs:
         config: [Release]
         all_tests: [ON]
         arch: ["x64"]
+        # full SHAs, as checkout needs them
+        ref:
+          - 907e458ccd7a24e492143920c30668e1b9a3aedb # Remove dger and daxpy
+          - a80b1913eeab955cdb63ba4bc1b3441f05945c7e # Add small kernels for trsm and gemm
+          - 3dc8cd7a2af74c017ad88cbca0ac6c4f870ca536 # Avoid memset for cliques
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.ref }}
+
+      - name: Commit
+        shell: pwsh
+        run: git log -1 --oneline
 
       - name: Configure CMake
         shell: pwsh
@@ -49,64 +63,52 @@ jobs:
         run: |
           cmake --build . --parallel --config ${{ matrix.config }}
 
-      # same options as the test: crossover off, default presolve, timeless log
-      - name: Write options file
-        shell: pwsh
-        working-directory: ${{github.workspace}}/build
-        run: |
-          Set-Content -Path hipo_debug.opt -Value @(
-            "solver = hipo",
-            "run_crossover = off",
-            "timeless_log = true",
-            "log_dev_level = 1"
-          )
-
-      - name: Run 80bau3b, first run
+      # Each setting is a list of options added to: HiPO, crossover off, timeless
+      # log. The full log of each run is printed in its own group.
+      - name: Run afiro and 80bau3b with different threading settings
         if: always()
         shell: pwsh
         working-directory: ${{github.workspace}}/build
         run: |
-          & ".\${{ matrix.config }}\bin\highs.exe" --options_file hipo_debug.opt `
-          "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps"
-          Write-Host "Exit code: $LASTEXITCODE"
+          $exe = ".\${{ matrix.config }}\bin\highs.exe"
+          $settings = [ordered]@{
+            "default"     = @()
+            "threads1"    = @("threads = 1")
+            "paralleloff" = @("parallel = off")
+            "tree"        = @("parallel = on", "hipo_parallel_type = tree")
+            "node"        = @("parallel = on", "hipo_parallel_type = node")
+            "serialblas"  = @("hipo_serial_blas = false")
+          }
+          $summary = @()
+          foreach ($name in $settings.Keys) {
+            $opt = @("solver = hipo", "run_crossover = off",
+                     "timeless_log = true", "log_dev_level = 1") + $settings[$name]
+            Set-Content -Path "$name.opt" -Value $opt
+            foreach ($m in @("afiro", "80bau3b")) {
+              Write-Host "::group::$name $m"
+              $out = & $exe --options_file "$name.opt" `
+                "$env:GITHUB_WORKSPACE/check/instances/$m.mps" 2>&1
+              $code = $LASTEXITCODE
+              $out | ForEach-Object { Write-Host $_ }
+              Write-Host "::endgroup::"
+              $status = ($out | Select-String "^Model status").Line
+              $iters = ($out | Select-String "^HiPO iterations").Line
+              $err = ($out | Select-String "^Error:").Line
+              $par = ($out | Select-String "^Parallelism:").Line
+              $summary += "$name $m | exit $code | $status | $iters | $err | $par"
+            }
+          }
+          Write-Host "===== Summary for ${{ matrix.ref }}"
+          $summary | ForEach-Object { Write-Host $_ }
           exit 0
 
-      - name: Run 80bau3b, second run
-        if: always()
-        shell: pwsh
-        working-directory: ${{github.workspace}}/build
-        run: |
-          & ".\${{ matrix.config }}\bin\highs.exe" --options_file hipo_debug.opt `
-          "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps"
-          Write-Host "Exit code: $LASTEXITCODE"
-          exit 0
-
-      # the test itself, alone, and then with the other HiPO tests
-      - name: Unit test test-hipo-deterministic alone
+      - name: Unit tests [highs_hipo] and the other failing tests
         if: always()
         shell: pwsh
         working-directory: ${{github.workspace}}/build
         run: |
           $exe = Get-ChildItem -Recurse -Filter unit_tests.exe | Select-Object -First 1
           Write-Host "Running $($exe.FullName)"
-          & $exe.FullName "test-hipo-deterministic" --success
+          & $exe.FullName "[highs_hipo],presolve-solve-postsolve-lp,solver-select-ipm-if-large"
           Write-Host "Exit code: $LASTEXITCODE"
           exit 0
-
-      - name: Unit tests [highs_hipo]
-        if: always()
-        shell: pwsh
-        working-directory: ${{github.workspace}}/build
-        run: |
-          $exe = Get-ChildItem -Recurse -Filter unit_tests.exe | Select-Object -First 1
-          & $exe.FullName "[highs_hipo]"
-          Write-Host "Exit code: $LASTEXITCODE"
-          exit 0
-
-      - name: Ctest, as in hipo-fetch
-        if: always()
-        shell: pwsh
-        working-directory: ${{github.workspace}}/build
-        run: |
-          ctest --parallel --timeout 300 --output-on-failure -C ${{ matrix.config }} `
-          -E "openblas_utest|openblas_utest_ext|xscblat|xdcblat|xccblat|xzcblat"
