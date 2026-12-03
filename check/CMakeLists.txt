@@ -44,6 +44,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestHighsHash.cpp
       TestHighsHessian.cpp
       TestHighsIntegers.cpp
+      TestHighsLinearSumBounds.cpp
       TestHighsModel.cpp
       TestHighsParallel.cpp
       TestHighsRbTree.cpp
