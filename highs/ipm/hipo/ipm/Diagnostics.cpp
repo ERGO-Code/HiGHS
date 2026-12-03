@@ -232,7 +232,7 @@ void Diagnostics::recordProgress(Int k, const ProgressInput& input, Int iter) {
   std::vector<HighsBool>& above = above_tol_history[k];
 
   if (!input.available) {
-    // the window of pdgap restarts at each infeasible point
+    // the window of pdgap restarts at each point where it is not measured
     if (k == kGap) {
       history.clear();
       above.clear();
@@ -301,7 +301,9 @@ bool Diagnostics::progressTest(const Iterate& it, Int iter, double feas_tol,
                                bool& no_window_progress, bool& no_best_progress,
                                bool& feas_progress,
                                std::stringstream& log_stream) {
-  const bool feasible = it.pinf <= feas_tol && it.dinf <= feas_tol;
+  const double gap_feas_tol = kProgressGapFeasFactor * feas_tol;
+  const bool nearly_feasible =
+      it.pinf <= gap_feas_tol && it.dinf <= gap_feas_tol;
   const ProgressInput input[kNumProgressQuantities] = {
       {"pinf", it.pinf, it.pinf > feas_tol, true},
       {"dinf", it.dinf, it.dinf > feas_tol, true},
@@ -311,8 +313,9 @@ bool Diagnostics::progressTest(const Iterate& it, Int iter, double feas_tol,
       // computed only in some cases, otherwise zero
       {"drop", it.infeas_drop, it.infeas_drop > crossover_tol,
        it.infeas_drop > 0.0},
-      // at feasible points mu can stall or grow while the gap still falls
-      {"pdgap", it.pdgap, it.pdgap > opt_tol, feasible},
+      // at (nearly) feasible points mu can stall or grow while the gap still
+      // falls
+      {"pdgap", it.pdgap, it.pdgap > opt_tol, nearly_feasible},
   };
 
   for (Int k = 0; k < kNumProgressQuantities; ++k)

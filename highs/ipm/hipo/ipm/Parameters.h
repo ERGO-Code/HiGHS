@@ -28,6 +28,7 @@ const double kProgressFactor = 0.95;
 const Int kProgressMaxIter = 5;
 const Int kProgressBestMaxIter = 20;
 const double kFrozenTol = 1e-3;
+const double kProgressGapFeasFactor = 100.0;
 
 // parameters for correctors
 const double kGammaCorrector = 0.1;

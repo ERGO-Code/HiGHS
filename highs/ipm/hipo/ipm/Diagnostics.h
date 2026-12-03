@@ -126,8 +126,9 @@ struct Diagnostics {
   // - pinf and dinf, above feas_tol;
   // - mu, measuring the gap, while pdgap is above opt_tol;
   // - infeas_drop, when it is computed, above crossover_tol;
-  // - pdgap at feasible points, above opt_tol, once its window is full; its
-  //   window restarts at each infeasible point.
+  // - pdgap at points with pinf and dinf below kProgressGapFeasFactor times
+  //   feas_tol, above opt_tol, once its window is full; its window restarts
+  //   at any other point.
   // A quantity is tracked if it is above its tolerance, or was at the start of
   // its window; if none is, all are tracked. The test fails if no tracked
   // quantity passes:
