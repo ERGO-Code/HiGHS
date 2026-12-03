@@ -32,9 +32,7 @@ jobs:
         arch: ["x64"]
         # full SHAs, as checkout needs them
         ref:
-          - 907e458ccd7a24e492143920c30668e1b9a3aedb # Remove dger and daxpy
-          - a80b1913eeab955cdb63ba4bc1b3441f05945c7e # Add small kernels for trsm and gemm
-          - 3dc8cd7a2af74c017ad88cbca0ac6c4f870ca536 # Avoid memset for cliques
+          - c31d2ed45b911ed004d54a6917a886e2bc037266
 
     steps:
       - uses: actions/checkout@v6
@@ -63,43 +61,85 @@ jobs:
         run: |
           cmake --build . --parallel --config ${{ matrix.config }}
 
-      # Each setting is a list of options added to: HiPO, crossover off, timeless
-      # log. The full log of each run is printed in its own group.
-      - name: Run afiro and 80bau3b with different threading settings
+      - name: Run 80bau3b
         if: always()
         shell: pwsh
         working-directory: ${{github.workspace}}/build
         run: |
           $exe = ".\${{ matrix.config }}\bin\highs.exe"
-          $settings = [ordered]@{
-            "default"     = @()
-            "threads1"    = @("threads = 1")
-            "paralleloff" = @("parallel = off")
-            "tree"        = @("parallel = on", "hipo_parallel_type = tree")
-            "node"        = @("parallel = on", "hipo_parallel_type = node")
-            "serialblas"  = @("hipo_serial_blas = false")
-          }
           $summary = @()
-          foreach ($name in $settings.Keys) {
-            $opt = @("solver = hipo", "run_crossover = off",
-                     "timeless_log = true", "log_dev_level = 1") + $settings[$name]
-            Set-Content -Path "$name.opt" -Value $opt
-            foreach ($m in @("afiro", "80bau3b")) {
-              Write-Host "::group::$name $m"
-              $out = & $exe --options_file "$name.opt" `
-                "$env:GITHUB_WORKSPACE/check/instances/$m.mps" 2>&1
-              $code = $LASTEXITCODE
-              $out | ForEach-Object { Write-Host $_ }
-              Write-Host "::endgroup::"
-              $status = ($out | Select-String "^Model status").Line
-              $iters = ($out | Select-String "^HiPO iterations").Line
-              $err = ($out | Select-String "^Error:").Line
-              $par = ($out | Select-String "^Parallelism:").Line
-              $summary += "$name $m | exit $code | $status | $iters | $err | $par"
-            }
-          }
-          Write-Host "===== Summary for ${{ matrix.ref }}"
-          $summary | ForEach-Object { Write-Host $_ }
+          $opt = @("solver = hipo", "run_crossover = off",
+                    "timeless_log = true", "log_dev_level = 2")
+          Set-Content -Path "$name.opt" -Value $opt
+          Write-Host "::group::$name $m"
+          & $exe --options_file "$name.opt" `
+            "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
+          exit 0
+
+      - name: Unit tests [highs_hipo] and the other failing tests
+        if: always()
+        shell: pwsh
+        working-directory: ${{github.workspace}}/build
+        run: |
+          $exe = Get-ChildItem -Recurse -Filter unit_tests.exe | Select-Object -First 1
+          Write-Host "Running $($exe.FullName)"
+          & $exe.FullName "[highs_hipo],presolve-solve-postsolve-lp,solver-select-ipm-if-large"
+          Write-Host "Exit code: $LASTEXITCODE"
+          exit 0
+
+  windows-uplook:
+    name: windows ${{ matrix.ref }}
+    runs-on: [windows-latest]
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Release]
+        all_tests: [ON]
+        arch: ["x64"]
+        # full SHAs, as checkout needs them
+        ref:
+          - c31d2ed45b911ed004d54a6917a886e2bc037266
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.ref }}
+
+      - name: Commit
+        shell: pwsh
+        run: git log -1 --oneline
+
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          cmake `
+          -S "$env:GITHUB_WORKSPACE" `
+          -B "${{ github.workspace }}/build" `
+          -A ${{ matrix.arch }} `
+          -DHIPO=ON `
+          -DALL_TESTS=${{ matrix.all_tests }} `
+          -DBUILD_OPENBLAS=ON `
+          -DHIGHS_OPENBLAS_REQUIRE_OPTIMIZED=ON
+
+      - name: Build
+        shell: pwsh
+        working-directory: ${{github.workspace}}/build
+        run: |
+          cmake --build . --parallel --config ${{ matrix.config }}
+
+      - name: Run 80bau3b
+        if: always()
+        shell: pwsh
+        working-directory: ${{github.workspace}}/build
+        run: |
+          $exe = ".\${{ matrix.config }}\bin\highs.exe"
+          $summary = @()
+          $opt = @("solver = hipo", "run_crossover = off",
+                    "timeless_log = true", "log_dev_level = 2", "hipo_factor = uplooking")
+          Set-Content -Path "$name.opt" -Value $opt
+          Write-Host "::group::$name $m"
+          & $exe --options_file "$name.opt" `
+            "$env:GITHUB_WORKSPACE/check/instances/80bau3b.mps" 2>&1
           exit 0
 
       - name: Unit tests [highs_hipo] and the other failing tests
