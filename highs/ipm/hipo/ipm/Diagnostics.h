@@ -20,17 +20,17 @@ struct Diagnostics {
   // iterations: bit i is set if the test failed i iterations ago
   Int bad_res_history{};
 
-  // data for progress test, for pinf, dinf, absolute gap and infeas_drop:
+  // data for progress test, for pinf, dinf, mu, infeas_drop and pdgap:
   // - values in the last kProgressMaxIter + 1 iterations in which the quantity
   //   was available, oldest first;
   // - whether the quantity was above its tolerance in the same iterations (for
   //   the gap, this uses the relative gap);
   // - best value and the iteration at which it was set.
-  static constexpr Int kNumProgressQuantities = 4;
+  static constexpr Int kNumProgressQuantities = 5;
   std::vector<double> progress_history[kNumProgressQuantities];
   std::vector<HighsBool> above_tol_history[kNumProgressQuantities];
   double progress_ref[kNumProgressQuantities]{kHighsInf, kHighsInf, kHighsInf,
-                                              kHighsInf};
+                                              kHighsInf, kHighsInf};
   Int progress_iter[kNumProgressQuantities]{};
 
   // data for frozen test, in the last kProgressMaxIter + 1 iterations, oldest
@@ -106,9 +106,9 @@ struct Diagnostics {
                              std::stringstream& log_stream) const;
 
   // ===================================================================================
-  // Check progress of pinf, dinf, mu (measuring the gap) and infeas_drop.
-  // The relative gap pdgap is used only to decide if the gap is above its
-  // tolerance. The test fails if:
+  // Check progress of pinf, dinf, mu (measuring the gap), infeas_drop and,
+  // at feasible points, the relative gap pdgap. Otherwise pdgap is used only
+  // to decide if the gap is above its tolerance. The test fails if:
   // - none of the quantities, at any point in the last kProgressMaxIter
   //   iterations, was smaller by a factor kProgressFactor than
   //   kProgressMaxIter iterations ago, or
@@ -121,7 +121,8 @@ struct Diagnostics {
   // the kkt check failed), all quantities are tracked.
   // History and best values are recorded for all quantities, tracked or not,
   // and are reset only by clear(). infeas_drop is recorded only when it is
-  // computed.
+  // computed. pdgap is recorded only at feasible points, its window restarts
+  // at each infeasible point, and it is tracked only with a full window.
   // Sets no_window_progress and no_best_progress if the two parts failed, and
   // feas_progress if pinf or dinf passed the window part.
   // ===================================================================================

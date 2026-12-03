@@ -240,18 +240,30 @@ bool Diagnostics::progressTest(const Iterate& it, Int iter, double feas_tol,
   // best value that later iterates cannot improve. mu is non-negative, does not
   // saturate, and its ratios are scale-invariant. Whether the gap is above its
   // tolerance is decided with the relative gap instead.
-  const double value[num] = {it.pinf, it.dinf, it.mu, it.infeas_drop};
-  const double tol_value[num] = {it.pinf, it.dinf, it.pdgap, it.infeas_drop};
-  const double tol[num] = {feas_tol, feas_tol, opt_tol, crossover_tol};
-  const char* name[num] = {"pinf", "dinf", "mu", "drop"};
+  // At feasible points none of this applies, and the relative gap is measured
+  // as well: there mu can stall or grow while the gap still falls.
+  const double value[num] = {it.pinf, it.dinf, it.mu, it.infeas_drop, it.pdgap};
+  const double tol_value[num] = {it.pinf, it.dinf, it.pdgap, it.infeas_drop,
+                                 it.pdgap};
+  const double tol[num] = {feas_tol, feas_tol, opt_tol, crossover_tol, opt_tol};
+  const char* name[num] = {"pinf", "dinf", "mu", "drop", "pdgap"};
 
-  // infeas_drop is computed only in some cases, otherwise it is zero
-  const bool available[num] = {true, true, true, it.infeas_drop > 0.0};
+  // infeas_drop is computed only in some cases, otherwise it is zero; pdgap is
+  // used only at feasible points
+  const bool feasible = it.pinf <= feas_tol && it.dinf <= feas_tol;
+  const bool available[num] = {true, true, true, it.infeas_drop > 0.0,
+                               feasible};
+
+  // the window of pdgap restarts at each infeasible point
+  if (!feasible) {
+    progress_history[4].clear();
+    above_tol_history[4].clear();
+  }
 
   // Record the history and best value of each available quantity, whether it
-  // is tracked or not. This data is never reset, except by clear(), so that a
-  // quantity that moves above and below its tolerance cannot pass the tests
-  // just by restarting its window.
+  // is tracked or not. This data is never reset, except by clear() and the
+  // restart of the pdgap window above, so that a quantity that moves above and
+  // below its tolerance cannot pass the tests just by restarting its window.
   for (Int k = 0; k < num; ++k) {
     if (!available[k]) continue;
 
@@ -274,19 +286,26 @@ bool Diagnostics::progressTest(const Iterate& it, Int iter, double feas_tol,
   // its tolerance at the start of the window. Otherwise, a quantity that has
   // just reached its tolerance would be ignored, even though it made progress
   // in the window.
+  // pdgap is tracked only with a full window of feasible points, so that it
+  // does not pass the window test just because its history is short.
+  bool trackable[num];
+  for (Int k = 0; k < num; ++k) trackable[k] = available[k];
+  trackable[4] = trackable[4] && static_cast<Int>(progress_history[4].size()) >
+                                     kProgressMaxIter;
+
   bool tracked[num];
   bool any_tracked = false;
   for (Int k = 0; k < num; ++k) {
     const std::vector<HighsBool>& above = above_tol_history[k];
     const bool was_above = !above.empty() && above.front();
-    tracked[k] = available[k] && (tol_value[k] > tol[k] || was_above);
+    tracked[k] = trackable[k] && (tol_value[k] > tol[k] || was_above);
     if (tracked[k]) any_tracked = true;
   }
 
   // If no quantity is above its tolerance, but the ipm is still iterating,
   // track all of them.
   if (!any_tracked)
-    for (Int k = 0; k < num; ++k) tracked[k] = available[k];
+    for (Int k = 0; k < num; ++k) tracked[k] = trackable[k];
 
   // The tests pass if any tracked quantity passes them.
   bool window_passed = false;
