@@ -120,7 +120,7 @@ HighsStatus solveLpIpx(const HighsOptions& options, HighsTimer& timer,
 
   parameters.ipm_feasibility_tol = min(options.primal_feasibility_tolerance,
                                        options.dual_feasibility_tolerance);
-  parameters.ipm_optimality_tol = options.ipm_optimality_tolerance;
+  parameters.ipm_optimality_tol = 1e-1 * options.optimality_tolerance;
   parameters.start_crossover_tol = options.start_crossover_tolerance;
 
   if (options.kkt_tolerance != kDefaultKktTolerance) {

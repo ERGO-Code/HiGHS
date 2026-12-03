@@ -687,6 +687,8 @@ TEST_CASE("issue-3726-lp", "[highs_lp_solver]") {
   text = "Solving max LP with unattainable objective bound of ";
   testObjectiveBound(unattainable_objective_bound, HighsModelStatus::kOptimal);
 
+  std::remove(model_file.c_str());
+
   h.resetThreadScheduler(true);
 }
 
