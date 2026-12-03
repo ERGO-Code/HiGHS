@@ -1578,10 +1578,13 @@ bool PDLPSolver::checkConvergence(const HighsInt iter,
 double PDLPSolver::powerMethod() {
   const HighsLp& lp = lp_;
   double op_norm_sq = 1.0;
-  if (lp.num_col_ == 0 || lp.num_row_ == 0) return op_norm_sq;
+  // Without nonzeros A*A' is zero, so lambda would be 0 and the step size
+  // infinite, as in powerMethodGpu().
+  if (lp.num_col_ == 0 || lp.num_row_ == 0 || lp.a_matrix_.numNz() == 0)
+    return op_norm_sq;
 
   // Parameters for the power method
-  const HighsInt max_iter = 20;
+  HighsInt max_iter = 20;
   const double tol = 1e-6;
 
   // initialize a random vector x
@@ -1638,7 +1641,15 @@ double PDLPSolver::powerMethod() {
     // Start from a vector
     x_vec.assign(lp.num_col_, 1);
   } else if (power_method == kCuPdlpAATPowerMethod) {
-    x_vec.assign(lp.num_row_, 1);
+    // As in powerMethodGpu(), start from a random vector, since a vector of
+    // ones can be in the null space of A' (for instance with flow
+    // conservation rows), and iterate until the residual of the eigenpair
+    // is small.
+    x_vec.resize(lp.num_row_);
+    std::mt19937 engine_aat(12345);
+    for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
+      x_vec[iRow] = dis(engine_aat);
+    max_iter = 5000;
   }
   const HighsSparseMatrix& matrix = lp.a_matrix_;
   double lambda = 0.0;
@@ -1686,25 +1697,31 @@ double PDLPSolver::powerMethod() {
           x_vec[iCol] = z_vec[iCol] / z_norm;
 
       } else {
-        // cuPDLP-C power method
+        // cuPDLP-C power method on AA', as in powerMethodGpu()
         //
-        // Compute z = AA'x = A(A'x)
+        // q = x / norm(x)
+        double x_norm = std::sqrt(linalg::dot(x_vec, x_vec));
+        if (!(x_norm > 0) || !std::isfinite(x_norm)) break;
+        for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
+          x_vec[iRow] /= x_norm;
+        // z = AA'q = A(A'q)
         matrix.productTranspose(y_vec, x_vec);
         matrix.product(z_vec, y_vec);
-        // q = z / norm(z)
-        double z_norm = std::sqrt(linalg::dot(z_vec, z_vec));
-        for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
-          z_vec[iRow] /= z_norm;
-        // Compute the Rayleigh quotient of q which, since q'q=1, is
-        //
-        // lambda = q'AA'q = w^Tw = ||w||_2
-        //
-        // where w = A'q
-        //
-        // y_vec is no longer needed, so w is stored in it
-        matrix.productTranspose(y_vec, z_vec);
-        lambda = linalg::dot(y_vec, y_vec);
+        // Rayleigh quotient lambda = q'AA'q, since q'q = 1
+        lambda = linalg::dot(x_vec, z_vec);
+        // Stop when z - lambda q is small
+        double residual_sq = 0;
+        for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
+          const double r = z_vec[iRow] - lambda * x_vec[iRow];
+          residual_sq += r * r;
+        }
         x_vec = z_vec;
+        if (std::sqrt(residual_sq) < 1e-4) {
+          if (log_iters)
+            highsLogUser(params_.log_options_, HighsLogType::kInfo,
+                         "%2d %12.6g\n", HighsInt(iter), lambda);
+          break;
+        }
       }
       double dl_lambda = std::fabs(lambda - previous_lambda);
       previous_lambda = lambda;
