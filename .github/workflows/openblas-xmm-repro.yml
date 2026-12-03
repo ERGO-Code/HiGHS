@@ -13,7 +13,7 @@ name: openblas-xmm-repro
 
 on:
   push:
-    branches: [hipo-assembly]
+    branches: [blas-test]
   workflow_dispatch:
 
 concurrency:
