@@ -611,7 +611,7 @@ void PDLPSolver::solve(std::vector<double>& x, std::vector<double>& y) {
     // -- Step 1 (Major, isolated for restart-FPE check) --
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
     GpuStepParams h_step_params{stepsize_.primal_step, stepsize_.dual_step,
-                                halpern_iteration_};
+                                static_cast<int>(halpern_iteration_)};
     GPU_CHECK(gpuMemcpyAsync(d_step_params_, &h_step_params,
                              sizeof(GpuStepParams), gpuMemcpyHostToDevice,
                              gpu_stream_));
@@ -2466,6 +2466,8 @@ void PDLPSolver::closeDebugLog() {
 // =============================================================================
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
 void PDLPSolver::setupGpu() {
+  // The CSR arrays below hold HighsInt, which is 64-bit with HIGHSINT64.
+  const auto kGpuIndex = sizeof(HighsInt) == 8 ? GPU_INDEX_64I : GPU_INDEX_32I;
   GPU_CHECK(gpuStreamCreate(&gpu_stream_));
 
   // 1. initialize cuSPARSE
@@ -2501,7 +2503,7 @@ void PDLPSolver::setupGpu() {
 
   GPU_SPARSE_CHECK(gpuSparseCreateCsr(
       &mat_a_csr_, a_num_rows_, a_num_cols_, a_nnz_, d_a_row_ptr_, d_a_col_ind_,
-      d_a_val_, GPU_INDEX_32I, GPU_INDEX_32I, GPU_INDEX_BASE_ZERO, GPU_R_64F));
+      d_a_val_, kGpuIndex, kGpuIndex, GPU_INDEX_BASE_ZERO, GPU_R_64F));
 
   // 4. Create matrix AT in CSR format = A in CSC
   const std::vector<HighsInt>& h_at_row_ptr = lp_.a_matrix_.start_;
@@ -2529,7 +2531,7 @@ void PDLPSolver::setupGpu() {
   // Create AT descriptor with swapped dimensions
   GPU_SPARSE_CHECK(gpuSparseCreateCsr(
       &mat_a_T_csr_, a_num_cols_, a_num_rows_, a_nnz_,  // Dimensions swapped!
-      d_at_row_ptr_, d_at_col_ind_, d_at_val_, GPU_INDEX_32I, GPU_INDEX_32I,
+      d_at_row_ptr_, d_at_col_ind_, d_at_val_, kGpuIndex, kGpuIndex,
       GPU_INDEX_BASE_ZERO, GPU_R_64F));
 
   GPU_CHECK(gpuMalloc(&d_col_cost_, a_num_cols_ * sizeof(double)));
@@ -2779,7 +2781,7 @@ void PDLPSolver::launchKernelUpdateAverages(double weight) {
 }
 
 void PDLPSolver::launchKernelScaleVector(double* d_out, const double* d_in,
-                                         double Scale, int n) {
+                                         double Scale, HighsInt n) {
   launchKernelScaleVector_wrapper(d_out, d_in, Scale, n, gpu_stream_);
   GPU_CHECK(gpuGetLastError());
 }
