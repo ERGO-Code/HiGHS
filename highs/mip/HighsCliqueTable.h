@@ -58,12 +58,29 @@ class HighsCliqueTable {
     CliqueVar() = default;
   };
   struct Clique {
+    // range [start, end) of the literals of the clique in cliqueentries; both
+    // are -1 if the slot is free (deleted clique)
     HighsInt start;
     HighsInt end;
+    // index of the model row the clique stems from; -1 if there is no known
+    // row but clique merging still extends the clique (e.g. a separated clique
+    // or a row clique after a rebuild), kHighsIInf otherwise (then clique
+    // merging only processes it if it is an equality)
     HighsInt origin;
+    // number of inactive entries that are still stored in the clique (literals
+    // fixed to zero or of eliminated columns)
     HighsInt numZeroFixed;
+    // exactly one literal of the clique is one (not just at most one)
     bool equality;
-    HighsInt numActive() const { return end - start - numZeroFixed; }
+    // set by clique merging when it processed the clique: no active literal
+    // outside the clique was adjacent to all its active literals then. reset
+    // when the clique gets smaller; new edges of its literals are tracked in
+    // changedLiterals instead, so the clique is only known to be maximal if
+    // none of its literals changed (see skipCliqueExtension())
+    bool maximal;
+    // number of entries (active and inactive literals)
+    HighsInt size() const { return end - start; }
+    HighsInt numActive() const { return size() - numZeroFixed; }
   };
 
   struct Substitution {
@@ -90,6 +107,8 @@ class HighsCliqueTable {
   std::vector<HighsInt> freeslots;
   std::vector<Clique> cliques;
   std::vector<HighsInt> numcliquesvar;
+  // number of size-two cliques per literal (included in numcliquesvar)
+  std::vector<HighsInt> numcliquesvarsizetwo;
   std::vector<CliqueVar> infeasvertexstack;
 
   std::vector<HighsInt> colsubstituted;
@@ -97,6 +116,73 @@ class HighsCliqueTable {
   std::vector<HighsInt> deletedrows;
   std::vector<std::pair<HighsInt, CliqueVar>> cliqueextensions;
   std::vector<HighsBool> iscandidate;
+  // literals that got new edges, for skipping unchanged cliques in clique
+  // merging
+  struct ChangedLiterals {
+    enum State : uint8_t {
+      kUnchanged = 0,
+      // changed before the current clique merging call (since the previous
+      // complete call)
+      kChangedBefore = 1,
+      // changed in the current clique merging call (or since the previous call
+      // if no call is running)
+      kChangedNow = 2
+    };
+    // state of each literal (by index())
+    std::vector<uint8_t> state;
+    // literals whose state is not kUnchanged, each exactly once
+    std::vector<CliqueVar> stack;
+
+    // resizes for numCols columns (two literals per column); new literals are
+    // unchanged
+    void resize(size_t numCols) { state.resize(2 * numCols, kUnchanged); }
+
+    // returns whether the literal changed since the previous complete clique
+    // merging call
+    bool isChanged(CliqueVar v) const { return state[v.index()] != kUnchanged; }
+
+    // marks the literal as changed in the current clique merging call (or
+    // since the previous call if no call is running)
+    void flag(CliqueVar v) {
+      if (state[v.index()] == kUnchanged) stack.push_back(v);
+      state[v.index()] = kChangedNow;
+    }
+
+    // at the start of a clique merging call, marks all changes so far as
+    // changes before it
+    void startMerging() {
+      for (CliqueVar v : stack) state[v.index()] = kChangedBefore;
+    }
+
+    // at the end of a clique merging call: if the call was complete, the
+    // changes before it are consumed (the literals become unchanged); after an
+    // early stop, they are kept for the cliques that were not processed
+    void finishMerging(bool stoppedEarly) {
+      if (stoppedEarly) return;
+      size_t numKept = 0;
+      for (size_t i = 0; i != stack.size(); ++i) {
+        const CliqueVar v = stack[i];
+        if (state[v.index()] == kChangedBefore)
+          state[v.index()] = kUnchanged;
+        else
+          stack[numKept++] = v;
+      }
+      stack.resize(numKept);
+    }
+
+    // maps the literals to the columns of a reduced problem with numCols
+    // columns (newColIndex is -1 for deleted columns); changed literals of the
+    // remaining columns stay changed; only used between clique merging calls
+    void reindex(const std::vector<HighsInt>& newColIndex, size_t numCols) {
+      std::vector<CliqueVar> oldStack;
+      std::swap(oldStack, stack);
+      state.assign(2 * numCols, kUnchanged);
+      for (CliqueVar v : oldStack)
+        if (newColIndex[v.col] != -1)
+          flag(CliqueVar(newColIndex[v.col], v.val));
+    }
+  };
+  ChangedLiterals changedLiterals;
   // position of each clique variable (by index()) in the vector that is being
   // partitioned into cliques, -1 for variables that are not being
   // partitioned; scratch storage of the partition functions, not thread-safe
@@ -159,6 +245,46 @@ class HighsCliqueTable {
     return findCommonCliqueId(numNeighbourhoodQueries, v1, v2);
   }
 
+  // returns the id of a clique whose active literals are the given literals,
+  // which must be active (unfixed and not deleted), or -1 if there is none
+  HighsInt findIdenticalClique(const HighsDomain& globaldom,
+                               const CliqueVar* cliquevars,
+                               HighsInt numcliquevars);
+
+  // if a clique whose active literals are the given (active) literals exists,
+  // it absorbs the given clique (origin and equality) and true is returned;
+  // false is returned if there is no such clique or if both cliques stem from
+  // different rows
+  bool absorbIntoIdenticalClique(const HighsDomain& globaldom,
+                                 const CliqueVar* cliquevars,
+                                 HighsInt numcliquevars, bool equality,
+                                 HighsInt origin);
+
+  // records that the literals of the clique got new edges; the clique may be
+  // extendable then
+  void markChangedClique(HighsInt cliqueid) {
+    cliques[cliqueid].maximal = false;
+    for (HighsInt i = cliques[cliqueid].start; i != cliques[cliqueid].end; ++i)
+      changedLiterals.flag(cliqueentries[i]);
+  }
+
+  // whether a literal of a clique is inactive (fixed to zero or its column was
+  // eliminated); inactive literals do not contribute to the clique. requires
+  // that the fixings have been processed (see cleanupFixed()), so that no
+  // literal is fixed to one and the literals that are fixed to zero are deleted
+  bool isInactive(const HighsDomain& globaldom, CliqueVar v) const;
+
+  // whether clique merging can skip the extension of the clique: it was
+  // maximal when clique merging processed it and none of its literals got a
+  // new edge since then. the subsumption is not skipped, since other cliques
+  // can become subsets of the clique without a new edge (e.g. by fixings)
+  bool skipCliqueExtension(HighsInt cliqueid) const {
+    if (!cliques[cliqueid].maximal) return false;
+    for (HighsInt i = cliques[cliqueid].start; i != cliques[cliqueid].end; ++i)
+      if (changedLiterals.isChanged(cliqueentries[i])) return false;
+    return true;
+  }
+
   HighsInt runCliqueSubsumption(const HighsDomain& globaldom,
                                 std::vector<CliqueVar>& clique);
 
@@ -167,6 +293,9 @@ class HighsCliqueTable {
       HighsInt& dominatingOrigin,
       const std::function<void(HighsInt)>& removeCliqueCallback);
 
+  // collects the cliques that share at least two literals with the given
+  // literals, together with the number of shared literals (cliques that share
+  // only one literal may be missing); used by cliqueSubsumption()
   void collectCliques(const std::vector<CliqueVar>& clique);
 
   struct BronKerboschData {
@@ -259,7 +388,9 @@ class HighsCliqueTable {
     invertedHashList.resize(2 * ncols);
     invertedHashListSizeTwo.resize(2 * ncols);
     numcliquesvar.resize(2 * ncols, 0);
+    numcliquesvarsizetwo.resize(2 * ncols, 0);
     clqVarPos.resize(2 * ncols, -1);
+    changedLiterals.resize(ncols);
     colsubstituted.resize(ncols);
     colDeleted.resize(ncols, false);
   }
@@ -287,8 +418,13 @@ class HighsCliqueTable {
 
   bool processNewEdge(HighsDomain& globaldom, CliqueVar v1, CliqueVar v2);
 
-  void doAddClique(const CliqueVar* cliquevars, HighsInt numcliquevars,
-                   bool equality = false, HighsInt origin = kHighsIInf);
+  // returns the id of the added clique, or -1 if no clique was added (fewer
+  // than two literals remain). if newEdges is true (the clique may add new
+  // edges), its literals are recorded as changed for clique merging; it is
+  // false for cliques that are copies or subsets of existing cliques
+  HighsInt doAddClique(const CliqueVar* cliquevars, HighsInt numcliquevars,
+                       bool equality = false, HighsInt origin = kHighsIInf,
+                       bool newEdges = true);
 
   void addClique(const HighsMipSolver& mipsolver, CliqueVar* cliquevars,
                  HighsInt numcliquevars, bool equality = false,
@@ -384,7 +520,7 @@ class HighsCliqueTable {
     if (clq == -1) return c;
 
     c.first = &cliqueentries[cliques[clq].start];
-    c.second = cliques[clq].end - cliques[clq].start;
+    c.second = cliques[clq].size();
     return c;
   }
 
@@ -415,7 +551,8 @@ class HighsCliqueTable {
   void runCliqueMerging(HighsDomain& globaldomain);
 
   void runCliqueMerging(HighsDomain& globaldomain,
-                        std::vector<CliqueVar>& clique, bool equation = false);
+                        std::vector<CliqueVar>& clique, bool equation = false,
+                        bool skipExtension = false);
 
   void rebuild(HighsInt ncols,
                const presolve::HighsPostsolveStack& postSolveStack,
@@ -428,6 +565,10 @@ class HighsCliqueTable {
   HighsInt numCliques() const { return cliques.size() - freeslots.size(); }
 
   HighsInt numCliques(CliqueVar v) const { return numcliquesvar[v.index()]; }
+
+  HighsInt numCliquesSizeTwo(CliqueVar v) const {
+    return numcliquesvarsizetwo[v.index()];
+  }
 
   HighsInt numCliques(HighsInt col, bool val) const {
     return numcliquesvar[CliqueVar(col, val).index()];
