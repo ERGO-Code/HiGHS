@@ -37,7 +37,7 @@ void CliqueStack::init(Int64 stack_size) {
 }
 
 double* CliqueStack::setup(Int64 clique_size, bool on_top, bool& reallocation) {
-  // Clear workspace
+  // Set up the workspace, not initialised: the dense factorisation writes it
 
   assert(!workspace_ && !worksize_);
   reallocation = false;
@@ -56,9 +56,6 @@ double* CliqueStack::setup(Int64 clique_size, bool on_top, bool& reallocation) {
     workspace_ =
         on_top ? stack_ + top_end_ - clique_size : stack_ + bottom_end_;
     worksize_ = clique_size;
-
-    // initialize workspace to zero
-    std::memset(workspace_, 0, worksize_ * sizeof(double));
   }
 
   return workspace_;

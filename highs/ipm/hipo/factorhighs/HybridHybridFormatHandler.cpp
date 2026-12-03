@@ -18,7 +18,8 @@ HybridHybridFormatHandler::HybridHybridFormatHandler(
     : FormatHandler(S, sn, frontal, clique_ptr, FH_opt, outputs),
       data_{data},
       nb_{FH_opt_.nb} {
-  // initialise frontal; the clique is initialised where it is stored
+  // initialise frontal; the clique needs no initialisation, since the dense
+  // factorisation writes it
   initFrontal();
 }
 

@@ -1,7 +1,6 @@
 #include "ParallelCliques.h"
 
 #include <cassert>
-#include <cstring>
 
 #include "FactorHighsSettings.h"
 #include "ipm/hipo/auxiliary/AlignedMemory.h"
@@ -33,7 +32,7 @@ double* ParallelCliques::take(Int sn, Int64 size) {
 
   live_bytes_ += clique.bytes;
 
-  std::memset(clique.data, 0, size * sizeof(double));
+  // not initialised: the dense factorisation writes the clique
   return clique.data;
 }
 
