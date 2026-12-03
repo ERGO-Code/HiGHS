@@ -2333,8 +2333,10 @@ HighsInt HighsCliqueTable::getNumImplications(HighsInt col, bool val) const {
 
 bool HighsCliqueTable::isInactive(const HighsDomain& globaldom,
                                   CliqueVar v) const {
-  assert(!globaldom.isFixed(v.col) ||
-         (colDeleted[v.col] && globaldom.isFixedToVal(v.col, 1 - v.val)));
+  // a deleted column is fixed such that the literal is zero. a column that is
+  // fixed during clique merging (e.g. by the implications of another fixing)
+  // may not be deleted yet; its literal is treated as active, which is valid
+  assert(!colDeleted[v.col] || globaldom.isFixedToVal(v.col, 1 - v.val));
   return colDeleted[v.col];
 }
 
