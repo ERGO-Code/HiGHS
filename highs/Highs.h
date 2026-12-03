@@ -1509,8 +1509,9 @@ class Highs {
     return HighsStatus::kOk;
   }
 
-  //  StuffForOriginalModelKktCheck getStuffForOriginalModelKktCheck() const;
-  HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis);
+  StuffForOriginalModelKktCheck getStuffForOriginalModelKktCheck() const;
+  HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
+		      StuffForOriginalModelKktCheck* stuff_for_original_model_kkt_check = nullptr);
   HighsQpSolverObject getQpSolverObject(HighsModel& model);
   HighsMipSolverObject getMipSolverObject(HighsLp& lp);  
 

@@ -13,17 +13,21 @@
 
 #include "lp_data/HighsInfo.h"
 #include "lp_data/HighsOptions.h"
-//#include "presolve/PresolveComponent.h"
+#include "presolve/PresolveComponent.h"
 #include "simplex/HEkk.h"
+
+struct StuffForOriginalModelKktCheck {
+  const PresolveComponent* presolve_;
+  const HighsLp* original_lp_;
+  void clear();  
+};
 
 class HighsLpSolverObject {
  public:
   HighsLpSolverObject(HighsLp& lp, HighsBasis& basis, HighsSolution& solution,
                       HighsInfo& highs_info, HEkk& ekk_instance,
                       HighsCallback& callback, HighsOptions& options,
-                      HighsTimer& timer
-//		      , StuffForOriginalModelKktCheck* stuff_for_original_model_kkt_check = nullptr
-)
+                      HighsTimer& timer)
       : lp_(lp),
         basis_(basis),
         solution_(solution),
@@ -43,7 +47,7 @@ class HighsLpSolverObject {
   HighsTimer& timer_;
   HighsProfiling* profiling_ = nullptr;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
-  //  StuffForOriginalModelKktCheck* stuff_for_original_model_kkt_check_ = stuff_for_original_model_kkt_check;
+  StuffForOriginalModelKktCheck* stuff_for_original_model_kkt_check_ = nullptr;
   void setProfiling(HighsProfiling* profiling) {
     assert(profiling);
     profiling_ = profiling;
