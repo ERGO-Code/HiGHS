@@ -1,0 +1,156 @@
+name: openblas-xmm-repro
+
+# Reproducer, independent of HiGHS (check/openblas-xmm-repro): on Windows x64,
+# cblas_dgemm of OpenBLAS (0.3.30 and 0.3.34), built with clang-cl as HiGHS
+# builds it (cmake/FindHipoDeps.cmake), does not preserve xmm6-xmm15 with the AVX512
+# kernels (cores SkylakeX, Cooperlake). The repro is compiled by MSVC and calls
+# dgemm through check_call, which reports the registers that were not preserved.
+# - variant default: OpenBLAS as HiGHS builds it;
+# - variant no-small-matrix: the same with SMALL_MATRIX_OPT=0, to see whether the
+#   small-matrix kernels are the ones at fault.
+# The runner CPU cannot be chosen, so each variant runs several times, and a job
+# that lands on a CPU without AVX512 stops after the first step.
+
+on:
+  push:
+    branches: [hipo-assembly]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repro:
+    name: OpenBLAS ${{ matrix.openblas }} ${{ matrix.variant }} (${{ matrix.copy }})
+    runs-on: [windows-latest]
+    strategy:
+      fail-fast: false
+      matrix:
+        # 0.3.30 is the version that HiGHS builds; 0.3.34 to see whether the
+        # issue is fixed there
+        openblas: ["0.3.30", "0.3.34"]
+        variant: [default, no-small-matrix]
+        copy: [1, 2, 3]
+
+    steps:
+      - name: CPU
+        id: cpu
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | ForEach-Object { Write-Host $_.Name }
+          # 41 is PF_AVX512F_INSTRUCTIONS_AVAILABLE
+          Add-Type -Namespace Win -Name K32 -MemberDefinition `
+            '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint feature);'
+          $avx512 = [Win.K32]::IsProcessorFeaturePresent(41)
+          Write-Host "AVX512: $avx512"
+          "avx512=$($avx512.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          if (-not $avx512) { Write-Host "No AVX512: skipping the other steps" }
+
+      - uses: actions/checkout@v6
+        if: steps.cpu.outputs.avx512 == 'true'
+
+      # The x64 developer environment of Visual Studio (cl, ml64, link, the SDK)
+      # for the next steps, with Ninja from Visual Studio first in PATH. clang-cl,
+      # lld-link and llvm-lib are searched as in cmake/FindHipoDeps.cmake: in
+      # LLVM_ROOT, then in Program Files\LLVM, then in Visual Studio.
+      - name: Tools
+        if: steps.cpu.outputs.avx512 == 'true'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          Write-Host "Visual Studio: $vs"
+          $ninja = "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
+          # export to the next steps only the variables that the developer shell
+          # sets or changes
+          $before = @{}
+          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation `
+            -DevCmdArguments "-arch=x64 -host_arch=x64" | Out-Null
+          Get-ChildItem env: | ForEach-Object {
+            $name = $_.Name; $value = $_.Value
+            if ($name -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { return }
+            if ($name -eq "Path") { $value = "$ninja;$value" }
+            if ($before[$name] -ne $value) { "$name=$value" >> $env:GITHUB_ENV }
+          }
+          Write-Host "cl: $((Get-Command cl.exe).Source)"
+          Write-Host "ml64: $((Get-Command ml64.exe).Source)"
+          $candidates = @()
+          if ($env:LLVM_ROOT) { $candidates += "$env:LLVM_ROOT\bin" }
+          $candidates += "$env:ProgramFiles\LLVM\bin", "$vs\VC\Tools\Llvm\x64\bin"
+          $llvm = $candidates | Where-Object { Test-Path "$_\clang-cl.exe" } | Select-Object -First 1
+          if (-not $llvm) { Write-Host "::error::clang-cl not found"; exit 1 }
+          Write-Host "LLVM: $llvm"
+          "LLVM_BIN=$llvm" >> $env:GITHUB_ENV
+          & "$llvm\clang-cl.exe" --version
+
+      # as in cmake/FindHipoDeps.cmake (highs_build_openblas_clang_cl), x64
+      - name: Build OpenBLAS ${{ matrix.openblas }}
+        if: steps.cpu.outputs.avx512 == 'true'
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v${{ matrix.openblas }} https://github.com/OpenMathLib/OpenBLAS.git openblas
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $extra = @()
+          # as HiGHS: lld-link and llvm-lib only if they are next to clang-cl
+          if (Test-Path "$env:LLVM_BIN\lld-link.exe") { $extra += "-DCMAKE_LINKER=$env:LLVM_BIN\lld-link.exe" }
+          if (Test-Path "$env:LLVM_BIN\llvm-lib.exe") { $extra += "-DCMAKE_AR=$env:LLVM_BIN\llvm-lib.exe" }
+          if ("${{ matrix.variant }}" -eq "no-small-matrix") { $extra += "-DSMALL_MATRIX_OPT=0" }
+          Write-Host "Extra options: $extra"
+          cmake -S openblas -B openblas-build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_C_COMPILER=$env:LLVM_BIN\clang-cl.exe" `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL `
+            "-DCMAKE_INSTALL_PREFIX=$env:GITHUB_WORKSPACE\openblas-install" `
+            -DCMAKE_INSTALL_LIBDIR=lib `
+            -DBUILD_SHARED_LIBS=OFF `
+            -DBUILD_TESTING=OFF `
+            -DDYNAMIC_ARCH=ON `
+            -DUSE_THREAD=OFF `
+            -DUSE_LOCKING=ON `
+            "-DCMAKE_C_FLAGS=/DWIN32 /D_WINDOWS -Wno-error=incompatible-pointer-types -Wno-everything" `
+            -DNOFORTRAN=ON `
+            -DONLY_CBLAS=ON `
+            -DNO_LAPACK=ON `
+            -DNO_LAPACKE=ON `
+            -DBUILD_WITHOUT_LAPACK=ON `
+            -DBUILD_DOUBLE=ON `
+            -DBUILD_SINGLE=OFF `
+            -DBUILD_COMPLEX=OFF `
+            -DBUILD_COMPLEX16=OFF `
+            $extra
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build openblas-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install openblas-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # whether the small-matrix kernels were compiled in
+          $n = (ninja -C openblas-build -t commands | Select-String "SMALL_MATRIX_OPT").Count
+          Write-Host "Compile commands with SMALL_MATRIX_OPT: $n"
+
+      - name: Build repro
+        if: steps.cpu.outputs.avx512 == 'true'
+        shell: pwsh
+        working-directory: check/openblas-xmm-repro
+        run: |
+          ml64 /nologo /c check_call.asm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cl /nologo /O2 /MD repro.c check_call.obj "$env:GITHUB_WORKSPACE\openblas-install\lib\openblas.lib" /Fe:repro.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # fails if a register was not preserved
+      - name: Run, core selected by OpenBLAS
+        if: steps.cpu.outputs.avx512 == 'true'
+        shell: pwsh
+        working-directory: check/openblas-xmm-repro
+        run: .\repro.exe
+
+      # AVX2 kernels on the same CPU, for comparison
+      - name: Run, core Haswell
+        if: ${{ !cancelled() && steps.cpu.outputs.avx512 == 'true' }}
+        shell: pwsh
+        working-directory: check/openblas-xmm-repro
+        env:
+          OPENBLAS_CORETYPE: Haswell
+        run: .\repro.exe
