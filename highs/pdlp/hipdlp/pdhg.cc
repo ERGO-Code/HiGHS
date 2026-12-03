@@ -2675,11 +2675,16 @@ void PDLPSolver::setupGpu() {
 }
 
 void PDLPSolver::cleanupGpu() {
-  if (gpu_stream_) GPU_CHECK(gpuStreamDestroy(gpu_stream_));
-  if (cusparse_handle_) GPU_SPARSE_CHECK(gpuSparseDestroy(cusparse_handle_));
-  if (cublas_handle_) GPU_BLAS_CHECK(gpuBlasDestroy(cublas_handle_));
+  // Descriptors and handles first, since they refer to the memory and to the
+  // stream, which is destroyed last.
+  if (vec_x_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_x_desc_));
+  if (vec_y_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_y_desc_));
+  if (vec_ax_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_ax_desc_));
+  if (vec_aty_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_aty_desc_));
   if (mat_a_csr_) GPU_SPARSE_CHECK(gpuSparseDestroySpMat(mat_a_csr_));
   if (mat_a_T_csr_) GPU_SPARSE_CHECK(gpuSparseDestroySpMat(mat_a_T_csr_));
+  if (cusparse_handle_) GPU_SPARSE_CHECK(gpuSparseDestroy(cusparse_handle_));
+  if (cublas_handle_) GPU_BLAS_CHECK(gpuBlasDestroy(cublas_handle_));
   GPU_CHECK(gpuFree(d_a_row_ptr_));
   GPU_CHECK(gpuFree(d_a_col_ind_));
   GPU_CHECK(gpuFree(d_a_val_));
@@ -2715,6 +2720,8 @@ void PDLPSolver::cleanupGpu() {
   GPU_CHECK(gpuFree(d_aty_next_));
   GPU_CHECK(gpuFree(d_x_sum_));
   GPU_CHECK(gpuFree(d_y_sum_));
+  GPU_CHECK(gpuFree(d_x_avg_));
+  GPU_CHECK(gpuFree(d_y_avg_));
   GPU_CHECK(gpuFree(d_spmv_buffer_ax_));
   GPU_CHECK(gpuFree(d_spmv_buffer_aty_));
   GPU_CHECK(gpuFree(d_convergence_results_));
@@ -2726,10 +2733,7 @@ void PDLPSolver::cleanupGpu() {
   if (d_row_scale_) GPU_CHECK(gpuFree(d_row_scale_));
   GPU_CHECK(gpuFree(d_buffer_));
   GPU_CHECK(gpuFree(d_buffer2_));
-  if (vec_x_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_x_desc_));
-  if (vec_y_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_y_desc_));
-  if (vec_ax_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_ax_desc_));
-  if (vec_aty_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_aty_desc_));
+  if (gpu_stream_) GPU_CHECK(gpuStreamDestroy(gpu_stream_));
 }
 
 void PDLPSolver::linalgGpuAx(const double* d_x_in, double* d_ax_out) {
