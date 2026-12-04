@@ -762,8 +762,6 @@ void strengthenTwoWeightKnapsack(KnapsackRow& knapsack,
 
 HPresolve::Result HPresolve::strengthenKnapsacks(
     HighsPostsolveStack& postsolve_stack) {
-  const HighsInt maxRowSize =
-      std::max(HighsInt{1000}, (model->num_col_ - numDeletedCols) / 20);
   const HighsInt numRows = model->num_row_;
   HighsInt numRedundantRows = 0;
   HighsInt numFixedCols = 0;
@@ -830,7 +828,7 @@ HPresolve::Result HPresolve::strengthenKnapsacks(
   // Will complement binary columns when necessary to make all
   // coefficients positive, i.e., a knapsack.
   for (HighsInt row = 0; row < numRows; ++row) {
-    if (rowDeleted[row] || rowsize[row] <= 2 || rowsize[row] > maxRowSize ||
+    if (rowDeleted[row] || rowsize[row] <= 2 ||
         rowsizeInteger[row] + rowsizeImplInt[row] != rowsize[row] ||
         isRanged(row)) {
       continue;
