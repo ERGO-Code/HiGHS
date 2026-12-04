@@ -1296,14 +1296,11 @@ TEST_CASE("issue-3878", "[highs_filereader]") {
   fclose(file);
   Highs h;
   h.setOptionValue("output_flag", dev_run);
-  if (dev_run)
-    highsPrintStringAsHeading("Read original MPS");
+  if (dev_run) highsPrintStringAsHeading("Read original MPS");
   REQUIRE(h.readModel(mps_file) == HighsStatus::kOk);
-  if (dev_run)
-    highsPrintStringAsHeading("Write MPS");
+  if (dev_run) highsPrintStringAsHeading("Write MPS");
   REQUIRE(h.writeModel(mps_file) == HighsStatus::kOk);
-  if (dev_run)
-    highsPrintStringAsHeading("Read written MPS");
+  if (dev_run) highsPrintStringAsHeading("Read written MPS");
   REQUIRE(h.readModel(mps_file) == HighsStatus::kOk);
 
   REQUIRE(h.run() == HighsStatus::kOk);
