@@ -175,6 +175,12 @@
 - Range: {1, 8}
 - Default: 8
 
+## [simplex\_callback\_frequency](@id option-simplex-callback-frequency)
+- Frequency of the (per-iteration) simplex callback
+- Type: integer
+- Range: {1, 2147483647}
+- Default: 100
+
 ## [output\_flag](@id option-output-flag)
 - Enables or disables solver output
 - Type: boolean
@@ -396,6 +402,11 @@
 - Type: boolean
 - Default: "false"
 
+## [mip\_find\_analytic\_centre](@id option-mip-find-analytic-centre)
+- Compute the analytic centre at the root node. If false, centre-based variable fixing and the central rounding heuristic are not used
+- Type: boolean
+- Default: "true"
+
 ## [mip\_allow\_cut\_separation\_at\_nodes](@id option-mip-allow-cut-separation-at-nodes)
 - Whether cut separation at nodes other than the root node is permitted
 - Type: boolean
@@ -430,9 +441,9 @@
 - Default: "choose"
 
 ## [ipm\_optimality\_tolerance](@id option-ipm-optimality-tolerance)
-- IPM optimality tolerance
+- IPM optimality tolerance: redundant option!
 - Type: double
-- Range: [1e-12, inf]
+- Range: [1e-08, 1e-08]
 - Default: 1e-08
 
 ## [mip\_search\_simulate\_concurrency](@id option-mip-search-simulate-concurrency)
@@ -526,10 +537,10 @@
 - Default: 1
 
 ## [pdlp\_optimality\_tolerance](@id option-pdlp-optimality-tolerance)
-- PDLP optimality tolerance
+- PDLP optimality tolerance: redundant option!
 - Type: double
-- Range: [1e-10, inf]
-- Default: 1e-07
+- Range: [1e-08, 1e-08]
+- Default: 1e-08
 
 ## [test\_qp\_oracle](@id option-test-qp-oracle)
 - Use an oracle for the QP Hessian

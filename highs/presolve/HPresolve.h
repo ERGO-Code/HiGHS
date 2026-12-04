@@ -31,6 +31,7 @@
 #include "util/HighsHashTree.h"
 #include "util/HighsLinearSumBounds.h"
 #include "util/HighsMatrixSlice.h"
+#include "util/HighsMemoryAllocation.h"
 
 namespace presolve {
 
@@ -126,9 +127,73 @@ class HPresolve {
   std::vector<HighsBool> rowDeleted;
   std::vector<HighsBool> colDeleted;
 
-  // flags to skip repeated single-equation handling (dual fixing) on unchanged
-  // rows
-  std::vector<HighsBool> singleEquationChecked;
+  // single equations handled by dual fixing are marked as checked, so that the
+  // handling is skipped while neither the equation nor its columns change. a
+  // change to a row resets its mark. a change to a column resets the marks of
+  // the rows of the column, walking the column only if its indicator is set,
+  // i.e. if it may be in a checked row. resetting a row's mark keeps the
+  // indicators of its columns; they are cleared when the columns are walked
+  struct SingleEquationChecks {
+    // set when a single equation has been handled by dual fixing, reset when
+    // the row or one of its columns is marked as changed
+    std::vector<HighsBool> rowChecked;
+    // indicators, set for the columns of a checked row; may be stale (still set
+    // after the column's checked rows have been reset), cleared when the
+    // column is walked
+    std::vector<HighsBool> colInCheckedRow;
+
+    // resizes for the given numbers of rows and columns (new rows are not
+    // checked, new columns are in no checked row), returns false if the memory
+    // allocation fails
+    bool resize(HighsInt numRow, HighsInt numCol) {
+      return okResize(rowChecked, numRow) && okResize(colInCheckedRow, numCol);
+    }
+
+    // returns whether the row is checked
+    bool isChecked(HighsInt row) const { return rowChecked[row]; }
+
+    // marks the row as checked and sets the indicators of the columns of the
+    // row vector
+    template <typename RowStorageFormat>
+    void setChecked(HighsInt row,
+                    const HighsMatrixSlice<RowStorageFormat>& rowVector) {
+      rowChecked[row] = true;
+      for (const auto& nz : rowVector) colInCheckedRow[nz.index()] = true;
+    }
+
+    // resets the row's mark; the indicators of its columns are kept
+    void resetRow(HighsInt row) { rowChecked[row] = false; }
+
+    // if the column's indicator is set, resets the marks of the rows of the
+    // column vector and clears the indicator
+    template <typename ColStorageFormat>
+    void resetCol(HighsInt col,
+                  const HighsMatrixSlice<ColStorageFormat>& colVector) {
+      if (!colInCheckedRow[col]) return;
+      for (const auto& nz : colVector) rowChecked[nz.index()] = false;
+      colInCheckedRow[col] = false;
+    }
+
+    // appends a column that is in no checked row
+    void addCol() { colInCheckedRow.push_back(false); }
+
+    // renumbers rows and columns (-1 for deleted ones) as in shrinkProblem
+    void shrink(const std::vector<HighsInt>& newRowIndex,
+                const std::vector<HighsInt>& newColIndex, HighsInt numRow,
+                HighsInt numCol) {
+      // the new indices are not larger than the old ones
+      for (size_t i = 0; i != newRowIndex.size(); ++i)
+        if (newRowIndex[i] != -1) rowChecked[newRowIndex[i]] = rowChecked[i];
+      rowChecked.resize(numRow);
+      for (size_t i = 0; i != newColIndex.size(); ++i)
+        if (newColIndex[i] != -1)
+          colInCheckedRow[newColIndex[i]] = colInCheckedRow[i];
+      colInCheckedRow.resize(numCol);
+    }
+  };
+
+  // single equations already handled by dual fixing
+  SingleEquationChecks singleEquationChecks;
 
   std::vector<uint16_t> numProbes;
 
@@ -139,10 +204,6 @@ class HPresolve {
   // counters for number of deleted rows and columns
   HighsInt numDeletedRows;
   HighsInt numDeletedCols;
-
-  // number of rows with singleEquationChecked set, so that marking a changed
-  // column can skip clearing the flags of its rows when none is set
-  HighsInt numSingleEquationChecked;
 
   // store old problem sizes to compute percentage reductions in
   // presolve loop
@@ -198,8 +259,6 @@ class HPresolve {
 
   void markChangedCol(HighsInt col);
 
-  bool resetSingleEquationChecked(HighsInt row);
-
   double getMaxAbsColVal(HighsInt col) const;
 
   double getMaxAbsRowVal(HighsInt row) const;
@@ -224,6 +283,9 @@ class HPresolve {
   void resetRowDualImpliedBounds(HighsInt row, HighsInt col = -1);
 
   void resetColImpliedBoundsDerivedFromRow(HighsInt row);
+
+  void resetColImpliedBoundsDerivedFromRowSide(HighsInt row, bool isLowerSide,
+                                               HighsInt skipCol = -1);
 
   void resetRowDualImpliedBoundsDerivedFromCol(HighsInt col);
 
@@ -277,7 +339,11 @@ class HPresolve {
 
   bool isImpliedEquationAtLower(HighsInt row) const;
 
+  bool isImpliedEquationAtLower(HighsInt row, double implDualLower) const;
+
   bool isImpliedEquationAtUpper(HighsInt row) const;
+
+  bool isImpliedEquationAtUpper(HighsInt row, double implDualUpper) const;
 
   StatusResult isImpliedIntegral(HighsInt col);
 
@@ -385,7 +451,8 @@ class HPresolve {
   Result scaleMIP(HighsPostsolveStack& postsolve_stack);
 
   Result applyConflictGraphSubstitutions(HighsPostsolveStack& postsolve_stack,
-                                         HighsInt& numDelCol);
+                                         HighsInt& numDelCol,
+                                         HighsDomain* domain = nullptr);
 
   Result fastPresolveLoop(HighsPostsolveStack& postsolve_stack);
 
@@ -603,6 +670,7 @@ class HPresolve {
   Result presolveRuleTestParallelRowsAndCols(
       HighsPostsolveStack& postsolve_stack);
   Result presolveRuleTestProbing(HighsPostsolveStack& postsolve_stack);
+  Result presolveRuleTestEnumeration(HighsPostsolveStack& postsolve_stack);
   Result presolveRuleTestFourierMotzkin(HighsPostsolveStack& postsolve_stack);
   Result presolveRuleTestAggregator(HighsPostsolveStack& postsolve_stack);
   Result presolveTestTransformColumn(HighsPostsolveStack& postsolve_stack,

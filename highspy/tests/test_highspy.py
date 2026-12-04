@@ -138,10 +138,10 @@ class TestHighsPy(unittest.TestCase):
 
     def test_version(self):
         h = self.get_basic_model()
-        self.assertEqual(h.version(), "1.16.0")
+        self.assertEqual(h.version(), "1.16.1")
         self.assertEqual(h.versionMajor(), 1)
         self.assertEqual(h.versionMinor(), 16)
-        self.assertEqual(h.versionPatch(), 0)
+        self.assertEqual(h.versionPatch(), 1)
 
     def test_basics(self):
         h = self.get_basic_model()
@@ -366,6 +366,16 @@ class TestHighsPy(unittest.TestCase):
         h.setOptionValue("time_limit", 2.7)
         [_status, value] = h.getOptionValue("time_limit")
         self.assertAlmostEqual(float(value), 2.7)
+
+    def test_thread_scheduler_num_threads(self):
+        highspy.Highs.resetThreadScheduler(True)
+        self.assertEqual(highspy.Highs.getThreadSchedulerNumThreads(), 0)
+        h = self.get_basic_model()
+        h.setOptionValue("threads", 2)
+        self.assertEqual(h.run(), highspy.HighsStatus.kOk)
+        self.assertEqual(highspy.Highs.getThreadSchedulerNumThreads(), 2)
+        highspy.Highs.resetThreadScheduler(True)
+        self.assertEqual(highspy.Highs.getThreadSchedulerNumThreads(), 0)
 
     def test_clear(self):
         h = self.get_basic_model()
@@ -1425,6 +1435,7 @@ class TestHighsPy(unittest.TestCase):
         h.cbLogging += chk_callback
         h.cbSimplexInterrupt += do_nothing
         h.cbIpmInterrupt += do_nothing
+        h.cbPdlpInterrupt += do_nothing
         h.cbMipSolution += do_nothing
         h.cbMipImprovingSolution += do_nothing
         h.cbMipLogging += do_nothing
@@ -1451,6 +1462,7 @@ class TestHighsPy(unittest.TestCase):
         h.cbLogging -= chk_callback
         h.cbSimplexInterrupt -= do_nothing
         h.cbIpmInterrupt -= do_nothing
+        h.cbPdlpInterrupt -= do_nothing
         h.cbMipSolution -= do_nothing
         h.cbMipImprovingSolution -= do_nothing
         h.cbMipLogging -= do_nothing
@@ -1482,6 +1494,7 @@ class TestHighsPy(unittest.TestCase):
         self.assertRaises(HighsError, lambda: h.__setattr__("cbLogging", None))
         self.assertRaises(HighsError, lambda: h.__setattr__("cbSimplexInterrupt", None))
         self.assertRaises(HighsError, lambda: h.__setattr__("cbIpmInterrupt", None))
+        self.assertRaises(HighsError, lambda: h.__setattr__("cbPdlpInterrupt", None))
         self.assertRaises(HighsError, lambda: h.__setattr__("cbMipSolution", None))
         self.assertRaises(HighsError, lambda: h.__setattr__("cbMipImprovingSolution", None))
         self.assertRaises(HighsError, lambda: h.__setattr__("cbMipLogging", None))
@@ -1534,15 +1547,20 @@ class TestHighsPy(unittest.TestCase):
             self.assertEqual(e.data_in.user_solution[8], highspy.kHighsUndefined)
             e.data_in.user_has_solution = False
 
-            # set subset partial without index
+            # a dense solution must have one value per column
+            self.assertEqual(e.data_in.setSolution([0.0, 0.0]), highspy.HighsStatus.kError)
+            self.assertEqual(e.data_in.user_has_solution, False)
+
+            # set partial without index, padding with kHighsUndefined
             # note: we're setting a sub-optimal feasible solution here
-            self.assertEqual(e.data_in.setSolution([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, highspy.kHighsUndefined, 0.0]), highspy.HighsStatus.kOk)
+            undefined_tail = [highspy.kHighsUndefined] * (N * N - 8)
+            self.assertEqual(e.data_in.setSolution([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, highspy.kHighsUndefined, 0.0] + undefined_tail), highspy.HighsStatus.kOk)
             self.assertEqual(e.data_in.repairSolution(), highspy.HighsStatus.kOk)
             self.assertEqual(list(e.data_in.user_solution[0:8]), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])
             self.assertEqual(e.data_in.user_has_solution, True)
 
-            # set partial solution with fractional value
-            self.assertEqual(e.data_in.setSolution([0.0, 0.5]), highspy.HighsStatus.kOk)
+            # set partial solution with fractional value: kept, with a warning
+            self.assertEqual(e.data_in.setSolution([0.0, 0.5] + [highspy.kHighsUndefined] * (N * N - 2)), highspy.HighsStatus.kWarning)
             self.assertEqual(e.data_in.repairSolution(), highspy.HighsStatus.kError)
 
         # verify partial solution
@@ -1553,7 +1571,8 @@ class TestHighsPy(unittest.TestCase):
         h.cbMipUserSolution += lambda e: self.assertEqual(e.data_in.setSolution(sol), highspy.HighsStatus.kOk)
 
         h.clearSolver()
-        h.solve()
+        # an assertion failing in a callback makes solve() return kError
+        self.assertEqual(h.solve(), highspy.HighsStatus.kOk)
         self.assertEqual(check_called[0], True)
 
     def test_releaseMemory(self):
@@ -1906,6 +1925,28 @@ class TestHighsLinearExpressionPy(unittest.TestCase):
         self.assertRaises(HighsError, lambda: x >= self.h)  # type: ignore[operator]
         self.assertRaises(HighsError, lambda: x + 4 >= self.h)  # type: ignore[operator]
         self.assertRaises(HighsError, lambda: x + 4 >= (y <= 2))
+
+    def test_chain_mismatch_error_message(self):
+        # issue #3602: the error explains the rule, shows both sides as compared, and how to fix it
+        x, y, z = self.x[:3]
+
+        def message(make_chain):
+            with self.assertRaises(HighsError) as ctx:
+                make_chain()
+            return str(ctx.exception)
+
+        msg = message(lambda: 2 * x + 0.1 * y <= z <= x + x + 0.1 * y + 5)
+        self.assertTrue(msg.startswith("Mismatched variables in chain comparison"))
+        self.assertIn("compared in floating point", msg)
+        self.assertIn("Move the variables into the middle term", msg)
+
+        msg = message(lambda: 2 * x + 0.1 * y <= z <= 2 * x + 0.2 * y + 5)
+        self.assertIn(
+            f"lhs has `2.0*v{x.index} + 0.1*v{y.index}` and rhs has `2.0*v{x.index} + 0.2*v{y.index}`", msg
+        )
+
+        msg = message(lambda: x <= y <= 1)
+        self.assertIn(f"lhs has `1.0*v{x.index}` and rhs has `no variables`", msg)
 
     def test_chain_inequality(self):
         x, y, _z = self.x[0:3]
@@ -2601,3 +2642,11 @@ class TestHighsPyPackaging(unittest.TestCase):
         """A libhighs in the wheel can be swapped with another package's copy, e.g. OR-Tools"""
         package_dir = Path(highspy.__file__).parent
         self.assertEqual(sorted(p.name for p in package_dir.glob("libhighs*")), [])
+
+    @unittest.skipIf(platform == "win32", "DLLs only export marked symbols")
+    def test_core_does_not_export_highs_symbols(self):
+        """Exported HiGHS symbols can be merged with another HiGHS in the process (#2453)"""
+        import ctypes
+
+        core = ctypes.CDLL(highspy._core.__file__)
+        self.assertFalse(hasattr(core, "Highs_create"))

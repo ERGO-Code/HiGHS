@@ -177,7 +177,8 @@ bool HPresolve::okSetupPresolveDataStructures() {
     if (!okResize(colDeleted, model->num_col_)) return false;
     if (!okReserve(changedColIndices, model->num_col_)) return false;
     if (!okReserve(liftingOpportunities, model->num_row_)) return false;
-    if (!okResize(singleEquationChecked, model->num_row_)) return false;
+    if (!singleEquationChecks.resize(model->num_row_, model->num_col_))
+      return false;
     return true;
   };
 
@@ -190,9 +191,6 @@ bool HPresolve::okSetupPresolveDataStructures() {
   // call to shrinkProblem
   numDeletedCols = 0;
   numDeletedRows = 0;
-  // number of equations checked by the single-equation extension of dual
-  // fixing
-  numSingleEquationChecked = 0;
   // Need to reset current number of deleted rows and columns in logging
   analysis_.resetNumDeleted();
 
@@ -349,19 +347,29 @@ bool HPresolve::yieldsImpliedUpperBound(HighsInt row, double val) const {
 }
 
 bool HPresolve::isImpliedEquationAtLower(HighsInt row) const {
-  // if the implied lower bound on a row dual is strictly positive then the row
-  // is an implied equation (using its lower bound) due to complementary
-  // slackness
+  return isImpliedEquationAtLower(row, implRowDualLower[row]);
+}
+
+bool HPresolve::isImpliedEquationAtLower(HighsInt row,
+                                         double implDualLower) const {
+  // if the given implied lower bound on a row dual is strictly positive then
+  // the row is an implied equation (using its lower bound) due to
+  // complementary slackness
   return model->row_lower_[row] != -kHighsInf &&
-         implRowDualLower[row] > options->dual_feasibility_tolerance;
+         implDualLower > options->dual_feasibility_tolerance;
 }
 
 bool HPresolve::isImpliedEquationAtUpper(HighsInt row) const {
-  // if the implied upper bound on a row dual is strictly negative then the row
-  // is an implied equation (using its upper bound) due to complementary
-  // slackness
+  return isImpliedEquationAtUpper(row, implRowDualUpper[row]);
+}
+
+bool HPresolve::isImpliedEquationAtUpper(HighsInt row,
+                                         double implDualUpper) const {
+  // if the given implied upper bound on a row dual is strictly negative then
+  // the row is an implied equation (using its upper bound) due to
+  // complementary slackness
   return model->row_upper_[row] != kHighsInf &&
-         implRowDualUpper[row] < -options->dual_feasibility_tolerance;
+         implDualUpper < -options->dual_feasibility_tolerance;
 }
 
 void HPresolve::chooseRules() {
@@ -618,7 +626,7 @@ void HPresolve::markChangedRow(HighsInt row) {
     changedRowIndices.push_back(row);
     changedRowFlag[row] = true;
   }
-  resetSingleEquationChecked(row);
+  singleEquationChecks.resetRow(row);
 }
 
 void HPresolve::markChangedCol(HighsInt col) {
@@ -626,17 +634,7 @@ void HPresolve::markChangedCol(HighsInt col) {
     changedColIndices.push_back(col);
     changedColFlag[col] = true;
   }
-  for (const auto& nz : getColumnVector(col))
-    if (!resetSingleEquationChecked(nz.index())) break;
-}
-
-bool HPresolve::resetSingleEquationChecked(HighsInt row) {
-  // clears the flag of the row and returns whether any row is still flagged
-  if (singleEquationChecked[row]) {
-    singleEquationChecked[row] = false;
-    --numSingleEquationChecked;
-  }
-  return numSingleEquationChecked > 0;
+  singleEquationChecks.resetCol(col, getColumnVector(col));
 }
 
 double HPresolve::getMaxAbsColVal(HighsInt col) const {
@@ -878,9 +876,39 @@ void HPresolve::resetColImpliedBoundsDerivedFromRow(HighsInt row) {
   std::set<HighsInt> affectedCols;
   affectedCols.swap(colImplSourceByRow[row]);
   for (const HighsInt& col : affectedCols) {
+    // the implied bounds may already have been reset in a cascade of an
+    // earlier reset in this loop
+    if (colLowerSource[col] != row && colUpperSource[col] != row) continue;
     // set implied bounds to infinite values if they were deduced from the
     // given row
     resetColImpliedBounds(col, row);
+  }
+}
+
+void HPresolve::resetColImpliedBoundsDerivedFromRowSide(HighsInt row,
+                                                        bool isLowerSide,
+                                                        HighsInt skipCol) {
+  // the lower (upper) side of a row, row_lower <= sum_j a_ij x_j (sum_j a_ij
+  // x_j <= row_upper), yields lower (upper) bounds on x_j for positive
+  // coefficients and upper (lower) bounds for negative coefficients, using the
+  // maximal (minimal) activity of the other columns. when this activity is
+  // relaxed because the bound of the column skipCol is relaxed, the implied
+  // column bounds derived from this side are reset. this also holds for an
+  // implied equation, which uses the same activity with the other row bound.
+  // the implied bounds of skipCol do not depend on its own bound and remain
+  // valid. a relaxed row bound is not handled here, since for an implied
+  // equation it affects both sides of the row.
+  if (colImplSourceByRow[row].empty()) return;
+  // walk the row rather than colImplSourceByRow[row], since the sign of the
+  // coefficient is needed
+  for (const HighsSliceNonzero& nonzero : getRowVector(row)) {
+    HighsInt col = nonzero.index();
+    if (col == skipCol) continue;
+    if ((nonzero.value() > 0) == isLowerSide) {
+      if (colLowerSource[col] == row) changeImplColLower(col, -kHighsInf, -1);
+    } else {
+      if (colUpperSource[col] == row) changeImplColUpper(col, kHighsInf, -1);
+    }
   }
 }
 
@@ -891,6 +919,10 @@ void HPresolve::resetRowDualImpliedBoundsDerivedFromCol(HighsInt col) {
   std::set<HighsInt> affectedRows;
   affectedRows.swap(implRowDualSourceByCol[col]);
   for (const HighsInt& row : affectedRows) {
+    // the implied bounds may already have been reset in a cascade of an
+    // earlier reset in this loop
+    if (rowDualLowerSource[row] != col && rowDualUpperSource[row] != col)
+      continue;
     // set implied bounds to infinite values if they were deduced from the
     // given column
     resetRowDualImpliedBounds(row, col);
@@ -927,33 +959,26 @@ void HPresolve::resetRowDualImpliedBoundsIfDualSideLost(HighsInt col,
 void HPresolve::matrixNonZeroChanged(HighsInt row, HighsInt col, double oldCoef,
                                      double newCoef, bool rowIsDeleted,
                                      bool colIsDeleted) {
-  if (!colIsDeleted) {
-    // update dual activity; relaxed activity bound invalidates derived implied
-    // bounds
-    if (!impliedDualRowBounds.implBndsValidAfterCoefChange(col, row, oldCoef,
-                                                           newCoef))
-      resetRowDualImpliedBoundsDerivedFromCol(col);
-    // not relaxed; only reset if sourced from this column
-    else if (rowDualLowerSource[row] == col || rowDualUpperSource[row] == col)
-      resetRowDualImpliedBounds(row, col);
-  } else {
-    // col is deleted; unconditionally reset derived implied bounds
-    resetRowDualImpliedBoundsDerivedFromCol(col);
-  }
+  // update the dual and the primal activity first, since the resets below may
+  // change implied bounds in a cascade (primal and dual), which requires
+  // activities that are consistent with the modified matrix. a deleted column
+  // (row) or a relaxed activity bound invalidates all derived implied bounds
+  const bool resetAllDerivedFromCol =
+      colIsDeleted || !impliedDualRowBounds.implBndsValidAfterCoefChange(
+                          col, row, oldCoef, newCoef);
+  const bool resetAllDerivedFromRow =
+      rowIsDeleted || !impliedRowBounds.implBndsValidAfterCoefChange(
+                          row, col, oldCoef, newCoef);
 
-  if (!rowIsDeleted) {
-    // update primal activity; relaxed activity bound invalidates derived
-    // implied bounds
-    if (!impliedRowBounds.implBndsValidAfterCoefChange(row, col, oldCoef,
-                                                       newCoef))
-      resetColImpliedBoundsDerivedFromRow(row);
-    // not relaxed; only reset if sourced from this row
-    else if (colLowerSource[col] == row || colUpperSource[col] == row)
-      resetColImpliedBounds(col, row);
-  } else {
-    // row is deleted; unconditionally reset derived implied bounds
-    resetColImpliedBoundsDerivedFromRow(row);
-  }
+  if (resetAllDerivedFromCol) resetRowDualImpliedBoundsDerivedFromCol(col);
+  // not relaxed; only reset if sourced from this column
+  else if (rowDualLowerSource[row] == col || rowDualUpperSource[row] == col)
+    resetRowDualImpliedBounds(row, col);
+
+  if (resetAllDerivedFromRow) resetColImpliedBoundsDerivedFromRow(row);
+  // not relaxed; only reset if sourced from this row
+  else if (colLowerSource[col] == row || colUpperSource[col] == row)
+    resetColImpliedBounds(col, row);
 
   // modifications to row invalidate lifting opportunities
   clearLiftingOpportunities(row);
@@ -985,7 +1010,8 @@ void HPresolve::changeRowLower(HighsInt row, double newLower,
   }
 
   // tightening preserves validity of column implied bounds; only reset on
-  // loosening
+  // loosening. all implied bounds derived from the row are reset, since an
+  // implied equation uses the lower bound for both sides of the row
   if (newLower < oldLower) resetColImpliedBoundsDerivedFromRow(row);
   if (mipsolver != nullptr) mipsolver->mipdata_->implications.rowModified(row);
   markChangedRow(row);
@@ -1014,7 +1040,8 @@ void HPresolve::changeRowUpper(HighsInt row, double newUpper,
   }
 
   // tightening preserves validity of column implied bounds; only reset on
-  // loosening
+  // loosening. all implied bounds derived from the row are reset, since an
+  // implied equation uses the upper bound for both sides of the row
   if (newUpper > oldUpper) resetColImpliedBoundsDerivedFromRow(row);
   if (mipsolver != nullptr) mipsolver->mipdata_->implications.rowModified(row);
   markChangedRow(row);
@@ -1150,7 +1177,6 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
         if (have_row_names)
           model->row_names_[newRowIndex[i]] = std::move(model->row_names_[i]);
         changedRowFlag[newRowIndex[i]] = changedRowFlag[i];
-        singleEquationChecked[newRowIndex[i]] = singleEquationChecked[i];
       }
     }
   }
@@ -1204,7 +1230,8 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   rowsizeSingleton.resize(model->num_row_);
   if (have_row_names) model->row_names_.resize(model->num_row_);
   changedRowFlag.resize(model->num_row_);
-  singleEquationChecked.resize(model->num_row_);
+  singleEquationChecks.shrink(newRowIndex, newColIndex, model->num_row_,
+                              model->num_col_);
 
   numDeletedRows = 0;
   postsolve_stack.compressIndexMaps(newRowIndex, newColIndex);
@@ -1325,8 +1352,12 @@ void HPresolve::addToMatrix(const HighsInt row, const HighsInt col,
     if (std::abs(sum) <= options->small_matrix_value) {
       unlink(pos);
     } else {
-      matrixNonZeroChanged(row, col, Avalue[pos], sum, false, false);
+      // store the new coefficient before the activities are updated, since
+      // the resets in matrixNonZeroChanged may update implied bounds in a
+      // cascade, which requires the modified matrix
+      const double oldCoef = Avalue[pos];
       Avalue[pos] = sum;
+      matrixNonZeroChanged(row, col, oldCoef, sum, false, false);
     }
   }
 }
@@ -1380,7 +1411,7 @@ bool HPresolve::addToMatrix(
   // initialise flags
   if (!okResize(changedRowFlag, model->num_row_, uint8_t{0})) return false;
   if (!okResize(rowDeleted, model->num_row_, uint8_t{0})) return false;
-  if (!okResize(singleEquationChecked, model->num_row_, uint8_t{0}))
+  if (!singleEquationChecks.resize(model->num_row_, model->num_col_))
     return false;
 
   // initialise row names
@@ -1461,7 +1492,7 @@ void HPresolve::markRowDeleted(HighsInt row) {
   changedRowFlag[row] = true;
   rowDeleted[row] = true;
   ++numDeletedRows;
-  resetSingleEquationChecked(row);
+  singleEquationChecks.resetRow(row);
 }
 
 void HPresolve::markColDeleted(HighsInt col) {
@@ -1485,10 +1516,6 @@ HPresolve::Result HPresolve::changeColUpper(HighsInt col, double newUpper) {
   double oldUpper = model->col_upper_[col];
   model->col_upper_[col] = newUpper;
 
-  // a tighter upper bound may no longer be strictly implied; then the <= side
-  // of the dual constraint is lost
-  resetRowDualImpliedBoundsIfDualSideLost(col, false);
-
   HPRESOLVE_CHECKED_CALL(checkColBounds(col));
 
   for (const HighsSliceNonzero& nonzero : getColumnVector(col)) {
@@ -1496,6 +1523,22 @@ HPresolve::Result HPresolve::changeColUpper(HighsInt col, double newUpper) {
                                      oldUpper);
     markChangedRow(nonzero.index());
   }
+
+  // the following resets are done after the primal activities are updated,
+  // since they may change the implied bounds of this column in a cascade
+
+  // a relaxed upper bound increases (decreases) the maximal (minimal) activity
+  // of the row for a positive (negative) coefficient, which invalidates the
+  // implied bounds of the other columns derived from the lower (upper) side of
+  // the row
+  if (newUpper > oldUpper)
+    for (const HighsSliceNonzero& nonzero : getColumnVector(col))
+      resetColImpliedBoundsDerivedFromRowSide(nonzero.index(),
+                                              nonzero.value() > 0, col);
+
+  // a tighter upper bound may no longer be strictly implied; then the <= side
+  // of the dual constraint is lost
+  resetRowDualImpliedBoundsIfDualSideLost(col, false);
   if (mipsolver != nullptr &&
       model->col_lower_[col] == model->col_upper_[col]) {
     HPRESOLVE_CHECKED_CALL(
@@ -1513,10 +1556,6 @@ HPresolve::Result HPresolve::changeColLower(HighsInt col, double newLower) {
   double oldLower = model->col_lower_[col];
   model->col_lower_[col] = newLower;
 
-  // a tighter lower bound may no longer be strictly implied; then the >= side
-  // of the dual constraint is lost
-  resetRowDualImpliedBoundsIfDualSideLost(col, true);
-
   HPRESOLVE_CHECKED_CALL(checkColBounds(col));
 
   for (const HighsSliceNonzero& nonzero : getColumnVector(col)) {
@@ -1524,6 +1563,22 @@ HPresolve::Result HPresolve::changeColLower(HighsInt col, double newLower) {
                                      oldLower);
     markChangedRow(nonzero.index());
   }
+
+  // the following resets are done after the primal activities are updated,
+  // since they may change the implied bounds of this column in a cascade
+
+  // a relaxed lower bound decreases (increases) the minimal (maximal) activity
+  // of the row for a positive (negative) coefficient, which invalidates the
+  // implied bounds of the other columns derived from the upper (lower) side of
+  // the row
+  if (newLower < oldLower)
+    for (const HighsSliceNonzero& nonzero : getColumnVector(col))
+      resetColImpliedBoundsDerivedFromRowSide(nonzero.index(),
+                                              nonzero.value() < 0, col);
+
+  // a tighter lower bound may no longer be strictly implied; then the >= side
+  // of the dual constraint is lost
+  resetRowDualImpliedBoundsIfDualSideLost(col, true);
   if (mipsolver != nullptr &&
       model->col_lower_[col] == model->col_upper_[col]) {
     HPRESOLVE_CHECKED_CALL(
@@ -1550,9 +1605,19 @@ HPresolve::Result HPresolve::checkColBounds(HighsInt col, bool* isFixed) {
   assert(!colDeleted[col]);
   double boundDiff = model->col_upper_[col] - model->col_lower_[col];
   if (isFixed != nullptr) *isFixed = false;
-  if (boundDiff <= primal_feastol &&
-      (boundDiff <= options->small_matrix_value ||
-       getMaxAbsColVal(col) * boundDiff <= primal_feastol)) {
+  // With reference to #3768, fixing variables by rounding like this
+  //
+  // if (boundDiff <= primal_feastol &&
+  //    (boundDiff <= options->small_matrix_value ||
+  //     getMaxAbsColVal(col) * boundDiff <= primal_feastol)) {
+  //
+  // can lead to a feasible MIP being declared infeasible as a
+  // near-fixed column removed at a bound moves its rows, and such
+  // moves add up
+  //
+  // Requiring the bound difference to be non-positive cannot be
+  // incorrect. It just fixes fewer variables
+  if (boundDiff <= 0) {
     // check for primal infeasibility
     if (boundDiff < -primal_feastol) return Result::kPrimalInfeasible;
     // check for unboundedness
@@ -1620,24 +1685,25 @@ void HPresolve::changeImplColUpper(HighsInt col, double newUpper,
   // update implied bound
   implColUpper[col] = newUpper;
 
-  // if the implied upper bound was relaxed, the upper bound may no longer be
-  // strictly implied; then the <= side of the dual constraint is lost
-  resetRowDualImpliedBoundsIfDualSideLost(col, false);
+  // update the primal activities unless the old and the new implied bound are
+  // not better than the upper bound
+  if (newImpliedFree ||
+      std::min(oldImplUpper, newUpper) < model->col_upper_[col]) {
+    for (const HighsSliceNonzero& nonzero : getColumnVector(col)) {
+      impliedRowBounds.updatedImplVarUpper(
+          nonzero.index(), col, nonzero.value(), oldImplUpper, oldUpperSource);
+      if (newImpliedFree && isDualImpliedFree(nonzero.index()))
+        substitutionOpportunities.emplace_back(nonzero.index(), col);
 
-  // if the old and the new implied bound are not better than the upper bound,
-  // nothing needs to be updated
-  if (!newImpliedFree &&
-      std::min(oldImplUpper, newUpper) >= model->col_upper_[col])
-    return;
-
-  for (const HighsSliceNonzero& nonzero : getColumnVector(col)) {
-    impliedRowBounds.updatedImplVarUpper(nonzero.index(), col, nonzero.value(),
-                                         oldImplUpper, oldUpperSource);
-    if (newImpliedFree && isDualImpliedFree(nonzero.index()))
-      substitutionOpportunities.emplace_back(nonzero.index(), col);
-
-    markChangedRow(nonzero.index());
+      markChangedRow(nonzero.index());
+    }
   }
+
+  // if the implied upper bound was relaxed, the upper bound may no longer be
+  // strictly implied; then the <= side of the dual constraint is lost. this is
+  // done after the primal activities are updated, since the reset may change
+  // the implied column bounds again
+  resetRowDualImpliedBoundsIfDualSideLost(col, false);
 }
 
 void HPresolve::changeImplColLower(HighsInt col, double newLower,
@@ -1668,24 +1734,25 @@ void HPresolve::changeImplColLower(HighsInt col, double newLower,
   // update implied bound
   implColLower[col] = newLower;
 
-  // if the implied lower bound was relaxed, the lower bound may no longer be
-  // strictly implied; then the >= side of the dual constraint is lost
-  resetRowDualImpliedBoundsIfDualSideLost(col, true);
+  // update the primal activities unless the old and the new implied bound are
+  // not better than the lower bound
+  if (newImpliedFree ||
+      std::max(oldImplLower, newLower) > model->col_lower_[col]) {
+    for (const HighsSliceNonzero& nonzero : getColumnVector(col)) {
+      impliedRowBounds.updatedImplVarLower(
+          nonzero.index(), col, nonzero.value(), oldImplLower, oldLowerSource);
+      if (newImpliedFree && isDualImpliedFree(nonzero.index()))
+        substitutionOpportunities.emplace_back(nonzero.index(), col);
 
-  // if the old and the new implied bound are not better than the lower bound,
-  // nothing needs to be updated
-  if (!newImpliedFree &&
-      std::max(oldImplLower, newLower) <= model->col_lower_[col])
-    return;
-
-  for (const HighsSliceNonzero& nonzero : getColumnVector(col)) {
-    impliedRowBounds.updatedImplVarLower(nonzero.index(), col, nonzero.value(),
-                                         oldImplLower, oldLowerSource);
-    if (newImpliedFree && isDualImpliedFree(nonzero.index()))
-      substitutionOpportunities.emplace_back(nonzero.index(), col);
-
-    markChangedRow(nonzero.index());
+      markChangedRow(nonzero.index());
+    }
   }
+
+  // if the implied lower bound was relaxed, the lower bound may no longer be
+  // strictly implied; then the >= side of the dual constraint is lost. this is
+  // done after the primal activities are updated, since the reset may change
+  // the implied column bounds again
+  resetRowDualImpliedBoundsIfDualSideLost(col, true);
 }
 
 void HPresolve::changeImplRowDualUpper(HighsInt row, double newUpper,
@@ -1708,6 +1775,16 @@ void HPresolve::changeImplRowDualUpper(HighsInt row, double newUpper,
   bool newDualImplied =
       !isDualImpliedFree(row) && isDualImpliedLeq(row, newUpper);
 
+  // while the row is an implied equation at its upper bound, implied column
+  // bounds are also derived with the upper bound as the lower side of the row
+  // (see checkUpdateColImpliedBounds). when the row is no longer an implied
+  // equation, these bounds may be invalid and are reset at the end, after the
+  // dual activities are updated, since the reset may change the implied row
+  // dual bounds again
+  bool lostImpliedEquation = !isEquation(row) &&
+                             isImpliedEquationAtUpper(row) &&
+                             !isImpliedEquationAtUpper(row, newUpper);
+
   // remember the source of this upper bound, so that we can correctly identify
   // weak domination
   if (oldUpperSource != originCol) {
@@ -1721,18 +1798,19 @@ void HPresolve::changeImplRowDualUpper(HighsInt row, double newUpper,
   // update implied bound
   implRowDualUpper[row] = newUpper;
 
-  // nothing needs to be updated
-  if (!newDualImplied && std::min(oldImplUpper, newUpper) >= rowDualUpper[row])
-    return;
+  // update the dual activities unless nothing needs to be updated
+  if (newDualImplied || std::min(oldImplUpper, newUpper) < rowDualUpper[row]) {
+    for (const HighsSliceNonzero& nonzero : getRowVector(row)) {
+      impliedDualRowBounds.updatedImplVarUpper(
+          nonzero.index(), row, nonzero.value(), oldImplUpper, oldUpperSource);
+      markChangedCol(nonzero.index());
 
-  for (const HighsSliceNonzero& nonzero : getRowVector(row)) {
-    impliedDualRowBounds.updatedImplVarUpper(
-        nonzero.index(), row, nonzero.value(), oldImplUpper, oldUpperSource);
-    markChangedCol(nonzero.index());
-
-    if (newDualImplied && isImpliedFree(nonzero.index()))
-      substitutionOpportunities.emplace_back(row, nonzero.index());
+      if (newDualImplied && isImpliedFree(nonzero.index()))
+        substitutionOpportunities.emplace_back(row, nonzero.index());
+    }
   }
+
+  if (lostImpliedEquation) resetColImpliedBoundsDerivedFromRow(row);
 }
 
 void HPresolve::changeImplRowDualLower(HighsInt row, double newLower,
@@ -1755,6 +1833,16 @@ void HPresolve::changeImplRowDualLower(HighsInt row, double newLower,
   bool newDualImplied =
       !isDualImpliedFree(row) && isDualImpliedGeq(row, newLower);
 
+  // while the row is an implied equation at its lower bound, implied column
+  // bounds are also derived with the lower bound as the upper side of the row
+  // (see checkUpdateColImpliedBounds). when the row is no longer an implied
+  // equation, these bounds may be invalid and are reset at the end, after the
+  // dual activities are updated, since the reset may change the implied row
+  // dual bounds again
+  bool lostImpliedEquation = !isEquation(row) &&
+                             isImpliedEquationAtLower(row) &&
+                             !isImpliedEquationAtLower(row, newLower);
+
   // remember the source of this lower bound, so that we can correctly identify
   // weak domination
   if (oldLowerSource != originCol) {
@@ -1768,18 +1856,19 @@ void HPresolve::changeImplRowDualLower(HighsInt row, double newLower,
   // update implied bound
   implRowDualLower[row] = newLower;
 
-  // nothing needs to be updated
-  if (!newDualImplied && std::max(oldImplLower, newLower) <= rowDualLower[row])
-    return;
+  // update the dual activities unless nothing needs to be updated
+  if (newDualImplied || std::max(oldImplLower, newLower) > rowDualLower[row]) {
+    for (const HighsSliceNonzero& nonzero : getRowVector(row)) {
+      impliedDualRowBounds.updatedImplVarLower(
+          nonzero.index(), row, nonzero.value(), oldImplLower, oldLowerSource);
+      markChangedCol(nonzero.index());
 
-  for (const HighsSliceNonzero& nonzero : getRowVector(row)) {
-    impliedDualRowBounds.updatedImplVarLower(
-        nonzero.index(), row, nonzero.value(), oldImplLower, oldLowerSource);
-    markChangedCol(nonzero.index());
-
-    if (newDualImplied && isImpliedFree(nonzero.index()))
-      substitutionOpportunities.emplace_back(row, nonzero.index());
+      if (newDualImplied && isImpliedFree(nonzero.index()))
+        substitutionOpportunities.emplace_back(row, nonzero.index());
+    }
   }
+
+  if (lostImpliedEquation) resetColImpliedBoundsDerivedFromRow(row);
 }
 
 HPresolve::Result HPresolve::scaleMIP(HighsPostsolveStack& postsolve_stack) {
@@ -2108,11 +2197,8 @@ void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
   rowDualLower[row] /= std::copysign(1.0, scale);
   rowDualUpper[row] /= std::copysign(1.0, scale);
 
-  for (size_t j = 0; j < rowpositions.size(); ++j) {
+  for (size_t j = 0; j < rowpositions.size(); ++j)
     Avalue[rowpositions[j]] *= scale;
-    if (std::abs(Avalue[rowpositions[j]]) <= options->small_matrix_value)
-      unlink(rowpositions[j]);
-  }
 
   impliedRowBounds.sumScaled(row, scale);
   if (scale < 0) {
@@ -2122,13 +2208,20 @@ void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
     std::swap(model->row_lower_[row], model->row_upper_[row]);
   }
 
+  // remove tiny coefficients only after the row is completely scaled, since
+  // removing a non-zero updates the activities with the scaled coefficient
+  for (size_t j = 0; j < rowpositions.size(); ++j)
+    if (std::abs(Avalue[rowpositions[j]]) <= options->small_matrix_value)
+      unlink(rowpositions[j]);
+
+  // rounding the sides of a row with integral coefficients changes the row
+  // bounds of the scaled row (and may relax them within the tolerance), which
+  // is done using the utilities to keep the implied bounds consistent
   if (integral) {
     if (model->row_upper_[row] != kHighsInf)
-      model->row_upper_[row] =
-          std::floor(model->row_upper_[row] + primal_feastol);
+      changeRowUpper(row, std::floor(model->row_upper_[row] + primal_feastol));
     if (model->row_lower_[row] != -kHighsInf)
-      model->row_lower_[row] =
-          std::ceil(model->row_lower_[row] - primal_feastol);
+      changeRowLower(row, std::ceil(model->row_lower_[row] - primal_feastol));
   }
 }
 
@@ -2167,8 +2260,6 @@ HPresolve::Result HPresolve::doubletonEq(HighsPostsolveStack& postsolve_stack,
                                          HighsPostsolveStack::RowType rowType) {
   assert(this->allow_rule_[kPresolveRuleDoubletonEquation]);
   const bool logging_on = analysis_.logging_on_;
-  if (logging_on)
-    analysis_.startPresolveRuleLog(kPresolveRuleDoubletonEquation);
   assert(!rowDeleted[row]);
   assert(rowsize[row] == 2);
   assert(isEquation(row));
@@ -2261,6 +2352,11 @@ HPresolve::Result HPresolve::doubletonEq(HighsPostsolveStack& postsolve_stack,
       return Result::kPrimalInfeasible;
     rhs = roundRhs;
   }
+
+  // the rule log is only started now, since the returns above do not reduce
+  // the problem
+  if (logging_on)
+    analysis_.startPresolveRuleLog(kPresolveRuleDoubletonEquation);
 
   double oldStayLower = model->col_lower_[staycol];
   double oldStayUpper = model->col_upper_[staycol];
@@ -2366,7 +2462,6 @@ HPresolve::Result HPresolve::singletonRow(HighsPostsolveStack& postsolve_stack,
   SingletonRowResult sr = computeSingletonRowBounds(
       val, model->row_lower_[row], model->row_upper_[row],
       model->col_lower_[col], model->col_upper_[col], primal_feastol,
-      getMaxAbsColVal(col),
       model->integrality_[col] != HighsVarType::kContinuous, lb, ub,
       lowerTightened, upperTightened);
   if (sr == SingletonRowResult::kRedundant) {
@@ -2682,19 +2777,22 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
   double rowUpper = model->row_upper_[row];
   double rowLower = model->row_lower_[row];
 
-  // Handle doubleton equations
+  // row type for the postsolve stack, given the row bounds
+  auto getRowType = [](double lower, double upper) {
+    assert(lower != -kHighsInf || upper != kHighsInf);
+    if (lower == upper) return HighsPostsolveStack::RowType::kEq;
+    if (upper != kHighsInf) return HighsPostsolveStack::RowType::kLeq;
+    return HighsPostsolveStack::RowType::kGeq;
+  };
+
+  // Handle doubleton equations. if the equation cannot be substituted (two
+  // integer columns, neither coefficient divides the other one), the row
+  // presolve continues, e.g. with the gcd substitution below
   if (rowsize[row] == 2 && rowLower == rowUpper &&
       this->allow_rule_[kPresolveRuleDoubletonEquation]) {
-    HighsPostsolveStack::RowType rowType;
-    if (origRowLower == origRowUpper) {
-      rowType = HighsPostsolveStack::RowType::kEq;
-    } else if (origRowUpper != kHighsInf) {
-      rowType = HighsPostsolveStack::RowType::kLeq;
-    } else {
-      assert(origRowLower != -kHighsInf);
-      rowType = HighsPostsolveStack::RowType::kGeq;
-    }
-    return doubletonEq(postsolve_stack, row, rowType);
+    HPRESOLVE_CHECKED_CALL(doubletonEq(postsolve_stack, row,
+                                       getRowType(origRowLower, origRowUpper)));
+    if (rowDeleted[row]) return Result::kOk;
   }
 
   // todo: do additional single row presolve for mip here. It may assume a
@@ -2875,40 +2973,56 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
               options->small_matrix_value);
 
           if (intScale != 0.0 && intScale <= 1e3) {
-            double rhs = rowUpper * intScale;
-            if (fractionality(rhs) > primal_feastol)
-              return Result::kPrimalInfeasible;
+            // integral coefficient of the row scaled by intScale. the stored
+            // row is only scaled after all substitutions, so intScale also
+            // accounts for the divisions by d
+            auto intCoef = [&](HighsInt pos) {
+              return static_cast<int64_t>(
+                  std::abs(std::round(intScale * Avalue[rowpositions[pos]])));
+            };
 
-            rhs = std::round(rhs);
+            // substitute until no candidate is left. each substitution
+            // divides the other coefficients by d > 1, so this terminates
+            std::vector<int64_t> prefixGcd;
+            prefixGcd.reserve(rowpositions.size() + 1);
+            while (true) {
+              // the substitutions shift the row bounds and may remove columns
+              // from the row (also in a cascade of fixings), so the row and its
+              // right hand side are taken from the current model
+              storeRow(row);
+              double rhs = model->row_upper_[row] * intScale;
+              if (fractionality(rhs) > primal_feastol)
+                return Result::kPrimalInfeasible;
 
-            HighsInt x1Cand = -1;
-            int64_t d = 0;
+              rhs = std::round(rhs);
 
-            for (HighsInt i = 0; i < static_cast<HighsInt>(rowpositions.size());
-                 ++i) {
-              int64_t newgcd =
-                  d == 0 ? int64_t(std::abs(
-                               std::round(intScale * Avalue[rowpositions[i]])))
-                         : HighsIntegers::gcd(
-                               std::abs(std::round(intScale *
-                                                   Avalue[rowpositions[i]])),
-                               d);
-              if (newgcd == 1) {
-                // adding this variable would set the gcd to 1, therefore it
-                // must be our candidate x1 for substitution. If another
-                // candidate already exists no reduction is possible except for
-                // scaling the equation
-                if (x1Cand != -1) {
-                  x1Cand = -1;
+              // the candidate x1 for substitution is a column whose coefficient
+              // is coprime to the gcd d > 1 of the other coefficients; this gcd
+              // is the gcd of the prefix gcd before and the suffix gcd after
+              // the column. the last candidate is chosen
+              const HighsInt rowLen =
+                  static_cast<HighsInt>(rowpositions.size());
+              prefixGcd.assign(rowLen + 1, 0);
+              for (HighsInt i = 0; i != rowLen; ++i)
+                prefixGcd[i + 1] = HighsIntegers::gcd(prefixGcd[i], intCoef(i));
+
+              HighsInt x1Cand = -1;
+              int64_t d = 0;
+              int64_t suffixGcd = 0;
+              for (HighsInt i = rowLen - 1; i >= 0; --i) {
+                const int64_t gcdOthers =
+                    HighsIntegers::gcd(prefixGcd[i], suffixGcd);
+                if (gcdOthers > 1 &&
+                    HighsIntegers::gcd(intCoef(i), gcdOthers) == 1) {
+                  x1Cand = i;
+                  d = gcdOthers;
                   break;
                 }
-                x1Cand = i;
-              } else {
-                d = newgcd;
+                suffixGcd = HighsIntegers::gcd(suffixGcd, intCoef(i));
               }
-            }
 
-            if (x1Cand != -1) {
+              if (x1Cand == -1) break;
+
               HighsInt x1Pos = rowpositions[x1Cand];
               HighsInt x1 = Acol[x1Pos];
               double rhs2 = rhs / static_cast<double>(d);
@@ -2963,7 +3077,6 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
                   postsolve_stack.removedFixedCol(
                       x1, fixVal, model->col_cost_[x1], getColumnVector(x1));
                   HPRESOLVE_CHECKED_CALL(removeFixedCol(x1));
-                  rowpositions.erase(rowpositions.begin() + x1Cand);
                 } else {
                   HPRESOLVE_CHECKED_CALL(
                       transformColumn(postsolve_stack, x1, d, b));
@@ -2974,6 +3087,18 @@ HPresolve::Result HPresolve::rowPresolve(HighsPostsolveStack& postsolve_stack,
             }
 
             if (intScale != 1.0) scaleStoredRow(row, intScale, true);
+
+            // the row is not queued again, so a doubleton equation is tried
+            // here. the scaled coefficients stay coprime, so without a
+            // candidate one of them is usually one and the doubleton equation
+            // can be substituted. otherwise, the row presolve continues
+            if (rowsize[row] == 2 &&
+                this->allow_rule_[kPresolveRuleDoubletonEquation]) {
+              HPRESOLVE_CHECKED_CALL(
+                  doubletonEq(postsolve_stack, row,
+                              getRowType(origRowLower, origRowUpper)));
+              if (rowDeleted[row]) return Result::kOk;
+            }
           }
         }
       }

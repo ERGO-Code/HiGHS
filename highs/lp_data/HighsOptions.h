@@ -384,6 +384,7 @@ struct HighsOptionsStruct {
   HighsInt simplex_update_limit;
   HighsInt simplex_min_concurrency;
   HighsInt simplex_max_concurrency;
+  HighsInt simplex_callback_frequency;
 
   std::string log_file;
   // Three bools are deprecated: remove in V2.0
@@ -522,6 +523,7 @@ struct HighsOptionsStruct {
   bool mip_heuristic_run_root_reduced_cost;
   bool mip_heuristic_run_zi_round;
   bool mip_heuristic_run_shifting;
+  bool mip_find_analytic_centre;
   double mip_min_logging_interval;
   std::string mip_lp_solver;
   std::string mip_ipm_solver;
@@ -581,6 +583,7 @@ struct HighsOptionsStruct {
         simplex_update_limit(0),
         simplex_min_concurrency(0),
         simplex_max_concurrency(0),
+        simplex_callback_frequency(0),
         log_file(""),
         write_model_to_file(false),
         write_presolved_model_to_file(false),
@@ -698,6 +701,7 @@ struct HighsOptionsStruct {
         mip_heuristic_run_root_reduced_cost(false),
         mip_heuristic_run_zi_round(false),
         mip_heuristic_run_shifting(false),
+        mip_find_analytic_centre(false),
         mip_min_logging_interval(0.0),
         mip_lp_solver(""),
         mip_ipm_solver(""),
@@ -1007,6 +1011,13 @@ class HighsOptions : public HighsOptionsStruct {
                             kSimplexConcurrencyLimit, kSimplexConcurrencyLimit);
     records.push_back(record_int);
 
+    record_int =
+        new OptionRecordInt("simplex_callback_frequency",
+                            "Frequency of the (per-iteration) simplex callback",
+                            advanced, &simplex_callback_frequency, 1,
+                            kSimplexCallbackFrequencyDefault, kHighsIInf);
+    records.push_back(record_int);
+
     record_bool =
         new OptionRecordBool("output_flag", "Enables or disables solver output",
                              advanced, &output_flag, true);
@@ -1307,6 +1318,13 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_bool);
 
     record_bool = new OptionRecordBool(
+        "mip_find_analytic_centre",
+        "Compute the analytic centre at the root node. If false, centre-based "
+        "variable fixing and the central rounding heuristic are not used",
+        advanced, &mip_find_analytic_centre, true);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
         "mip_allow_cut_separation_at_nodes",
         "Whether cut separation at nodes other than the root node is permitted",
         advanced, &mip_allow_cut_separation_at_nodes, true);
@@ -1346,9 +1364,10 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_string);
 
     record_double = new OptionRecordDouble(
-        "ipm_optimality_tolerance", "IPM optimality tolerance", advanced,
-        &ipm_optimality_tolerance, kMinimumIpmTolerance, kDefaultIpmTolerance,
-        kHighsInf);
+        "ipm_optimality_tolerance",
+        "IPM optimality tolerance: redundant option!", advanced,
+        &ipm_optimality_tolerance, kDefaultOptimalityTolerance,
+        kDefaultOptimalityTolerance, kDefaultOptimalityTolerance);
     records.push_back(record_double);
 
     record_bool = new OptionRecordBool(
@@ -1461,9 +1480,10 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_int);
 
     record_double = new OptionRecordDouble(
-        "pdlp_optimality_tolerance", "PDLP optimality tolerance", advanced,
-        &pdlp_optimality_tolerance, kMinimumKktTolerance, kDefaultKktTolerance,
-        kHighsInf);
+        "pdlp_optimality_tolerance",
+        "PDLP optimality tolerance: redundant option!", advanced,
+        &pdlp_optimality_tolerance, kDefaultOptimalityTolerance,
+        kDefaultOptimalityTolerance, kDefaultOptimalityTolerance);
     records.push_back(record_double);
 
     record_bool = new OptionRecordBool("test_qp_oracle",
@@ -1763,8 +1783,8 @@ class HighsOptions : public HighsOptionsStruct {
     record_double = new OptionRecordDouble(
         "start_crossover_tolerance",
         "Tolerance to be satisfied before IPM crossover will start", advanced,
-        &start_crossover_tolerance, kMinimumIpmTolerance, kDefaultIpmTolerance,
-        kHighsInf);
+        &start_crossover_tolerance, kMinimumOptimalityTolerance,
+        kDefaultOptimalityTolerance, kHighsInf);
     records.push_back(record_double);
 
     record_bool = new OptionRecordBool(

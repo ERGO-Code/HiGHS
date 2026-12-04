@@ -11,6 +11,212 @@
 #include "Highs.h"
 #include "qpsolver/a_asm.hpp"
 
+static void trimSolution(HighsSolution& solution,
+                         std::vector<HighsInt>& trimmed_col_index,
+                         std::vector<HighsInt>& trimmed_row_index) {
+  const double zero_activity_tolerance = 1e-4;
+  trimmed_col_index.clear();
+  for (HighsInt i = 0; i < static_cast<HighsInt>(solution.col_value.size());
+       i++) {
+    double abs_value = fabs(solution.col_value[i]);
+    if (0 < abs_value && abs_value <= zero_activity_tolerance) {
+      trimmed_col_index.push_back(i);
+      solution.col_value[i] = 0;
+    }
+  }
+  trimmed_row_index.clear();
+  for (HighsInt i = 0; i < static_cast<HighsInt>(solution.row_value.size());
+       i++) {
+    double abs_value = fabs(solution.row_value[i]);
+    if (0 < abs_value && abs_value <= zero_activity_tolerance) {
+      trimmed_row_index.push_back(i);
+      solution.row_value[i] = 0;
+    }
+  }
+}
+
+static HighsInt getNumRowInfeasibilities(const Settings& settings,
+                                         const HighsLp& lp,
+                                         HighsSolution& solution) {
+  HighsInt num_row_infeasibilities = 0;
+  assert(lp.a_matrix_.num_col_ == lp.num_col_);
+  assert(lp.a_matrix_.num_row_ == lp.num_row_);
+  lp.a_matrix_.productQuad(solution.row_value, solution.col_value);
+  for (HighsInt i = 0; i < lp.num_row_; i++) {
+    double primal = solution.row_value[i];
+    double lower = lp.row_lower_[i];
+    double upper = lp.row_upper_[i];
+    double infeasibility = 0;
+    if (primal < lower - settings.primal_feasibility_tolerance) {
+      infeasibility = lower - primal;
+    } else if (primal > upper + settings.primal_feasibility_tolerance) {
+      infeasibility = primal - upper;
+    }
+    if (infeasibility > 0) num_row_infeasibilities++;
+  }
+  return num_row_infeasibilities;
+}
+
+static QpModelStatus highsModelStatusToQpModelStatus(
+    const HighsModelStatus highs_model_status) {
+  switch (highs_model_status) {
+    case HighsModelStatus::kOptimal:
+      return QpModelStatus::kNotset;
+    case HighsModelStatus::kInfeasible:
+      return QpModelStatus::kInfeasible;
+    case HighsModelStatus::kTimeLimit:
+      return QpModelStatus::kTimeLimit;
+    case HighsModelStatus::kInterrupt:
+      return QpModelStatus::kInterrupt;
+    default:
+      return QpModelStatus::kError;
+  }
+  return QpModelStatus::kError;
+}
+
+static HighsStatus getUseBasisSolution(const Settings& settings, Highs& highs,
+                                       HighsBasis& use_basis,
+                                       HighsSolution& use_solution,
+                                       QpModelStatus& modelstatus,
+                                       Statistics& stats) {
+  const bool local_logging = false;
+  highs.setOptionValue("output_flag", local_logging);
+  const HighsLp& lp = highs.getLp();
+  HighsStatus status = highs.run();
+  if (status == HighsStatus::kError) {
+    modelstatus = QpModelStatus::kError;
+    return status;
+  }
+
+  HighsModelStatus highs_model_status = highs.getModelStatus();
+  modelstatus = highsModelStatusToQpModelStatus(highs_model_status);
+  stats.phase1_iterations = highs.getInfo().simplex_iteration_count;
+  if (modelstatus != QpModelStatus::kNotset) return HighsStatus::kOk;
+
+  // Should only get here if feasibility problem is solved to
+  // optimality - hence there is a feasible basis
+  assert(highs_model_status == HighsModelStatus::kOptimal);
+
+  // Set the optimal basis and solution as those to be used by default
+  use_basis = highs.getBasis();
+  use_solution = highs.getSolution();
+
+  // Copy the solution and trim it
+  HighsSolution trimmed_solution = use_solution;
+  std::vector<HighsInt> trimmed_col_index;
+  std::vector<HighsInt> trimmed_row_index;
+  trimSolution(trimmed_solution, trimmed_col_index, trimmed_row_index);
+  HighsInt first_num_small_col_nonzero = trimmed_col_index.size();
+  HighsInt first_num_small_row_nonzero = trimmed_row_index.size();
+
+  // If trimming hasn't occurred, return
+  bool trimmed = first_num_small_col_nonzero + first_num_small_row_nonzero;
+  if (!trimmed) return HighsStatus::kOk;
+
+  if (local_logging)
+    printf(
+        "feasibility_highs first solution has %d small col values and %d small "
+        "row values\n",
+        int(first_num_small_col_nonzero), int(first_num_small_row_nonzero));
+  // Determine whether trimming has resulted in row infeasibilities
+  // and, if not, set the trimmed solution to be used and return
+  HighsInt num_row_infeasibilities =
+      getNumRowInfeasibilities(settings, lp, trimmed_solution);
+  if (!num_row_infeasibilities) {
+    use_solution = trimmed_solution;
+    return HighsStatus::kOk;
+  }
+
+  if (local_logging)
+    printf(
+        "feasibility_highs trimmed first solution has %d row infeasibilities\n",
+        int(num_row_infeasibilities));
+
+  // Fix any trimmed columns to zero
+  if (first_num_small_col_nonzero) {
+    std::vector<double> new_bounds(first_num_small_col_nonzero, 0);
+    highs.changeColsBounds(first_num_small_col_nonzero,
+                           trimmed_col_index.data(), new_bounds.data(),
+                           new_bounds.data());
+  }
+  // Fix any trimmed rows to zero
+  if (first_num_small_row_nonzero) {
+    std::vector<double> new_bounds(first_num_small_row_nonzero, 0);
+    highs.changeRowsBounds(first_num_small_row_nonzero,
+                           trimmed_row_index.data(), new_bounds.data(),
+                           new_bounds.data());
+  }
+  // Try to resolve the infeasibilities by solving the problem with
+  // fixed trimmed values
+  status = highs.run();
+  if (status == HighsStatus::kError) {
+    // Return with the original untrimmed solution
+    return HighsStatus::kOk;
+  }
+  stats.phase1_iterations += highs.getInfo().simplex_iteration_count;
+  // If the problem with fixed trimmed values is not solved to
+  // optimality, return with the original untrimmed solution
+  if (highsModelStatusToQpModelStatus(highs.getModelStatus()) !=
+      QpModelStatus::kNotset)
+    return HighsStatus::kOk;
+
+  // Should only get here if feasibility problem with fixed trimmed
+  // values is solved to optimality - hence there is a feasible basis
+  assert(highs_model_status == HighsModelStatus::kOptimal);
+
+  // Get the solution and trim it
+  trimmed_solution = highs.getSolution();
+  trimSolution(trimmed_solution, trimmed_col_index, trimmed_row_index);
+  HighsInt second_num_small_col_nonzero = trimmed_col_index.size();
+  HighsInt second_num_small_row_nonzero = trimmed_row_index.size();
+  trimmed = second_num_small_col_nonzero + second_num_small_row_nonzero;
+  // If (further) trimming hasn't occurred, set the optimal basis and
+  // solution of the problem with fixed trimmed values as those to be
+  // used by default and return
+  if (!trimmed) {
+    use_basis = highs.getBasis();
+    use_solution = highs.getSolution();
+    modelstatus = highsModelStatusToQpModelStatus(highs.getModelStatus());
+    return HighsStatus::kOk;
+  }
+  if (local_logging)
+    printf(
+        "feasibility_highs second solution has %d small col values and %d "
+        "small row values\n",
+        int(second_num_small_col_nonzero), int(second_num_small_row_nonzero));
+
+  // Determine whether trimming has resulted in row infeasibilities
+  num_row_infeasibilities =
+      getNumRowInfeasibilities(settings, lp, trimmed_solution);
+  if (!num_row_infeasibilities) {
+    // If there are no row infeasibilities, set the optimal basis and
+    // trimmed solution of the problem with fixed trimmed values as
+    // those to be used by default and return
+    use_basis = highs.getBasis();
+    use_solution = trimmed_solution;
+    modelstatus = highsModelStatusToQpModelStatus(highs.getModelStatus());
+    return HighsStatus::kOk;
+  }
+  // If the trimmed solution of the problem with fixed trimmed
+  // values has resulted in row infeasibilities, then return the
+  // solution and basis of the original problem if it has no more
+  // trimming
+  if (local_logging)
+    printf(
+        "feasibility_highs trimmed second solution has %d row "
+        "infeasibilities\n",
+        int(num_row_infeasibilities));
+  if (first_num_small_col_nonzero + first_num_small_row_nonzero <=
+      second_num_small_col_nonzero + second_num_small_row_nonzero)
+    return HighsStatus::kOk;
+  // If the solution of the problem with fixed trimmed values has
+  // less trimming, return its solution and basis
+  use_basis = highs.getBasis();
+  use_solution = highs.getSolution();
+  modelstatus = highsModelStatusToQpModelStatus(highs.getModelStatus());
+  return HighsStatus::kOk;
+}
+
 static void computeStartingPointHighs(
     Instance& instance, Settings& settings, Statistics& stats,
     QpModelStatus& modelstatus, QpHotstartInformation& result,
@@ -65,28 +271,28 @@ static void computeStartingPointHighs(
     modelstatus = QpModelStatus::kNotset;
   } else {
     Highs highs;
-
     // set HiGHS to be silent
     highs.setOptionValue("output_flag", false);
-    highs.setOptionValue("presolve", kHighsOnString);
     // Set the residual time limit
     const double use_time_limit =
         std::max(settings.time_limit - timer.read(), 0.001);
     highs.setOptionValue("time_limit", use_time_limit);
 
     HighsLp lp;
-    lp.a_matrix_.index_ = instance.A.mat.index;
-    lp.a_matrix_.start_ = instance.A.mat.start;
-    lp.a_matrix_.value_ = instance.A.mat.value;
-    lp.a_matrix_.format_ = MatrixFormat::kColwise;
+    lp.num_col_ = instance.num_var;
+    lp.num_row_ = instance.num_con;
     lp.col_cost_.assign(instance.num_var, 0.0);
     // lp.col_cost_ = runtime.instance.c.value;
     lp.col_lower_ = instance.var_lo;
     lp.col_upper_ = instance.var_up;
     lp.row_lower_ = instance.con_lo;
     lp.row_upper_ = instance.con_up;
-    lp.num_col_ = instance.num_var;
-    lp.num_row_ = instance.num_con;
+    lp.a_matrix_.index_ = instance.A.mat.index;
+    lp.a_matrix_.start_ = instance.A.mat.start;
+    lp.a_matrix_.value_ = instance.A.mat.value;
+    lp.a_matrix_.format_ = MatrixFormat::kColwise;
+    lp.a_matrix_.num_col_ = lp.num_col_;
+    lp.a_matrix_.num_row_ = lp.num_row_;
 
     // create artificial bounds for free variables: false by default
     assert(!settings.phase1boundfreevars);
@@ -119,74 +325,41 @@ static void computeStartingPointHighs(
           basis.col_status.push_back(HighsBasisStatus::kNonbasic);
         }
       }
-
       highs.setBasis(basis);
-
       highs.setOptionValue("simplex_strategy", kSimplexStrategyPrimal);
     }
 
-    HighsStatus status = highs.run();
-    if (status == HighsStatus::kError) {
-      modelstatus = QpModelStatus::kError;
+    HighsStatus status = getUseBasisSolution(settings, highs, use_basis,
+                                             use_solution, modelstatus, stats);
+    if (status == HighsStatus::kError || modelstatus != QpModelStatus::kNotset)
       return;
-    }
-
-    HighsModelStatus phase1stat = highs.getModelStatus();
-    switch (phase1stat) {
-      case HighsModelStatus::kOptimal:
-        modelstatus = QpModelStatus::kNotset;
-        break;
-      case HighsModelStatus::kInfeasible:
-        modelstatus = QpModelStatus::kInfeasible;
-        break;
-      case HighsModelStatus::kTimeLimit:
-        modelstatus = QpModelStatus::kTimeLimit;
-        break;
-      case HighsModelStatus::kInterrupt:
-        modelstatus = QpModelStatus::kInterrupt;
-        break;
-      default:
-        modelstatus = QpModelStatus::kError;
-    }
-
-    stats.phase1_iterations = highs.getInfo().simplex_iteration_count;
-
-    if (modelstatus != QpModelStatus::kNotset) return;
-
-    // Should only get here if feasibility problem is solved to
-    // optimality - hence there is a feasible basis
-    assert(phase1stat == HighsModelStatus::kOptimal);
-
-    use_basis = highs.getBasis();
-    use_solution = highs.getSolution();
   }
 
-  HighsInt num_small_x0 = 0;
-  HighsInt num_small_ra = 0;
-  const double zero_activity_tolerance = have_starting_point ? 0 : 1e-4;
+  assert(use_basis.valid);
+  assert(use_basis.col_status.size() == static_cast<size_t>(instance.num_var));
+  assert(use_basis.row_status.size() == static_cast<size_t>(instance.num_con));
+  assert(use_solution.value_valid);
+  assert(use_solution.col_value.size() ==
+         static_cast<size_t>(instance.num_var));
+  assert(use_solution.row_value.size() ==
+         static_cast<size_t>(instance.num_con));
+
   QpVector x0(instance.num_var);
   QpVector ra(instance.num_con);
   for (HighsInt i = 0; i < x0.dim; i++) {
-    if (fabs(use_solution.col_value[i]) > zero_activity_tolerance) {
+    if (fabs(use_solution.col_value[i])) {
       x0.value[i] = use_solution.col_value[i];
       x0.index[x0.num_nz++] = i;
-    } else if (fabs(use_solution.col_value[i]) > 0) {
-      num_small_x0++;
     }
   }
 
   for (HighsInt i = 0; i < ra.dim; i++) {
-    if (fabs(use_solution.row_value[i]) > zero_activity_tolerance) {
+    if (fabs(use_solution.row_value[i])) {
       ra.value[i] = use_solution.row_value[i];
       ra.index[ra.num_nz++] = i;
-    } else if (fabs(use_solution.row_value[i]) > 0) {
-      num_small_ra++;
     }
   }
-  if (debug_report && num_small_x0 + num_small_ra)
-    printf(
-        "feasibility_highs has %d small col values and %d small row values\n",
-        int(num_small_x0), int(num_small_ra));
+
   std::vector<HighsInt> initial_active;
   std::vector<HighsInt> initial_inactive;
   std::vector<BasisStatus> initial_status;
