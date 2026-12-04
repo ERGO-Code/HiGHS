@@ -74,6 +74,40 @@ void HighsInfo::invalidateDualKkt() {
   active_cost_norm = kHighsIllegalDoubleMeasure;
 }
 
+void HighsInfo::copyKkt(HighsInfo& info_) const {
+  // Primal
+  info_.primal_solution_status = this->primal_solution_status;
+  info_.num_primal_infeasibilities = this->num_primal_infeasibilities;
+  info_.max_primal_infeasibility = this->max_primal_infeasibility;
+  info_.sum_primal_infeasibilities = this->sum_primal_infeasibilities;
+  info_.num_semi_infeasibilities = this->num_semi_infeasibilities;
+  info_.max_semi_infeasibility = this->max_semi_infeasibility;
+  info_.sum_semi_infeasibilities = this->sum_semi_infeasibilities;
+  info_.num_relative_primal_infeasibilities = this->num_relative_primal_infeasibilities;
+  info_.max_relative_primal_infeasibility = this->max_relative_primal_infeasibility;
+  info_.num_primal_residual_errors = this->num_primal_residual_errors;
+  info_.max_primal_residual_error = this->max_primal_residual_error;
+  info_.num_relative_primal_residual_errors = this->num_relative_primal_residual_errors;
+  info_.max_relative_primal_residual_error = this->max_relative_primal_residual_error;
+  info_.active_bound_norm = this->active_bound_norm;
+  // Dual
+  info_.dual_solution_status = this->dual_solution_status;
+  info_.num_dual_infeasibilities = this->num_dual_infeasibilities;
+  info_.max_dual_infeasibility = this->max_dual_infeasibility;
+  info_.sum_dual_infeasibilities = this->sum_dual_infeasibilities;
+  info_.num_relative_dual_infeasibilities = this->num_relative_dual_infeasibilities;
+  info_.max_relative_dual_infeasibility = this->max_relative_dual_infeasibility;
+  info_.num_dual_residual_errors = this->num_dual_residual_errors;
+  info_.max_dual_residual_error = this->max_dual_residual_error;
+  info_.num_relative_dual_residual_errors = this->num_relative_dual_residual_errors;
+  info_.max_relative_dual_residual_error = this->max_relative_dual_residual_error;
+  info_.active_cost_norm = this->active_cost_norm;
+  // Both
+  info_.num_complementarity_violations = this->num_complementarity_violations;
+  info_.max_complementarity_violation = this->max_complementarity_violation;
+  info_.primal_dual_objective_error = this->primal_dual_objective_error;
+}
+
 bool HighsInfo::equal(const HighsInfo& info_) const {
   auto boolEqual = [&](const std::string name, const bool v0, const bool v1) {
     bool ok = v0 == v1;
