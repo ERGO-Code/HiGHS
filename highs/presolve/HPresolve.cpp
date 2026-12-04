@@ -5077,7 +5077,9 @@ HPresolve::Result HPresolve::removeDoubletonEquations(
     // calls reinsertEquation), so continue from a copy of its key
     const auto key = *eq;
     HPRESOLVE_CHECKED_CALL(rowPresolve(postsolve_stack, eqrow));
-    eq = rowDeleted[eqrow] ? equations.begin() : equations.upper_bound(key);
+    eq = rowDeleted[eqrow] || rowsize[eqrow] < key.first
+             ? equations.begin()
+             : equations.upper_bound(key);
   }
 
   return Result::kOk;
