@@ -50,8 +50,8 @@ struct FactoriseSchedule {
   // largest stack of a subtree of a group, without the clique of its head
   Int64 max_group_stack{};
 
-  Int singles{};
-  Int single_depth{};
+  Int single_tasks{};
+  Int recursion_depth{};
 
   Int groups() const { return group_ptr.empty() ? 0 : group_ptr.size() - 1; }
   Int subtrees() const { return group_heads.size(); }
@@ -189,7 +189,6 @@ class Symbolic {
   Int64 cliqueSize(Int sn) const { return clique_block_start_[sn].back(); }
   Int64 maxStackSize() const { return max_stack_size_; }
   Int largestFront() const { return largest_front_; }
-  Int depth() const { return tree_depth_; }
   double solveTreeSpeedup() const { return ops_solve_ / critops_solve_; }
   double memoryEstimate() const { return memory_estimate_; }
   const std::vector<Int64>& ptr() const { return ptr_; }

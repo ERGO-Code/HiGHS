@@ -728,7 +728,8 @@ void FactorHighsSolver::setParallelAfterSymbolic() {
   }
 
   // switch off tree parallelism if depth of recursion is too large
-  if (kkt_.S.depth() > kParallelMaxTreeDepth) parallel_tree = false;
+  if (kkt_.S.factoriseSchedule().recursion_depth > kParallelMaxTreeDepth)
+    parallel_tree = false;
 
   options_.chooseParallel(ParallelTechnique::kTree, parallel_tree);
   options_.chooseParallel(ParallelTechnique::kNode, parallel_node);

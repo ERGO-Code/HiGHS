@@ -1464,7 +1464,7 @@ void Analyse::computeFactoriseSchedule() {
   for (Int sn = 0; sn < sn_count_; ++sn) {
     if (subtree_ops[sn] > small_thresh) {
       split.task[sn] = FactoriseSchedule::kSingleTask;
-      ++split.singles;
+      ++split.single_tasks;
 
       // the children of sn are single nodes or heads of small subtrees, which
       // are grouped going through them in reverse order
@@ -1499,12 +1499,13 @@ void Analyse::computeFactoriseSchedule() {
 
   // number of single nodes from each single node to its root, including it;
   // the parent of a single node is a single node, and comes after it
-  std::vector<Int> single_depth(sn_count_, 0);
+  std::vector<Int> recursion_depth(sn_count_, 0);
   for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
     if (split.task[sn] != FactoriseSchedule::kSingleTask) continue;
     const Int parent = sn_parent_[sn];
-    single_depth[sn] = 1 + (parent != -1 ? single_depth[parent] : 0);
-    split.single_depth = std::max(split.single_depth, single_depth[sn]);
+    recursion_depth[sn] = 1 + (parent != -1 ? recursion_depth[parent] : 0);
+    split.recursion_depth =
+        std::max(split.recursion_depth, recursion_depth[sn]);
   }
 }
 

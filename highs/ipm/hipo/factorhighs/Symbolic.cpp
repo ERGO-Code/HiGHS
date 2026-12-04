@@ -50,9 +50,9 @@ void Symbolic::print(const Logger& logger, bool verbose) const {
                << '\n';
     log_stream << textline("Tree depth:") << integer(tree_depth_, 0) << '\n';
     log_stream << textline("Tree single nodes:")
-               << integer(factorise_schedule_.singles, 0) << '\n';
+               << integer(factorise_schedule_.single_tasks, 0) << '\n';
     log_stream << textline("Tree single depth:")
-               << integer(factorise_schedule_.single_depth, 0) << '\n';
+               << integer(factorise_schedule_.recursion_depth, 0) << '\n';
     log_stream << textline("Tree groups:")
                << integer(factorise_schedule_.groups(), 0) << '\n';
     log_stream << textline("Tree subtrees:")
