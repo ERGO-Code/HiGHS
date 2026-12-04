@@ -60,16 +60,15 @@ class HighsLinearSumBounds {
     this->implVarUpperSource = implVarUpperSource;
   }
 
-  // scales a row or column that is the given sum of these sums and a variable
-  // of varSums; e.g. a row is a sum of the implied row bounds and a variable of
-  // the implied dual row bounds. getVector returns the current coefficients of
-  // the row or column, indexed by the variables of the sum, which are the sums
-  // of varSums containing the variable. scaling scales the bounds and
-  // coefficients of the row or column. if the scaling is exact (the scaling
-  // factor is a power of two), the sum is scaled and the terms of the variable
-  // do not change. otherwise, the scaled bounds and coefficients are rounded,
-  // so the terms are removed before the scaling and computed again from the
-  // stored values afterwards
+  // scales a row or column of the matrix, which occurs in two objects: here as
+  // the sum with the given index, and in varSums as a variable of the sums of
+  // its nonzeros. e.g. row i is sum i of the implied row bounds (its activity)
+  // and a variable of the implied dual row bounds of each column in row i (the
+  // dual constraints). getVector returns its current coefficients, and scaling
+  // scales its bounds and coefficients. if the scaling factor is a power of
+  // two, the scaled values are exact, and it suffices to scale the sum.
+  // otherwise, the scaled values are rounded, so the terms are removed before
+  // the scaling and added again with the scaled values afterwards
   template <typename GetVector, typename Scaling>
   void scale(HighsInt sum, double scalingFactor, HighsLinearSumBounds& varSums,
              GetVector&& getVector, Scaling&& scaling) {
@@ -79,20 +78,28 @@ class HighsLinearSumBounds {
     assert(sum < static_cast<HighsInt>(sumLower.size()));
 
     if (isScalingExact(scalingFactor)) {
+      // the scaled values are exact, so the scaled sum is the sum of the scaled
+      // terms, and the terms in varSums do not change. so it suffices to scale
+      // the sum
       scaling();
       multiplySum(sum, scalingFactor);
-      return;
-    }
-
-    for (const auto& nonzero : getVector()) {
-      assert(nonzero.index() < static_cast<HighsInt>(varSums.sumLower.size()));
-      varSums.remove(nonzero.index(), sum, nonzero.value());
-    }
-    scaling();
-    clearSum(sum);
-    for (const auto& nonzero : getVector()) {
-      add(sum, nonzero.index(), nonzero.value());
-      varSums.add(nonzero.index(), sum, nonzero.value());
+    } else {
+      // the scaled values are rounded, i.e. they differ from the exact products
+      // of the values and the scaling factor. scaling the sum would therefore
+      // make it inconsistent with the scaled values, and removing a term later
+      // would leave a remainder. so the terms are removed before the scaling
+      // and added again with the scaled values afterwards
+      for (const auto& nonzero : getVector()) {
+        assert(nonzero.index() <
+               static_cast<HighsInt>(varSums.sumLower.size()));
+        varSums.remove(nonzero.index(), sum, nonzero.value());
+      }
+      scaling();
+      clearSum(sum);
+      for (const auto& nonzero : getVector()) {
+        add(sum, nonzero.index(), nonzero.value());
+        varSums.add(nonzero.index(), sum, nonzero.value());
+      }
     }
   }
 
@@ -189,7 +196,8 @@ class HighsLinearSumBounds {
 
  private:
   // returns whether scaling by the scaling factor is exact, i.e. whether it is
-  // a power of two. then the scaled sum is the sum of the scaled terms
+  // a power of two. then the scaled values are exact, and the scaled sum is the
+  // sum of the scaled terms
   static bool isScalingExact(double scalingFactor) {
     int exponent;
     return std::frexp(std::abs(scalingFactor), &exponent) == 0.5;
