@@ -1,93 +1,14 @@
 #include <algorithm>
 
-#include "CallAndTimeBlas.h"
 #include "DataCollector.h"
 #include "DenseFact.h"
-#include "DgemmParallel.h"
-#include "HighsExternalApi.h"
+#include "DenseKernels.h"
 #include "ReturnValues.h"
 #include "ScratchArena.h"
 #include "Swaps.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
-#include "parallel/HighsParallel.h"
-#include "util/stringutil.h"
 
 namespace hipo {
-
-// Sizes below which dense operations use loops instead of BLAS
-struct SmallSizes {
-  Int64 schur_work;
-  Int trsm_cols;
-  Int64 trsm_work;
-};
-
-const SmallSizes kSmallSizesDefault{kSmallSchurWork, kSmallTrsmCols,
-                                    kSmallTrsmWork};
-const SmallSizes kSmallSizesApple{kSmallSchurWorkApple, kSmallTrsmColsApple,
-                                  kSmallTrsmWorkApple};
-
-static const SmallSizes& smallSizes() {
-  // the provider does not change, so it is checked once
-  static const bool apple =
-      HighsExtras::blas::getInfo() &&
-      is_substring_case(HighsExtras::blas::getInfo()->provider, "apple");
-  return apple ? kSmallSizesApple : kSmallSizesDefault;
-}
-
-// As dtrsm('L', 'U', 'T', 'U', jb, M, 1.0, D, jb, R, jb), by forward
-// substitution on each row of R
-static void solveSmall(Int jb, Int M, const double* D, double* R) {
-  for (Int m = 0; m < M; ++m) {
-    double* x = &R[(Int64)jb * m];
-    for (Int t = 1; t < jb; ++t) {
-      const double* d = &D[(Int64)jb * t];
-      double s = x[t];
-      for (Int q = 0; q < t; ++q) s -= d[q] * x[q];
-      x[t] = s;
-    }
-  }
-}
-
-// Both compute Q(r, c) -= sum_t P(c, t) * R(r, t), as dgemm('T', 'N', ncol,
-// nrow, jb, -1.0, P, jb, R, jb, 1.0, Q, ncol); P, R, Q are stored by rows.
-
-// One dot product of row c of P and row r of R per entry of Q.
-// Pro: no copy, each entry written once. Con: the sum does not vectorise.
-static void updateByDots(Int ncol, Int nrow, Int jb, const double* P,
-                         const double* R, double* Q) {
-  for (Int r = 0; r < nrow; ++r) {
-    const double* R_row = &R[(Int64)jb * r];
-    double* Q_row = &Q[(Int64)ncol * r];
-    for (Int c = 0; c < ncol; ++c) {
-      const double* P_row = &P[(Int64)jb * c];
-      double dot = 0.0;
-      for (Int t = 0; t < jb; ++t) dot += P_row[t] * R_row[t];
-      Q_row[c] -= dot;
-    }
-  }
-}
-
-// One axpy per row of Q and pivot t, with column t of P transposed into Pt.
-// Pro: vectorises along the row. Con: copies P, rewrites each row jb times.
-static void updateByAxpys(Int ncol, Int nrow, Int jb, const double* P,
-                          const double* R, double* Q, double* Pt) {
-  const double* P_cols = P;
-  if (jb > 1) {
-    for (Int c = 0; c < ncol; ++c)
-      for (Int t = 0; t < jb; ++t)
-        Pt[c + (Int64)ncol * t] = P[t + (Int64)jb * c];
-    P_cols = Pt;
-  }
-  for (Int r = 0; r < nrow; ++r) {
-    const double* R_row = &R[(Int64)jb * r];
-    double* Q_row = &Q[(Int64)ncol * r];
-    for (Int t = 0; t < jb; ++t) {
-      const double R_rt = R_row[t];
-      const double* P_col = &P_cols[(Int64)ncol * t];
-      for (Int c = 0; c < ncol; ++c) Q_row[c] -= R_rt * P_col[c];
-    }
-  }
-}
 
 // Factorisation with "hybrid formats".
 
@@ -133,6 +54,8 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
 
   // number of blocks in Schur complement
   const Int s_blocks = (ns - 1) / nb + 1;
+
+  DenseKernels kernels(nb, ns, parallel_node, data, scratch);
 
   // ===========================================================================
   // LOOP OVER BLOCKS
@@ -192,13 +115,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
       // D, copy it into T and solve it with the pivots. So the rows of a large
       // block are split among tasks.
 
-      // with jb = 1, D is unit triangular of size 1 and the solve does nothing;
-      // the choice depends on all of R, so that it does not change with the
-      // split
-      const SmallSizes& small = smallSizes();
-      const bool solve_with_D = jb > 1;
-      const bool solve_small =
-          jb <= small.trsm_cols || (Int64)jb * jb * M <= small.trsm_work;
+      kernels.setBlock(jb, M);
 
       // scaling of each column by its pivot; 2x2 pivots are scaled by 1 here
       // and solved separately
@@ -224,13 +141,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
 
         if (options.pivoting) applySwaps(swaps_current, rows, jb, R_rows);
 
-        if (solve_with_D) {
-          if (solve_small)
-            solveSmall(jb, rows, D, R_rows);
-          else
-            callAndTime_dtrsm('L', 'U', 'T', 'U', jb, rows, 1.0, D, jb, R_rows,
-                              jb, data);
-        }
+        kernels.solveRows(rows, D, R_rows);
 
         // solve with 1x1 pivots
         for (Int i = 0; i < rows; ++i) {
@@ -261,12 +172,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
         }
       };
 
-      // split the rows if there is enough work, as in dgemmParallel
-      if (parallel_node && jb >= nb / 2 &&
-          M >= kBlockParallelThreshold * nb)
-        highs::parallel::for_each(0, M, solve_rows, kBlockGrainSize * nb);
-      else
-        solve_rows(0, M);
+      kernels.paralleliseRows(solve_rows);
 
       // ===========================================================================
       // UPDATE FRONTAL
@@ -285,12 +191,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
         double* Q = &A[diagStart(n, nb, jj)];
         const double* Rjj = &R[offset];
 
-        // perform gemm (potentially) in parallel
-        if (parallel_node)
-          dgemmParallel(P, Rjj, Q, col_jj, jb, row_jj, nb, data);
-        else
-          callAndTime_dgemm('T', 'N', col_jj, row_jj, jb, -1.0, P, jb, Rjj, jb,
-                            1.0, Q, col_jj, data);
+        kernels.updateFrontal(col_jj, row_jj, P, Rjj, Q);
 
         offset += jb * col_jj;
       }
@@ -302,14 +203,6 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
       HIPO_CLOCK_START(2);
       if (k < n) {
         Int64 B_offset{};
-
-        // small updates use loops: dots if few columns compared to pivots
-        const bool small_update =
-            jb == 1 || (Int64)jb * ns * ns <= smallSizes().schur_work;
-        const bool by_dots = jb > 1 && ns <= 2 * jb;
-        const bool need_Pt = small_update && !by_dots && jb > 1;
-        ScratchBuffer<double> Pt(scratch,
-                                 need_Pt ? (Int64)jb * std::min(nb, ns) : 0);
 
         // go through blocks of columns of the Schur complement
         for (Int sb = 0; sb < s_blocks; ++sb) {
@@ -323,16 +216,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
           double* Q = &B[B_offset];
           const double* Rjj = &R[offset];
 
-          // perform gemm (potentially) in parallel
-          if (small_update && by_dots)
-            updateByDots(ncol, nrow, jb, P, Rjj, Q);
-          else if (small_update)
-            updateByAxpys(ncol, nrow, jb, P, Rjj, Q, Pt.data());
-          else if (parallel_node)
-            dgemmParallel(P, Rjj, Q, ncol, jb, nrow, nb, data);
-          else
-            callAndTime_dgemm('T', 'N', ncol, nrow, jb, -1.0, P, jb, Rjj, jb,
-                              1.0, Q, ncol, data);
+          kernels.updateSchur(ncol, nrow, P, Rjj, Q);
 
           B_offset += nrow * ncol;
           offset += jb * ncol;

@@ -1,0 +1,78 @@
+#ifndef FACTORHIGHS_DENSE_KERNELS_H
+#define FACTORHIGHS_DENSE_KERNELS_H
+
+#include "DataCollector.h"
+#include "FactorHighsSettings.h"
+#include "ScratchArena.h"
+#include "ipm/hipo/auxiliary/IntConfig.h"
+#include "parallel/HighsParallel.h"
+
+namespace hipo {
+
+// Sizes below which dense operations use loops instead of BLAS
+struct SmallSizes {
+  Int64 schur_work;
+  Int trsm_cols;
+  Int64 trsm_work;
+};
+
+// Kernels of denseFactFH: loops for small sizes, BLAS otherwise, with the rows
+// split among tasks if large. The sizes depend on the BLAS provider. The
+// kernels are chosen for each block of pivots by setBlock.
+//
+// The operations, with P, R, Q stored by rows:
+// - solveRows: as dtrsm('L', 'U', 'T', 'U', jb, rows, 1.0, D, jb, R, jb).
+// - updateFrontal, updateSchur: Q -= P^T R, as dgemm('T', 'N', ncol, nrow, jb,
+//   -1.0, P, jb, R, jb, 1.0, Q, ncol); in the Schur complement, small updates
+//   use loops.
+class DenseKernels {
+  enum class Solve { kNone, kLoops, kBlas };
+  enum class Update { kDots, kAxpys, kGemm };
+
+  const SmallSizes& small_;
+  const Int nb_;
+  const Int ns_;
+  const bool parallel_node_;
+  DataCollector& data_;
+
+  // transpose of P, for the axpys
+  ScratchBuffer<double> Pt_;
+
+  // choices for the current block
+  Int jb_{};
+  Int M_{};
+  Solve solve_{Solve::kNone};
+  bool split_rows_{};
+  Update schur_update_{Update::kGemm};
+
+  void gemm(Int ncol, Int nrow, const double* P, const double* R,
+            double* Q) const;
+
+ public:
+  // ns is the size of the Schur complement
+  DenseKernels(Int nb, Int ns, bool parallel_node, DataCollector& data,
+               ScratchArena& scratch);
+
+  // choose the kernels for a block of jb pivots with M rows below
+  void setBlock(Int jb, Int M);
+
+  // run f(first, last) on rows [first, last) of the M rows, split among tasks
+  // if there is enough work; the choice of solve does not depend on the split
+  template <typename F>
+  void paralleliseRows(F&& f) const {
+    if (split_rows_)
+      highs::parallel::for_each(0, M_, f, kBlockGrainSize * nb_);
+    else
+      f(0, M_);
+  }
+
+  void solveRows(Int rows, const double* D, double* R) const;
+  void updateFrontal(Int ncol, Int nrow, const double* P, const double* R,
+                     double* Q) const;
+  void updateSchur(Int ncol, Int nrow, const double* P, const double* R,
+                   double* Q) const;
+};
+
+}  // namespace hipo
+
+#endif
