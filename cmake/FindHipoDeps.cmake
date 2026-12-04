@@ -340,7 +340,7 @@ function(highs_configure_blas)
     set(USE_CMAKE_FIND_BLAS ON)
 
     if(BUILD_OPENBLAS)
-        set(_highs_openblas_version "0.3.30")
+        set(_highs_openblas_version "0.3.34")
 
         highs_build_openblas_clang_cl(${_highs_openblas_version} _highs_openblas_clang_cl)
         if(_highs_openblas_clang_cl)
