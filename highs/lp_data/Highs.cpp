@@ -4757,6 +4757,8 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
                                     const HighsBasis& basis) {
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
+  invalidateInfo();
+  invalidateRunData();
   const HighsLp& presolved_lp = presolve_.getReducedProblem();
   // Lambda to clear what is invalid when postsolve fails.
   // Highs::postsolve() calls returnFromHighs()

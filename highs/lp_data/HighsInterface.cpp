@@ -2903,7 +2903,6 @@ void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
   HighsModelStatus test_model_status = this->model_status_;
   lpKktCheck(this->model_status_, this->info_, lp, this->solution_,
              this->basis_, this->options_, message);
-  /*
   HighsKktCheck kkt_check(this->options_);
   const bool silent = false;
   const bool ok = kkt_check.ok(test_model_status, lp, this->solution_,
@@ -2922,7 +2921,6 @@ void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
   assert(test_model_status == this->model_status_);
   assert((test_model_status == HighsModelStatus::kOptimal) == ok);
   assert(test_info.equal(this->info_));
-  */
 }
 
 HighsStatus Highs::invertRequirementError(
