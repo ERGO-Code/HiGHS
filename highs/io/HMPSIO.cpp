@@ -611,7 +611,7 @@ FilereaderRetcode failureInSection(const HighsLogOptions& log_options,
 HighsStatus writeModelAsMps(const HighsOptions& options,
                             const std::string& filename,
                             const HighsModel& model, const bool free_format) {
-  bool warning_found = false;
+  bool warning_issued = false;
   const HighsLp& lp = model.lp_;
 
   const bool ok_names = lp.okNames();
@@ -624,13 +624,13 @@ HighsStatus writeModelAsMps(const HighsOptions& options,
   bool use_free_format = free_format;
   if (!free_format) {
     if (max_name_length > 8) {
+      warning_issued = true;
       highsLogUser(options.log_options, HighsLogType::kWarning,
                    "Maximum name length is %" HIGHSINT_FORMAT
                    " so using free format rather "
                    "than fixed format\n",
                    max_name_length);
       use_free_format = true;
-      warning_found = true;
     }
   }
   // Set a local objective name, creating one if necessary
@@ -647,7 +647,7 @@ HighsStatus writeModelAsMps(const HighsOptions& options,
       lp.a_matrix_.index_, lp.a_matrix_.value_, hessian.start_, hessian.index_,
       hessian.value_, lp.integrality_, local_objective_name, lp.col_names_,
       lp.row_names_, use_free_format);
-  if (write_status == HighsStatus::kOk && warning_found)
+  if (write_status == HighsStatus::kWarning || warning_issued)
     return HighsStatus::kWarning;
   return write_status;
 }
@@ -667,6 +667,7 @@ HighsStatus writeMps(
     const bool use_free_format) {
   HighsInt num_no_cost_zero_columns = 0;
   HighsInt num_no_cost_zero_columns_in_bounds_section = 0;
+  bool warning_issued = false;
   highsLogDev(log_options, HighsLogType::kInfo,
               "writeMPS: Trying to open file %s\n", filename.c_str());
   FILE* file = fopen(filename.c_str(), "w");
@@ -902,6 +903,8 @@ HighsStatus writeMps(
       }
     }
   }
+  size_t num_fractional_integer_bound = 0;
+  size_t report_fractional_integer_bound_frequency = 1;
   if (have_bounds) {
     fprintf(file, "BOUNDS\n");
     for (HighsInt c_n = 0; c_n < num_col; c_n++) {
@@ -937,22 +940,33 @@ HighsStatus writeMps(
           if (integrality[c_n] == HighsVarType::kInteger ||
               integrality[c_n] == HighsVarType::kSemiInteger) {
             if (lb > -kHighsInf) {
-              HighsInt i_lb = static_cast<HighsInt>(lb);
-              double dl = lb - i_lb;
-              if (dl)
-                highsLogUser(log_options, HighsLogType::kWarning,
-                             "Lower bound for integer or semi-integer column "
-                             "\"%s\" is %g: not integer\n",
-                             col_names[c_n].c_str(), lb);
+              if (lb != std::floor(lb)) {
+                num_fractional_integer_bound++;
+                warning_issued = true;
+                if (num_fractional_integer_bound %
+                        report_fractional_integer_bound_frequency ==
+                    0) {
+                  highsLogUser(log_options, HighsLogType::kWarning,
+                               "Lower bound for integer or semi-integer column "
+                               "\"%s\" is %g: not integer\n",
+                               col_names[c_n].c_str(), lb);
+                  report_fractional_integer_bound_frequency *= 2;
+                }
+              }
             }
             if (ub < kHighsInf) {
-              HighsInt i_ub = static_cast<HighsInt>(ub);
-              double dl = ub - i_ub;
-              if (dl)
-                highsLogUser(log_options, HighsLogType::kWarning,
-                             "Upper bound for integer or semi-integer column "
-                             "\"%s\" is %g: not integer\n",
-                             col_names[c_n].c_str(), ub);
+              if (ub != std::floor(ub)) {
+                num_fractional_integer_bound++;
+                warning_issued = true;
+                if (num_fractional_integer_bound %
+                        report_fractional_integer_bound_frequency ==
+                    0) {
+                  highsLogUser(log_options, HighsLogType::kWarning,
+                               "Upper bound for integer or semi-integer column "
+                               "\"%s\" is %g: not integer\n",
+                               col_names[c_n].c_str(), ub);
+                }
+              }
             }
           }
           if (integrality[c_n] == HighsVarType::kInteger) {
@@ -990,16 +1004,16 @@ HighsStatus writeMps(
             const double use_lb = inf_lb ? -infinite_bound : lb;
             const bool inf_ub = ub >= kHighsInf;
             const double use_ub = inf_ub ? infinite_bound : ub;
-            if (inf_lb)
-              highsLogUser(
-                  log_options, HighsLogType::kWarning,
-                  "Lower bound for semi-variable \"%s\" is %g but writing %g\n",
-                  col_names[c_n].c_str(), lb, use_lb);
-            if (inf_ub)
-              highsLogUser(
-                  log_options, HighsLogType::kWarning,
-                  "Upper bound for semi-variable \"%s\" is %g but writing %g\n",
-                  col_names[c_n].c_str(), ub, use_ub);
+            if (inf_lb) warning_issued = true;
+            highsLogUser(
+                log_options, HighsLogType::kWarning,
+                "Lower bound for semi-variable \"%s\" is %g but writing %g\n",
+                col_names[c_n].c_str(), lb, use_lb);
+            if (inf_ub) warning_issued = true;
+            highsLogUser(
+                log_options, HighsLogType::kWarning,
+                "Upper bound for semi-variable \"%s\" is %g but writing %g\n",
+                col_names[c_n].c_str(), ub, use_ub);
             fprintf(file, " LO BOUND     %-8s  %.17g\n", col_names[c_n].c_str(),
                     use_lb);
             if (integrality[c_n] == HighsVarType::kSemiInteger) {
@@ -1060,5 +1074,5 @@ HighsStatus writeMps(
                  num_no_cost_zero_columns,
                  num_no_cost_zero_columns_in_bounds_section);
   fclose(file);
-  return HighsStatus::kOk;
+  return warning_issued ? HighsStatus::kWarning : HighsStatus::kOk;
 }

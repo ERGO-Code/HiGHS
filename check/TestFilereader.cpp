@@ -1284,3 +1284,29 @@ TEST_CASE("issue-3627", "[highs_filereader]") {
   REQUIRE(h.getInfo().objective_function_value == 1);
   std::remove(filename.c_str());
 }
+
+TEST_CASE("issue-3878", "[highs_filereader]") {
+  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
+  std::string mps_file = test_name + ".mps";
+  FILE* file = fopen(mps_file.c_str(), "w");
+  fprintf(file, "%s",
+          "NAME\nROWS\n N OBJ\n G R1\nCOLUMNS\n x OBJ 1\n x R1 1\n y R1 "
+          "1\nRHS\n RHS R1 3000000001\nBOUNDS\n LI BND x 3000000000\n UI BND x "
+          "3000000001\n UI BND y 1e30\nENDATA\n");
+  fclose(file);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  if (dev_run) highsPrintStringAsHeading("Read original MPS");
+  REQUIRE(h.readModel(mps_file) == HighsStatus::kOk);
+  if (dev_run) highsPrintStringAsHeading("Write MPS");
+  REQUIRE(h.writeModel(mps_file) == HighsStatus::kOk);
+  if (dev_run) highsPrintStringAsHeading("Read written MPS");
+  REQUIRE(h.readModel(mps_file) == HighsStatus::kOk);
+
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(h.getInfo().objective_function_value == 3000000000);
+  std::remove(mps_file.c_str());
+
+  h.resetThreadScheduler(true);
+}
