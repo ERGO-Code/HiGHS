@@ -81,18 +81,21 @@ class Analyse {
 
   Int64 max_stack_size_{};
 
-  std::vector<std::vector<Int64>> clique_block_start_{};
-
-  const FHoptions& FH_opt_;
-
-  const Logger& logger_;
-  DataCollector& data_;
-
-  TreeSchedule schedule_solve_;
+  // stack needed to process the subtree of each sn, without the clique of sn
+  std::vector<Int64> stack_children_{};
 
   double ops_solve_;
   double critical_ops_solve_;
   std::vector<double> task_ops_solve_;
+
+  FactoriseSchedule factorise_schedule_;
+  SolveSchedule solve_schedule_;
+
+  std::vector<std::vector<Int64>> clique_block_start_{};
+
+  const FHoptions& FH_opt_;
+  const Logger& logger_;
+  DataCollector& data_;
 
   // Functions to perform analyse phase
   void permute(const std::vector<Int>& iperm);
@@ -115,7 +118,8 @@ class Analyse {
   void computeCriticalPathSolve();
   void computeBlockStart();
   void computeStackSize();
-  void computeTreeScheduleSolve();
+  void computeSolveSchedule();
+  void computeFactoriseSchedule();
   void computeDepthParity();
   Int checkOverflow() const;
 

@@ -8,8 +8,9 @@
 
 namespace hipo {
 
-// Object to manage the parallel schedule of supernodes for tree parallelism
-struct TreeSchedule {
+// Tasks of the parallel triangular solves: each task processes a set of
+// supernodes, and the tasks form a tree of dependencies.
+struct SolveSchedule {
   bool valid = false;
 
   // sn_per_task[i] contains the supernodes to process as part of task i. They
@@ -27,6 +28,33 @@ struct TreeSchedule {
 
   void clear();
   Int count() const { return task_parent.size(); }
+};
+
+// Tasks of the factorisation with tree parallelism: a task for each single node
+// (large subtree), and a task for each group of small subtrees, processed in
+// serial.
+struct FactoriseSchedule {
+  enum { kNoTask = -1, kSingleTask = -2 };
+
+  // kSingleTask, g if sn is the first head of group g (the highest index), or
+  // kNoTask
+  std::vector<Int> task;
+
+  // Group g has the subtrees with heads group_heads[k], for k from
+  // group_ptr[g] to group_ptr[g + 1] - 1. The subtree with head group_heads[k]
+  // is made of the supernodes from group_first[k] to group_heads[k].
+  std::vector<Int> group_ptr;
+  std::vector<Int> group_heads;
+  std::vector<Int> group_first;
+
+  // largest stack of a subtree of a group, without the clique of its head
+  Int64 max_group_stack{};
+
+  Int singles{};
+  Int single_depth{};
+
+  Int groups() const { return group_ptr.empty() ? 0 : group_ptr.size() - 1; }
+  Int subtrees() const { return group_heads.size(); }
 };
 
 // Symbolic factorisation object
@@ -114,7 +142,8 @@ class Symbolic {
   Int64 max_stack_size_{};
   Int tree_depth_{};
 
-  TreeSchedule schedule_solve_;
+  SolveSchedule solve_schedule_;
+  FactoriseSchedule factorise_schedule_;
 
   // Parity of the depth of each supernode in the elimination tree
   // depth_parity_[sn] = 1 means that the depth is odd
@@ -172,7 +201,10 @@ class Symbolic {
   Int firstChildReverse(Int sn) const { return first_child_reverse_[sn]; }
   Int nextChildReverse(Int sn) const { return next_child_reverse_[sn]; }
   const std::vector<Int>& pivotSign() const { return pivot_sign_; }
-  const TreeSchedule& schedule() const { return schedule_solve_; }
+  const SolveSchedule& solveSchedule() const { return solve_schedule_; }
+  const FactoriseSchedule& factoriseSchedule() const {
+    return factorise_schedule_;
+  }
   HighsBool depthParity(Int sn) const { return depth_parity_[sn]; }
 
   void print(const Logger& logger, bool verbose = false) const;

@@ -59,6 +59,11 @@ const Int64 kSmallTrsmWorkApple = 64;
 const double kDynamicDiagCoeff = 1e-24;
 const double kDroppedPivot = 1e128;
 
+// tree splitting: subtrees with at most this fraction of the total work are
+// processed in serial; the assembly work is weighted relative to flops
+const double kSplittingSmallThresh = 0.001;
+const double kSpopsWeightSplitting = 30.0;
+
 // parallel solve
 const double kLargeTaskRelativeThresh = 0.01;
 const double kLargeTaskAbsoluteThres = 1e3;
