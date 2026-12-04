@@ -59,7 +59,8 @@ void HybridHybridFormatHandler::assembleOriginal(const Int* ptr, const Int* src,
 
 Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
                                               const double* static_reg,
-                                              ScratchArena& scratch) {
+                                              ScratchArena& scratch,
+                                              bool parallel_node) {
   // either clique is valid, or clique is not needed
   assert(clique_ptr_ || ldf_ == sn_size_);
 
@@ -69,7 +70,7 @@ Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
 
   return denseFactFH(ldf_, sn_size_, frontal_, clique_ptr_, pivot_sign,
                      static_reg, reg_thresh, reg_, unreg_pivots_, swaps_,
-                     pivot_2x2_, scratch, data_, FH_opt_);
+                     pivot_2x2_, scratch, data_, FH_opt_, parallel_node);
 }
 
 HybridHybridFormatHandler::Target HybridHybridFormatHandler::frontalTarget()

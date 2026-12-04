@@ -44,7 +44,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
                 const double* static_reg, double thresh, double* totalreg,
                 double* unreg_pivots, Int* swaps, double* pivot_2x2,
                 ScratchArena& scratch, DataCollector& data,
-                const FHoptions& options);
+                const FHoptions& options, bool parallel_node);
 
 }  // namespace hipo
 

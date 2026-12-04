@@ -95,7 +95,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
                 const double* static_reg, double thresh, double* totalreg,
                 double* unreg_pivots, Int* swaps, double* pivot_2x2,
                 ScratchArena& scratch, DataCollector& data,
-                const FHoptions& options) {
+                const FHoptions& options, bool parallel_node) {
   // ===========================================================================
   // Partial blocked factorisation
   // Matrices A and B are in format FH
@@ -262,7 +262,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
       };
 
       // split the rows if there is enough work, as in dgemmParallel
-      if (options.parallel_node && jb >= nb / 2 &&
+      if (parallel_node && jb >= nb / 2 &&
           M >= kBlockParallelThreshold * nb)
         highs::parallel::for_each(0, M, solve_rows, kBlockGrainSize * nb);
       else
@@ -286,7 +286,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
         const double* Rjj = &R[offset];
 
         // perform gemm (potentially) in parallel
-        if (options.parallel_node)
+        if (parallel_node)
           dgemmParallel(P, Rjj, Q, col_jj, jb, row_jj, nb, data);
         else
           callAndTime_dgemm('T', 'N', col_jj, row_jj, jb, -1.0, P, jb, Rjj, jb,
@@ -328,7 +328,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
             updateByDots(ncol, nrow, jb, P, Rjj, Q);
           else if (small_update)
             updateByAxpys(ncol, nrow, jb, P, Rjj, Q, Pt.data());
-          else if (options.parallel_node)
+          else if (parallel_node)
             dgemmParallel(P, Rjj, Q, ncol, jb, nrow, nb, data);
           else
             callAndTime_dgemm('T', 'N', ncol, nrow, jb, -1.0, P, jb, Rjj, jb,

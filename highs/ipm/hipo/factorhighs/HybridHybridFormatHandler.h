@@ -57,7 +57,7 @@ class HybridHybridFormatHandler final : public FormatHandler {
   void assembleChild(Int child_sn, const double* child,
                      ScratchArena& scratch) override;
   Int denseFactorise(double reg_thresh, const double* static_reg,
-                     ScratchArena& scratch) override;
+                     ScratchArena& scratch, bool parallel_node) override;
 };
 
 }  // namespace hipo

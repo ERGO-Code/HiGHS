@@ -79,7 +79,8 @@ class Factorise {
   DataCollector& data_;
   const FHoptions& FH_opt_;
 
-  CliqueStack& stack_;
+  // stacks of cliques, see FactoriseMemory
+  std::vector<CliqueStack>& stacks_;
 
   // scratch memory of the dense kernels, managed outside of Factorise
   ScratchArena& scratch_;
@@ -91,8 +92,11 @@ class Factorise {
   bool exceedsMemoryLimit(Int64 extra_bytes) const;
 
   void processTreeSerial();
+  bool initGroupStacks();
   void processTreeParallel();
-  void processSupernode(Int sn);
+  void processTask(Int sn);
+  void processGroup(Int group);
+  void processSupernode(Int sn, CliqueStack* stack, bool head);
 
  public:
   Factorise(const Symbolic& S, Numeric& num, Int n, Int nz, const Int* rows,

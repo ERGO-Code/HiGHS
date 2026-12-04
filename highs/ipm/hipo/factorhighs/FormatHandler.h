@@ -98,7 +98,7 @@ class FormatHandler {
   virtual void assembleChild(Int child_sn, const double* child,
                              ScratchArena& scratch) = 0;
   virtual Int denseFactorise(double reg_thresh, const double* static_reg,
-                             ScratchArena& scratch) = 0;
+                             ScratchArena& scratch, bool parallel_node) = 0;
 };
 
 }  // namespace hipo

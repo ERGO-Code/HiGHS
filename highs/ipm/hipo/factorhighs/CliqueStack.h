@@ -7,8 +7,8 @@
 #include "ipm/hipo/auxiliary/AlignedMemory.h"
 #include "ipm/hipo/auxiliary/IntConfig.h"
 
-// Class to manage the stack of cliques when processing the elimination tree in
-// serial.
+// Class to manage a stack of cliques, used when processing the elimination tree
+// in serial, or a group of small subtrees of the parallel tree.
 //
 // The stack has two parts: the bottom part grows from the start of the memory
 // upwards, the top part from the end downwards, and the free space is in
@@ -68,6 +68,9 @@ class CliqueStack {
   const double* getChild(Int& child_sn) const;
   void popChild();
   void pushWork(Int sn);
+
+  bool empty() const { return pushed_.empty() && !workspace_; }
+  Int64 capacity() const { return capacity_; }
 
   // memory held, in bytes
   Int64 heldBytes() const {
