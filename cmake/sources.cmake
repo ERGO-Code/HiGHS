@@ -359,11 +359,12 @@ set(highs_sources
     lp_data/Highs.cpp
     lp_data/HighsCallback.cpp
     lp_data/HighsDebug.cpp
+    lp_data/HighsDeprecated.cpp
     lp_data/HighsIis.cpp
     lp_data/HighsInfo.cpp
     lp_data/HighsInfoDebug.cpp
-    lp_data/HighsDeprecated.cpp
     lp_data/HighsInterface.cpp
+    lp_data/HighsKkt.cpp
     lp_data/HighsLp.cpp
     lp_data/HighsLpUtils.cpp
     lp_data/HighsModelUtils.cpp
@@ -509,6 +510,7 @@ set(highs_headers
     lp_data/HighsIis.h
     lp_data/HighsInfo.h
     lp_data/HighsInfoDebug.h
+    lp_data/HighsKkt.h
     lp_data/HighsLp.h
     lp_data/HighsLpSolverObject.h
     lp_data/HighsLpUtils.h
