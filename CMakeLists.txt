@@ -257,6 +257,13 @@ endif()
 if (HIPO AND NOT FAST_BUILD)
   message(ERROR "HIPO is only available with FAST_BUILD=ON.")
 endif()
+# The GPU setup only exists for the FAST_BUILD target. Without it, a HIP
+# build would silently give a CPU-only library and a CUDA build would fail
+# to link.
+if ((CUPDLP_GPU OR HIPDLP_GPU) AND NOT FAST_BUILD)
+  message(FATAL_ERROR
+    "GPU builds (CUPDLP_GPU, HIPDLP_HIP) are only available with FAST_BUILD=ON.")
+endif()
 
 if (CUPDLP_GPU OR HIPDLP_GPU)
   if (WIN32)
