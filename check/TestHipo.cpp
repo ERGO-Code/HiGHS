@@ -16,7 +16,7 @@
 #include "parallel/HighsParallel.h"
 #include "util/stringutil.h"
 
-const bool dev_run = false;
+const bool dev_run = true;
 
 void runHipoTest(Highs& highs, const std::string& model,
                  const double expected_obj,
@@ -299,6 +299,16 @@ TEST_CASE("issue-3747", "[highs_hipo]") {
 
   Highs highs;
   runHipoTest(highs, "3747.mps", 1.05e11);
+  highs.resetThreadScheduler(true);
+}
+
+TEST_CASE("issue-3864", "[highs_hipo]") {
+  // Artificial bounds of large free variables moved at every iteration and
+  // HiPO ended Unknown.
+
+  Highs highs;
+  highs.setOptionValue("run_crossover", kHighsOffString);
+  runHipoTest(highs, "3864.mps", -2.7527395840e+09);
   highs.resetThreadScheduler(true);
 }
 
