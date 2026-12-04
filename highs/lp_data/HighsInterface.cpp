@@ -1818,7 +1818,8 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
 }
 
 HighsStatus Highs::getRangingInterface() {
-  HighsLpSolverObject solver_object = this->getLpSolverObject(model_.lp_, basis_);
+  HighsLpSolverObject solver_object =
+      this->getLpSolverObject(model_.lp_, basis_);
   return getRangingData(this->ranging_, solver_object);
 }
 
@@ -2899,8 +2900,29 @@ void Highs::clearZeroHessian() {
 }
 
 void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
+  HighsModelStatus test_model_status = this->model_status_;
   lpKktCheck(this->model_status_, this->info_, lp, this->solution_,
              this->basis_, this->options_, message);
+  /*
+  HighsKktCheck kkt_check(this->options_);
+  const bool silent = false;
+  const bool ok = kkt_check.ok(test_model_status, lp, this->solution_,
+                               this->basis_, message, silent);
+  HighsInfo test_info = kkt_check.getInfo();
+  test_info.simplex_iteration_count = this->info_.simplex_iteration_count;
+  test_info.ipm_iteration_count = this->info_.ipm_iteration_count;
+  test_info.pdlp_iteration_count = this->info_.pdlp_iteration_count;
+  test_info.crossover_iteration_count = this->info_.crossover_iteration_count;
+  test_info.qp_iteration_count = this->info_.qp_iteration_count;
+  test_info.basis_validity = this->info_.basis_validity;
+  test_info.centring_status = this->info_.centring_status;
+  test_info.mip_dual_bound = this->info_.mip_dual_bound;
+  test_info.mip_gap = this->info_.mip_gap;
+  //  test_info.@ = this->info_.@;
+  assert(test_model_status == this->model_status_);
+  assert((test_model_status == HighsModelStatus::kOptimal) == ok);
+  assert(test_info.equal(this->info_));
+  */
 }
 
 HighsStatus Highs::invertRequirementError(

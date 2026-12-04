@@ -3196,7 +3196,8 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
       const bool already_profiling = this->profiling_;
       if (!already_profiling)
         this->initializeSingleThreadedProfiling(&profiling);
-      HighsLpSolverObject solver_object = this->getLpSolverObject(lp, modifiable_basis);
+      HighsLpSolverObject solver_object =
+          this->getLpSolverObject(lp, modifiable_basis);
       HighsStatus return_status = formSimplexLpBasisAndFactor(solver_object);
       if (!already_profiling) this->clearProfiling();
       if (return_status != HighsStatus::kOk) return HighsStatus::kError;
@@ -5536,11 +5537,10 @@ HighsKktCheck Highs::getHighsKktCheck() const {
 }
 
 HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
-					     HighsKktCheck* kkt_check) {
-  HighsLpSolverObject solver_object(lp, basis,
-				    this->solution_, this->info_,
-				    this->ekk_instance_, this->callback_, this->options_,
-				    this->timer_);
+                                             HighsKktCheck* kkt_check) {
+  HighsLpSolverObject solver_object(lp, basis, this->solution_, this->info_,
+                                    this->ekk_instance_, this->callback_,
+                                    this->options_, this->timer_);
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = this->model_status_;
   solver_object.kkt_check_ = kkt_check;
@@ -5548,10 +5548,9 @@ HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
 }
 
 HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model) {
-  HighsQpSolverObject solver_object(model, this->basis_,
-				    this->solution_, this->info_,
-				    this->callback_, this->options_,
-				    this->timer_);
+  HighsQpSolverObject solver_object(model, this->basis_, this->solution_,
+                                    this->info_, this->callback_,
+                                    this->options_, this->timer_);
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = this->model_status_;
   return solver_object;

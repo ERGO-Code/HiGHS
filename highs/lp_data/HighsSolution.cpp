@@ -67,7 +67,7 @@ void getQpKktFailures(const HighsOptions& options, const HighsModel& model,
   getKktFailures(options, model.isQp(), lp, gradient, solution, highs_info);
 }
 
-// Entry point for QPs
+// Entry point for LPs
 void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       const HighsSolution& solution, const HighsBasis& basis,
                       HighsInfo& highs_info,

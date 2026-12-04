@@ -14,8 +14,8 @@
 #include <sstream>
 
 #include "lp_data/HighsCallback.h"
-#include "lp_data/HighsKktCheck.h"
 #include "lp_data/HighsIis.h"
+#include "lp_data/HighsKktCheck.h"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsMipSolverObject.h"
 #include "lp_data/HighsQpSolverObject.h"
@@ -1512,9 +1512,9 @@ class Highs {
 
   HighsKktCheck getHighsKktCheck() const;
   HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
-		      HighsKktCheck* kkt_check = nullptr);
+                                        HighsKktCheck* kkt_check = nullptr);
   HighsQpSolverObject getQpSolverObject(HighsModel& model);
-  HighsMipSolverObject getMipSolverObject(HighsLp& lp);  
+  HighsMipSolverObject getMipSolverObject(HighsLp& lp);
 
   // Start of deprecated methods
 
