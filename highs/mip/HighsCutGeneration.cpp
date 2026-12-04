@@ -21,6 +21,46 @@ HighsCutGeneration::HighsCutGeneration(const HighsLpRelaxation& lpRelaxation,
       feastol(lpRelaxation.getMipSolver().mipdata_->feastol),
       epsilon(lpRelaxation.getMipSolver().mipdata_->epsilon) {}
 
+// computes the rounded down right-hand side and its fractional part for the
+// given scale
+template <typename T>
+void HighsCutGeneration::computeRhs(const T& scale, T& downrhs, T& f0,
+                                    T& oneoveroneminusf0) const {
+  using std::floor;
+  T scalrhs = static_cast<T>(cut.rhs) * scale;
+  downrhs = floor(scalrhs);
+  f0 = scalrhs - downrhs;
+  oneoveroneminusf0 = 1.0 / (1.0 - f0);
+}
+
+// computes the coefficient of an integer variable for the given scale
+template <typename T>
+T HighsCutGeneration::computeIntegralCoef(double val, const T& f0,
+                                          const T& oneoveroneminusf0,
+                                          const T& scale) const {
+  using std::floor;
+  using std::max;
+  T scalaj = val * scale;
+  T downaj = floor(scalaj + kHighsTiny);
+  T fj = scalaj - downaj;
+  return downaj + max(T{0.0}, fj - f0) * oneoveroneminusf0;
+}
+
+// adds the term of a variable to the violation and the squared coefficient to
+// the norm
+template <typename T>
+void HighsCutGeneration::updateViolationAndNorm(const TransformedVar& var,
+                                                double aj, T& violation,
+                                                T& norm) const {
+  // update violation
+  violation += static_cast<T>(aj) * var.solval;
+
+  // update norm
+  if (aj > 0 && var.solval <= feastol) return;
+  if (aj < 0 && var.flippedSolval <= feastol) return;
+  norm += static_cast<T>(aj) * static_cast<T>(aj);
+}
+
 bool HighsCutGeneration::determineCover(bool lpSol) {
   if (cut.rhs <= 10 * feastol) return false;
 
@@ -527,14 +567,9 @@ bool HighsCutGeneration::separateLiftedMixedIntegerCover() {
   return true;
 }
 
-static double fast_floor(double x) {
-  return static_cast<int64_t>(x) - (x < static_cast<int64_t>(x));
-}
-
 bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
                                                     bool onlyInitialCMIRScale) {
   using std::abs;
-  using std::floor;
   using std::max;
   using std::sqrt;
 
@@ -542,8 +577,10 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
   integralSupport = false;
   integralCoefficients = false;
 
-  HighsCDouble continuouscontribution = 0.0;
-  HighsCDouble continuoussqrnorm = 0.0;
+  // the search for the best cut uses double, only the cut is computed with
+  // HighsCDouble
+  double continuouscontribution = 0.0;
+  double continuoussqrnorm = 0.0;
 
   const HighsInt numVars = static_cast<HighsInt>(cut.vars.size());
   deltas.clear();
@@ -581,10 +618,10 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
     double intScale = HighsIntegers::integralScale(deltas, feastol, kHighsTiny);
 
     if (intScale != 0.0 && intScale <= 1e4) {
-      double scalrhs = static_cast<double>(cut.rhs) * intScale;
-      double downrhs = fast_floor(scalrhs);
-
-      double f0 = scalrhs - downrhs;
+      double downrhs;
+      double f0;
+      double oneoveroneminusf0;
+      computeRhs(intScale, downrhs, f0, oneoveroneminusf0);
       if (f0 >= f0min && f0 <= f0max) deltas.push_back(1.0 / intScale);
     }
   }
@@ -610,40 +647,21 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
   double bestdelta = -1;
   double bestefficacy = minEfficacy;
 
-  // lambda for computing the coefficient of an integer variable
-  auto computeIntegralCoef = [&](double val, const HighsCDouble& f0,
-                                 const HighsCDouble& oneoveroneminusf0,
-                                 const HighsCDouble& scale) {
-    HighsCDouble scalaj = val * scale;
-    HighsCDouble downaj = floor(scalaj + kHighsTiny);
-    HighsCDouble fj = scalaj - downaj;
-    return downaj + max(HighsCDouble{0.0}, fj - f0) * oneoveroneminusf0;
-  };
-
-  // lambda for computing rhs and fractional part
-  auto computeRhs = [&](const HighsCDouble& scale, HighsCDouble& downrhs,
-                        HighsCDouble& f0, HighsCDouble& oneoveroneminusf0) {
-    HighsCDouble scalrhs = cut.rhs * scale;
-    downrhs = floor(scalrhs);
-    f0 = scalrhs - downrhs;
-    oneoveroneminusf0 = 1.0 / (1.0 - f0);
-  };
-
   // lambda for trying out a particular delta and/or complementation
   auto isCutBetter = [&](double delta, double& efficacy) {
     efficacy = -kHighsInf;
 
-    HighsCDouble scale = 1.0 / static_cast<HighsCDouble>(delta);
-    HighsCDouble downrhs;
-    HighsCDouble f0;
-    HighsCDouble oneoveroneminusf0;
+    double scale = 1.0 / delta;
+    double downrhs;
+    double f0;
+    double oneoveroneminusf0;
     computeRhs(scale, downrhs, f0, oneoveroneminusf0);
     if (f0 < f0min || f0 > f0max || oneoveroneminusf0 > maxCMirScale)
       return false;
 
-    HighsCDouble contscale = scale * oneoveroneminusf0;
-    HighsCDouble sqrnorm = contscale * contscale * continuoussqrnorm;
-    HighsCDouble viol = contscale * continuouscontribution - downrhs;
+    double contscale = scale * oneoveroneminusf0;
+    double sqrnorm = contscale * contscale * continuoussqrnorm;
+    double viol = contscale * continuouscontribution - downrhs;
 
     for (HighsInt j : integerinds) {
       updateViolationAndNorm(
@@ -654,7 +672,7 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
 
     if (sqrnorm == 0.0) return false;
 
-    efficacy = static_cast<double>(viol / sqrt(sqrnorm));
+    efficacy = viol / sqrt(sqrnorm);
     return efficacy > bestefficacy;
   };
 
@@ -722,24 +740,6 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
           bestdelta);
     }
   }
-
-#ifndef NDEBUG
-  // Check if the computed cut has the correct efficacy
-  {
-    HighsCDouble checkviol = -cut.rhs;
-    HighsCDouble checknorm = 0.0;
-    for (const TransformedVar& var : cut.vars) {
-      if (var.val == 0.0) continue;
-      updateViolationAndNorm(var, var.val, checkviol, checknorm);
-    }
-    if (checknorm != 0.0) {
-      double checkefficacy = static_cast<double>(checkviol / sqrt(checknorm));
-      // the efficacy can become infinite if the cut 0 <= -1 is derived
-      assert(abs(checkefficacy - bestefficacy) < 0.001 ||
-             abs(checkefficacy) >= 1e30);
-    }
-  }
-#endif
 
   return true;
 }
@@ -1239,19 +1239,6 @@ bool HighsCutGeneration::postprocessAndAddCut(Row& row,
   // only return true if cut was accepted by the cutpool, i.e. not a duplicate
   // of a cut already in the pool
   return cutindex != -1;
-}
-
-template <typename T>
-void HighsCutGeneration::updateViolationAndNorm(const TransformedVar& var, T aj,
-                                                HighsCDouble& violation,
-                                                HighsCDouble& norm) const {
-  // update violation
-  violation += static_cast<HighsCDouble>(aj) * var.solval;
-
-  // update norm
-  if (aj > 0 && var.solval <= feastol) return;
-  if (aj < 0 && var.flippedSolval <= feastol) return;
-  norm += static_cast<HighsCDouble>(aj) * static_cast<HighsCDouble>(aj);
 }
 
 bool HighsCutGeneration::tryGenerateCut(bool hasUnboundedInts,

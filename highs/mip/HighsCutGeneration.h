@@ -57,6 +57,20 @@ class HighsCutGeneration {
   // cut in the original space
   Row cutRow;
 
+  // the following methods are used with double when searching for a cut, and
+  // with HighsCDouble when computing the cut and its efficacy
+  template <typename T>
+  void computeRhs(const T& scale, T& downrhs, T& f0,
+                  T& oneoveroneminusf0) const;
+
+  template <typename T>
+  T computeIntegralCoef(double val, const T& f0, const T& oneoveroneminusf0,
+                        const T& scale) const;
+
+  template <typename T>
+  void updateViolationAndNorm(const TransformedVar& var, double aj,
+                              T& violation, T& norm) const;
+
   bool determineCover(bool lpSol = true);
 
   void separateLiftedKnapsackCover();
@@ -76,11 +90,6 @@ class HighsCutGeneration {
 
   bool preprocessBaseInequality(bool& hasUnboundedInts, bool& hasGeneralInts,
                                 bool& hasContinuous);
-
-  template <typename T>
-  void updateViolationAndNorm(const TransformedVar& var, T aj,
-                              HighsCDouble& violation,
-                              HighsCDouble& norm) const;
 
   bool tryGenerateCut(bool hasUnboundedInts, bool hasGeneralInts,
                       bool hasContinuous, double minEfficacy,
