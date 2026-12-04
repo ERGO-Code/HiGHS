@@ -11,16 +11,9 @@
 #ifndef LP_DATA_HIGHS_LP_SOLVER_OBJECT_H_
 #define LP_DATA_HIGHS_LP_SOLVER_OBJECT_H_
 
-#include "lp_data/HighsInfo.h"
+#include "lp_data/HighsKktCheck.h"
 #include "lp_data/HighsOptions.h"
-#include "presolve/PresolveComponent.h"
 #include "simplex/HEkk.h"
-
-struct StuffForOriginalModelKktCheck {
-  const PresolveComponent* presolve_;
-  const HighsLp* original_lp_;
-  void clear();  
-};
 
 class HighsLpSolverObject {
  public:
@@ -47,7 +40,7 @@ class HighsLpSolverObject {
   HighsTimer& timer_;
   HighsProfiling* profiling_ = nullptr;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
-  StuffForOriginalModelKktCheck* stuff_for_original_model_kkt_check_ = nullptr;
+  HighsKktCheck* kkt_check_ = nullptr;
   void setProfiling(HighsProfiling* profiling) {
     assert(profiling);
     profiling_ = profiling;

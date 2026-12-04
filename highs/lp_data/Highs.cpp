@@ -5527,29 +5527,23 @@ HighsStatus Highs::nullArgumentError(const std::string& method,
   return HighsStatus::kError;
 }
 
-StuffForOriginalModelKktCheck Highs::getStuffForOriginalModelKktCheck() const {
-  StuffForOriginalModelKktCheck stuff;
-  stuff.clear();
-  stuff.presolve_ = &this->presolve_;
-  stuff.original_lp_ = &this->model_.lp_;
-}
-
-void StuffForOriginalModelKktCheck::clear() {
-  this->presolve_ = nullptr;
-  this->original_lp_ = nullptr;
+HighsKktCheck Highs::getHighsKktCheck() const {
+  HighsKktCheck kkt_check(this->options_);
+  kkt_check.clear();
+  kkt_check.presolve_ = &this->presolve_;
+  kkt_check.original_lp_ = &this->model_.lp_;
+  return kkt_check;
 }
 
 HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
-					     StuffForOriginalModelKktCheck*
-					     stuff_for_original_model_kkt_check) {
+					     HighsKktCheck* kkt_check) {
   HighsLpSolverObject solver_object(lp, basis,
 				    this->solution_, this->info_,
 				    this->ekk_instance_, this->callback_, this->options_,
 				    this->timer_);
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = this->model_status_;
-  solver_object.stuff_for_original_model_kkt_check_ =
-    stuff_for_original_model_kkt_check;
+  solver_object.kkt_check_ = kkt_check;
   return solver_object;
 }
 

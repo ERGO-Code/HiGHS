@@ -14,6 +14,7 @@
 #include <sstream>
 
 #include "lp_data/HighsCallback.h"
+#include "lp_data/HighsKktCheck.h"
 #include "lp_data/HighsIis.h"
 #include "lp_data/HighsLpUtils.h"
 #include "lp_data/HighsMipSolverObject.h"
@@ -1509,9 +1510,9 @@ class Highs {
     return HighsStatus::kOk;
   }
 
-  StuffForOriginalModelKktCheck getStuffForOriginalModelKktCheck() const;
+  HighsKktCheck getHighsKktCheck() const;
   HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
-		      StuffForOriginalModelKktCheck* stuff_for_original_model_kkt_check = nullptr);
+		      HighsKktCheck* kkt_check = nullptr);
   HighsQpSolverObject getQpSolverObject(HighsModel& model);
   HighsMipSolverObject getMipSolverObject(HighsLp& lp);  
 
