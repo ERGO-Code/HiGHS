@@ -47,6 +47,12 @@ struct FactoriseSchedule {
   std::vector<Int> group_heads;
   std::vector<Int> group_first;
 
+  // The cliques of the heads of a group share one buffer, since they have the
+  // same parent. The clique of group_heads[k] starts at group_clique_start[k],
+  // aligned, and the buffer of group g holds group_clique_start[group_ptr[g]]
+  // to group_clique_start[group_ptr[g + 1]].
+  std::vector<Int64> group_clique_start;
+
   // largest stack of a subtree of a group, without the clique of its head
   Int64 max_group_stack{};
 

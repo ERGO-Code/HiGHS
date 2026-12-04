@@ -1497,6 +1497,15 @@ void Analyse::computeFactoriseSchedule() {
     }
   }
 
+  // start of the clique of each head in the buffer of its group, aligned
+  const Int64 align = kCacheAlignBytes / sizeof(double);
+  split.group_clique_start.assign(split.subtrees() + 1, 0);
+  for (Int k = 0; k < split.subtrees(); ++k) {
+    const Int64 size = clique_block_start_[split.group_heads[k]].back();
+    split.group_clique_start[k + 1] =
+        split.group_clique_start[k] + (size + align - 1) / align * align;
+  }
+
   // number of single nodes from each single node to its root, including it;
   // the parent of a single node is a single node, and comes after it
   std::vector<Int> recursion_depth(sn_count_, 0);
