@@ -523,8 +523,7 @@ HMpsFF::Parsekey HMpsFF::parseDefault(std::istream& file) {
       if (e < strline.length()) {
         mps_name = first_word(strline, e);
       }
-      highsLogDev(log_options_, HighsLogType::kInfo,
-                  "readMPS: Read NAME    OK\n");
+      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read NAME\n");
       return HMpsFF::Parsekey::kNone;
     }
 
@@ -584,8 +583,7 @@ HMpsFF::Parsekey HMpsFF::parseObjsense(std::istream& file) {
       obj_sense = ObjSense::kMinimize;
       continue;
     }
-    highsLogDev(log_options_, HighsLogType::kInfo,
-                "readMPS: Read OBJSENSE OK\n");
+    highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read OBJSENSE\n");
     // start of new section?
     if (key != HMpsFF::Parsekey::kNone) {
       return key;
@@ -616,8 +614,7 @@ HMpsFF::Parsekey HMpsFF::parseRows(std::istream& file) {
 
     // start of new section?
     if (key != HMpsFF::Parsekey::kNone) {
-      highsLogDev(log_options_, HighsLogType::kInfo,
-                  "readMPS: Read ROWS    OK\n");
+      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read ROWS\n");
       if (!hasobj) {
         highsLogUser(log_options_, HighsLogType::kInfo,
                      "No objective row found\n");
@@ -669,11 +666,11 @@ HMpsFF::Parsekey HMpsFF::parseRows(std::istream& file) {
                      strline.c_str(), name.c_str());
         return HMpsFF::Parsekey::kFail;
       }
+      warning_issued_ = true;
       highsLogUser(log_options_, HighsLogType::kWarning,
                    "Line \"%s\" of ROWS section interpreted as name \"%s\" "
                    "with spaces\n",
                    strline.c_str(), name.c_str());
-      warning_issued_ = true;
       return HMpsFF::Parsekey::kFixedFormat;
     }
 
@@ -780,20 +777,18 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
         }
         col_count = 0;
       }
-
-      const bool unlogged_warning = num_ignored_row_name > 0 ||
-                                    num_ignored_duplicate_cost_nz > 0 ||
-                                    num_ignored_duplicate_matrix_nz > 0;
-      if (unlogged_warning)
+      if (num_ignored_row_name || num_ignored_duplicate_cost_nz ||
+          num_ignored_duplicate_matrix_nz)
         highsLogUser(log_options_, HighsLogType::kWarning,
                      "COLUMNS section: ignored %d undefined rows %d duplicate "
                      "cost values and %d duplicate matrix values\n",
                      int(num_ignored_row_name),
+                     highsIntToPlural(num_ignored_row_name).c_str(),
                      int(num_ignored_duplicate_cost_nz),
-                     int(num_ignored_duplicate_matrix_nz));
-      highsLogDev(log_options_, HighsLogType::kInfo,
-                  "readMPS: Read COLUMNS OK\n");
-      warning_issued_ = warning_issued_ || unlogged_warning;
+                     highsIntToPlural(num_ignored_duplicate_cost_nz).c_str(),
+                     int(num_ignored_duplicate_matrix_nz),
+                     highsIntToPlural(num_ignored_duplicate_matrix_nz).c_str());
+      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read COLUMNS\n");
       return key;
     }
 
@@ -843,6 +838,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
               strline.c_str(), name.c_str());
           return HMpsFF::Parsekey::kFail;
         } else {
+          warning_issued_ = true;
           highsLogUser(log_options_, HighsLogType::kWarning,
                        "Line \"%s\" of COLUMNS section interprets \"%s\" as "
                        "row with spaces\n",
@@ -916,6 +912,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
     auto mit = rowname2idx.find(marker);
     if (mit == rowname2idx.end()) {
       num_ignored_row_name++;
+      warning_issued_ = true;
       if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
         highsLogUser(
             log_options_, HighsLogType::kWarning,
@@ -940,6 +937,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
             // Ignore duplicate entry
             num_nz--;
             num_ignored_duplicate_matrix_nz++;
+            warning_issued_ = true;
             if (num_ignored_duplicate_matrix_nz %
                     report_ignored_duplicate_matrix_nz_frequency ==
                 0) {
@@ -957,6 +955,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
           // Ignore duplicate entry
           if (col_cost) {
             num_ignored_duplicate_cost_nz++;
+            warning_issued_ = true;
             if (num_ignored_duplicate_cost_nz %
                     report_ignored_duplicate_cost_nz_frequency ==
                 0) {
@@ -1002,6 +1001,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
       auto mit = rowname2idx.find(marker);
       if (mit == rowname2idx.end()) {
         num_ignored_row_name++;
+        warning_issued_ = true;
         if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
           highsLogUser(
               log_options_, HighsLogType::kWarning,
@@ -1027,6 +1027,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
             // Ignore duplicate entry
             num_nz--;
             num_ignored_duplicate_matrix_nz++;
+            warning_issued_ = true;
             if (num_ignored_duplicate_matrix_nz %
                     report_ignored_duplicate_matrix_nz_frequency ==
                 0) {
@@ -1044,6 +1045,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCols(std::istream& file) {
           // Ignore duplicate entry
           if (col_cost) {
             num_ignored_duplicate_cost_nz++;
+            warning_issued_ = true;
             if (num_ignored_duplicate_cost_nz %
                     report_ignored_duplicate_cost_nz_frequency ==
                 0) {
@@ -1124,15 +1126,15 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
 
     // start of new section?
     if (key != Parsekey::kNone && key != Parsekey::kRhs) {
-      warning_issued_ =
-          num_ignored_row_name > 0 || num_ignored_duplicate_rhs > 0;
-      if (warning_issued_)
-        highsLogUser(
-            log_options_, HighsLogType::kWarning,
-            "RHS section: ignored %d undefined rows and %d duplicate values\n",
-            int(num_ignored_row_name), int(num_ignored_duplicate_rhs));
-      highsLogDev(log_options_, HighsLogType::kInfo,
-                  "readMPS: Read RHS     OK\n");
+      if (num_ignored_row_name || num_ignored_duplicate_rhs)
+        highsLogUser(log_options_, HighsLogType::kWarning,
+                     "RHS section: ignored %d undefined row%s and %d duplicate "
+                     "value%s\n",
+                     int(num_ignored_row_name),
+                     highsIntToPlural(num_ignored_row_name).c_str(),
+                     int(num_ignored_duplicate_rhs),
+                     highsIntToPlural(num_ignored_duplicate_rhs).c_str());
+      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read RHS\n");
       return key;
     }
 
@@ -1185,6 +1187,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
 
     if (mit == rowname2idx.end()) {
       num_ignored_row_name++;
+      warning_issued_ = true;
       if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
         highsLogUser(log_options_, HighsLogType::kWarning,
                      "Row name \"%s\" in RHS section is not defined: ignored\n",
@@ -1197,6 +1200,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
       parseName(marker, rowidx, has_entry);
       if (has_entry) {
         num_ignored_duplicate_rhs++;
+        warning_issued_ = true;
         if (num_ignored_duplicate_rhs %
                 report_ignored_duplicate_rhs_frequency ==
             0) {
@@ -1248,6 +1252,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
       auto mit = rowname2idx.find(marker);
       if (mit == rowname2idx.end()) {
         num_ignored_row_name++;
+        warning_issued_ = true;
         if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
           highsLogUser(
               log_options_, HighsLogType::kWarning,
@@ -1263,6 +1268,7 @@ HMpsFF::Parsekey HMpsFF::parseRhs(std::istream& file) {
       HighsInt value_status = wordIsFiniteDouble(word, value);
       if (has_entry) {
         num_ignored_duplicate_rhs++;
+        warning_issued_ = true;
         if (num_ignored_duplicate_rhs %
                 report_ignored_duplicate_rhs_frequency ==
             0) {
@@ -1354,16 +1360,15 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
             log_options_, HighsLogType::kInfo,
             "Number of SC entries in BOUNDS section is %" HIGHSINT_FORMAT "\n",
             num_sc);
-      warning_issued_ =
-          num_ignored_duplicate_bound || num_fractional_integer_bound > 0;
-      if (warning_issued_)
+      if (num_ignored_duplicate_bound || num_fractional_integer_bound)
         highsLogUser(log_options_, HighsLogType::kWarning,
-                     "BOUNDS section: ignored %d duplicate values and %d "
-                     "fractional integer bounds\n",
+                     "BOUNDS section: ignored %d duplicate value%s and %d "
+                     "fractional integer bound%s\n",
                      int(num_ignored_duplicate_bound),
-                     int(num_fractional_integer_bound));
-      highsLogDev(log_options_, HighsLogType::kInfo,
-                  "readMPS: Read BOUNDS  OK\n");
+                     highsIntToPlural(num_ignored_duplicate_bound).c_str(),
+                     int(num_fractional_integer_bound),
+                     highsIntToPlural(num_fractional_integer_bound).c_str());
+      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read BOUNDS\n");
       return key;
     }
     bool is_lb = false;
@@ -1462,6 +1467,7 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
     // definition
     if ((is_lb && has_lower[colidx]) || (is_ub && has_upper[colidx])) {
       num_ignored_duplicate_bound++;
+      warning_issued_ = true;
       if (num_ignored_duplicate_bound %
               report_ignored_duplicate_bound_frequency ==
           0) {
@@ -1530,10 +1536,9 @@ HMpsFF::Parsekey HMpsFF::parseBounds(std::istream& file) {
     if (is_integral) {
       assert(is_lb || is_ub || is_semi);
       // Must be LI, UI or SI, and value should be integer
-      HighsInt i_value = static_cast<HighsInt>(value);
-      double dl = value - i_value;
-      if (dl) {
+      if (value != std::floor(value)) {
         num_fractional_integer_bound++;
+        warning_issued_ = true;
         if (num_fractional_integer_bound %
                 report_fractional_integer_bound_frequency ==
             0) {
@@ -1619,16 +1624,16 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
     HMpsFF::Parsekey key = checkFirstWord(strline, begin, end, word);
 
     if (key != Parsekey::kNone) {
-      warning_issued_ =
-          num_ignored_row_name > 0 || num_ignored_duplicate_range > 0;
-      if (warning_issued_)
-        highsLogUser(log_options_, HighsLogType::kWarning,
-                     "RANGES section: ignored %d undefined/illegal rows and %d "
-                     "duplicate values\n",
-                     int(num_ignored_row_name),
-                     int(num_ignored_duplicate_range));
-      highsLogDev(log_options_, HighsLogType::kInfo,
-                  "readMPS: Read RANGES  OK\n");
+      if (num_ignored_row_name > 0 || num_ignored_duplicate_range)
+        highsLogUser(
+            log_options_, HighsLogType::kWarning,
+            "RANGES section: ignored %d undefined/illegal row%s and %d "
+            "duplicate value%s\n",
+            int(num_ignored_row_name),
+            highsIntToPlural(num_ignored_row_name).c_str(),
+            int(num_ignored_duplicate_range),
+            highsIntToPlural(num_ignored_duplicate_range).c_str());
+      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read RANGES\n");
       return key;
     }
 
@@ -1652,6 +1657,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
     auto mit = rowname2idx.find(marker);
     if (mit == rowname2idx.end()) {
       num_ignored_row_name++;
+      warning_issued_ = true;
       if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
         highsLogUser(
             log_options_, HighsLogType::kWarning,
@@ -1663,6 +1669,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
       parseName(marker, rowidx);
       if (rowidx < 0) {
         num_ignored_row_name++;
+        warning_issued_ = true;
         if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
           highsLogUser(
               log_options_, HighsLogType::kWarning,
@@ -1675,6 +1682,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
         HighsInt value_status = wordIsFiniteDouble(word, value);
         if (has_row_entry_[rowidx]) {
           num_ignored_duplicate_range++;
+          warning_issued_ = true;
           if (num_ignored_duplicate_range %
                   report_ignored_duplicate_range_frequency ==
               0) {
@@ -1716,6 +1724,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
       auto mit = rowname2idx.find(marker);
       if (mit == rowname2idx.end()) {
         num_ignored_row_name++;
+        warning_issued_ = true;
         if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
           highsLogUser(
               log_options_, HighsLogType::kWarning,
@@ -1727,6 +1736,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
         parseName(marker, rowidx);
         if (rowidx < 0) {
           num_ignored_row_name++;
+          warning_issued_ = true;
           if (num_ignored_row_name % report_ignored_row_name_frequency == 0) {
             highsLogUser(
                 log_options_, HighsLogType::kWarning,
@@ -1739,6 +1749,7 @@ HMpsFF::Parsekey HMpsFF::parseRanges(std::istream& file) {
           HighsInt value_status = wordIsFiniteDouble(word, value);
           if (has_row_entry_[rowidx]) {
             num_ignored_duplicate_range++;
+            warning_issued_ = true;
             if (num_ignored_duplicate_range %
                     report_ignored_duplicate_range_frequency ==
                 0) {
@@ -1822,7 +1833,7 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadRows(
 
       // start of new section?
       if (key != Parsekey::kNone) {
-        highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read %s  OK\n",
+        highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read %s\n",
                     section_name.c_str());
         return key;
       }
@@ -1869,7 +1880,7 @@ typename HMpsFF::Parsekey HMpsFF::parseQuadMatrix(
 
     // start of new section?
     if (key != Parsekey::kNone) {
-      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read %s OK\n",
+      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read %s\n",
                   section_name.c_str());
       return key;
     }
@@ -2015,7 +2026,7 @@ typename HMpsFF::Parsekey HMpsFF::parseCones(std::istream& file) {
 
     if (key != Parsekey::kNone) {
       highsLogDev(log_options_, HighsLogType::kInfo,
-                  "readMPS: Read CSECTION OK\n");
+                  "readMPS: Read CSECTION\n");
       return key;
     }
 
@@ -2044,8 +2055,7 @@ typename HMpsFF::Parsekey HMpsFF::parseSos(std::istream& file,
     HMpsFF::Parsekey key = checkFirstWord(strline, begin, end, word);
 
     if (key != Parsekey::kNone) {
-      highsLogDev(log_options_, HighsLogType::kInfo,
-                  "readMPS: Read SETS    OK\n");
+      highsLogDev(log_options_, HighsLogType::kInfo, "readMPS: Read SETS\n");
       return key;
     }
 
