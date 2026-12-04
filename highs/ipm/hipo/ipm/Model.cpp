@@ -455,25 +455,20 @@ void Model::printDense() const {
 
 bool Model::adjustFreeVars(std::vector<double>& x, std::vector<double>& xl,
                            std::vector<double>& xu, const Logger& logger) {
+  // Close to an artificial bound: move both to +-kFreeVarsMoveFactor*|x|, to
+  // keep the box centred and avoid moving them again at every iteration.
   bool changed = false;
   for (Int i : free_variables_) {
-    if (x[i] < lower_[i] * kFreeVarsCloseRatio) {
-      // getting close to lower bound
-      const double new_lower = x[i] / kFreeVarsCloseRatio;
+    if (x[i] < lower_[i] * kFreeVarsCloseRatio ||
+        x[i] > upper_[i] * kFreeVarsCloseRatio) {
+      const double bound = std::abs(x[i]) * kFreeVarsMoveFactor;
       logger.printDetailed(
-          "Free var %5d is at %8.1e with lb %8.1e, lb changed to %8.1e\n", i,
-          x[i], lower_[i], new_lower);
-      lower_[i] = new_lower;
+          "Free var %5d is at %8.1e with bounds [%8.1e, %8.1e], bounds "
+          "changed to +-%8.1e\n",
+          i, x[i], lower_[i], upper_[i], bound);
+      lower_[i] = std::min(lower_[i], -bound);
+      upper_[i] = std::max(upper_[i], bound);
       xl[i] = x[i] - lower_[i];
-      changed = true;
-    }
-    if (x[i] > upper_[i] * kFreeVarsCloseRatio) {
-      // getting close to upper bound
-      const double new_upper = x[i] / kFreeVarsCloseRatio;
-      logger.printDetailed(
-          "Free var %5d is at %8.1e with ub %8.1e, ub changed to %8.1e\n", i,
-          x[i], upper_[i], new_upper);
-      upper_[i] = new_upper;
       xu[i] = upper_[i] - x[i];
       changed = true;
     }
