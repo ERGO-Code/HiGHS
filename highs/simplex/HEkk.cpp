@@ -2945,7 +2945,7 @@ void HEkk::computePrimal() {
   analysis_.simplexTimerStart(ComputePrimalClock);
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_col = lp_.num_col_;
-    // Buffer for the values of basic variables
+  // Buffer for the values of basic variables
   HVector fresh_primal_col;
   HVector& primal_col = workVector(compute_primal_col_, fresh_primal_col,
                                    num_row, options_->diagnostics());
@@ -2981,7 +2981,7 @@ void HEkk::computePrimal() {
 
 void HEkk::computeDual() {
   analysis_.simplexTimerStart(ComputeDualClock);
-    // Buffer for the pi vector
+  // Buffer for the pi vector
   const bool diagnostics = options_->diagnostics();
   HVector fresh_dual_col;
   HVector& dual_col =
@@ -3008,7 +3008,7 @@ void HEkk::computeDual() {
 
   if (dual_col.count) {
     fullBtran(dual_col);
-        // Buffer for the values of reduced costs, cleared by fullPrice()
+    // Buffer for the values of reduced costs, cleared by fullPrice()
     HVector fresh_dual_row;
     HVector& dual_row = workVector(compute_dual_row_, fresh_dual_row,
                                    lp_.num_col_, diagnostics);
@@ -3127,9 +3127,9 @@ void HEkk::updateFactor(HVector* column, HVector* row_ep, HighsInt* iRow,
   // Forced expensive debug for development work
   //  if (debug_solve_report_) alt_debug_level = kHighsDebugLevelExpensive;
   HighsDebugStatus debug_status =
-    options_->diagnostics()
-    ? debugNlaCheckInvert("HEkk::updateFactor", alt_debug_level)
-    : HighsDebugStatus::kNotChecked;
+      options_->diagnostics()
+          ? debugNlaCheckInvert("HEkk::updateFactor", alt_debug_level)
+          : HighsDebugStatus::kNotChecked;
   if (debug_status == HighsDebugStatus::kError) {
     *hint = kRebuildReasonPossiblySingularBasis;
   }
