@@ -109,6 +109,16 @@ auto make_readonly_ptr(std::vector<T> Base::* member) {
   };
 }
 
+// writable numpy view of a std::vector<T> member (no copy)
+template <typename Base, typename T>
+auto make_writable_ptr(std::vector<T> Base::* member) {
+  return [member](Base& self) {
+    std::vector<T>& vec = self.*member;
+    return nb::ndarray<T, nb::numpy, nb::device::cpu, nb::c_contig>(
+        vec.data(), {vec.size()});
+  };
+}
+
 // 'setter' wrapper around numpy array to std::vector<T> (copies the data from
 // python)
 template <typename Base, typename T>
@@ -1869,7 +1879,7 @@ NB_MODULE(_core, m) {
       .def_rw("user_has_solution",
                      &HighsCallbackInput::user_has_solution)
       .def_prop_ro("user_solution",
-                  make_readonly_ptr(&HighsCallbackInput::user_solution),
+                  make_writable_ptr(&HighsCallbackInput::user_solution),
                   nb::rv_policy::reference_internal)
       .def("setSolution", highs_setcbSolution)
       .def("setSolution", highs_setcbSparseSolution)
