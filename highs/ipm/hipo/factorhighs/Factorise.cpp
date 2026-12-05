@@ -87,6 +87,80 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
   }
 }
 
+double* Factorise::getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
+                             Int group) {
+  // Memory for the Schur complement comes from:
+  // - CliqueStack, if the tree is serial, or within a subtree, apart from its
+  //   head.
+  // - CliquePool, for each head of a subtree in a group. The first head of the
+  //   group reserves spaces for the cliques of every head in the group.
+  // - CliquePool, for a single node.
+
+  const bool clique_on_stack = stack && !head_of_subtree;
+  const FactoriseSchedule& schedule = S_.factoriseSchedule();
+
+  double* clique_ptr = nullptr;
+  if (clique_on_stack) {
+    bool reallocation = false;
+    clique_ptr =
+        stack->setup(S_.cliqueSize(sn), S_.depthParity(sn), reallocation);
+    if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
+  } else if (head_of_subtree) {
+    assert(group >= 0);
+    // first head of the group allocates buffer for the cliques of the whole
+    // group
+    const Int begin = schedule.group_ptr[group];
+    const Int first_head = schedule.group_heads[begin];
+    if (first_head == sn) {
+      const Int end = schedule.group_ptr[group + 1];
+      const Int count = end - begin;
+      const Int64* start = &schedule.group_clique_start[begin];
+      const Int64 bytes = (start[count] - start[0]) * (Int64)sizeof(double);
+      if (exceedsMemoryLimit(bytes)) {
+        out_of_memory_.store(true, std::memory_order_relaxed);
+        flag_stop_.store(true, std::memory_order_relaxed);
+        return nullptr;
+      }
+      cliques_.takeGroup(group, &schedule.group_heads[begin], start, count);
+    }
+    clique_ptr = cliques_.data(sn);
+  } else {
+    clique_ptr = cliques_.takeSingle(sn, S_.cliqueSize(sn));
+  }
+
+  return clique_ptr;
+}
+
+const double* Factorise::getChildClique(Int child_sn, CliqueStack* stack) {
+  // Child contribution is found in cliques_ for a single node, in the stack
+  // otherwise.
+
+  const bool single_node = !stack;
+  const double* child_clique;
+
+  if (single_node) {
+    child_clique = cliques_.data(child_sn);
+    if (!child_clique) {
+      logger_.printInfo("Missing child supernode contribution\n");
+      flag_stop_.store(true, std::memory_order_relaxed);
+      return nullptr;
+    }
+  } else {
+    Int child;
+    child_clique = stack->getChild(child);
+    assert(child == child_sn);
+  }
+
+  return child_clique;
+}
+
+void Factorise::freeChildClique(Int child_sn, CliqueStack* stack) {
+  if (stack)
+    stack->popChild();
+  else
+    cliques_.give(child_sn);
+}
+
 void Factorise::processSupernode(Int sn, CliqueStack* stack,
                                  bool head_of_subtree, Int group) {
   // Assemble frontal matrix for supernode sn, perform partial factorisation and
@@ -147,7 +221,7 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   }
 
   // ===================================================
-  // Supernode information
+  // Prepare frontal matrix and clique
   // ===================================================
   HIPO_CLOCK_START(2);
   // Stop if the memory held, with the new clique of a single node, would
@@ -161,43 +235,10 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
     return;
   }
 
-  // Memory for the schur complement comes from:
-  // - CliqueStack, if the tree is serial, or within a subtree, apart from its
-  //   head.
-  // - CliquePool, for each head of a subtree in a group. The first head of the
-  //   group reserves spaces for the cliques of every head in the group.
-  // - CliquePool, for a single node.
-  double* clique_ptr = nullptr;
-  if (clique_on_stack) {
-    bool reallocation = false;
-    clique_ptr =
-        stack->setup(S_.cliqueSize(sn), S_.depthParity(sn), reallocation);
-    if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
-  } else if (head_of_subtree) {
-    assert(group >= 0);
-    // first head of the group allocates buffer for the cliques of the whole
-    // group
-    const Int begin = schedule.group_ptr[group];
-    const Int first_head = schedule.group_heads[begin];
-    if (first_head == sn) {
-      const Int end = schedule.group_ptr[group + 1];
-      const Int count = end - begin;
-      const Int64* start = &schedule.group_clique_start[begin];
-      const Int64 bytes = (start[count] - start[0]) * (Int64)sizeof(double);
-      if (exceedsMemoryLimit(bytes)) {
-        out_of_memory_.store(true, std::memory_order_relaxed);
-        flag_stop_.store(true, std::memory_order_relaxed);
-        return;
-      }
-      cliques_.takeGroup(group, &schedule.group_heads[begin], start, count);
-    }
-    clique_ptr = cliques_.data(sn);
-  } else {
-    clique_ptr = cliques_.takeSingle(sn, S_.cliqueSize(sn));
-  }
+  double* clique_ptr = getClique(sn, stack, head_of_subtree, group);
+  if (flag_stop_.load(std::memory_order_relaxed)) return;
 
-  // initialise the format handler
-  // this also initialises the frontal matrix
+  // Initialise the frontal matrix
   const FactoriseOutputs outputs{total_reg_.data(), unreg_pivots_.data(),
                                  swaps_.data(), pivot_2x2_.data()};
   HybridHybridFormatHandler FH(S_, sn, data_, factor_[sn], clique_ptr, FH_opt_,
@@ -213,14 +254,11 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleOriginal);
 
   // ===================================================
-  // Assemble frontal matrices of children
+  // Sync and assemble children
   // ===================================================
   for (Int child_sn = S_.firstChildReverse(sn); child_sn != -1;
        child_sn = S_.nextChildReverse(child_sn)) {
-    // Child contribution is found in cliques_ for a single node, in the stack
-    // otherwise. Children are always summed from last to first.
-
-    const double* child_clique;
+    // Children are always summed from last to first.
 
     if (single_node) {
       // sync with the task of the child, apart from the last child, which
@@ -228,32 +266,16 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
       if (spawned && child_sn != S_.firstChildReverse(sn) &&
           schedule.task[child_sn] != FactoriseSchedule::kNoTask)
         tg.sync();
-
       if (flag_stop_.load(std::memory_order_relaxed)) return;
-
       TSAN_ANNOTATE_HAPPENS_AFTER(cliques_.syncAddress(child_sn));
-
-      child_clique = cliques_.data(child_sn);
-
-      if (!child_clique) {
-        logger_.printInfo("Missing child supernode contribution\n");
-        flag_stop_.store(true, std::memory_order_relaxed);
-        return;
-      }
-    } else {
-      Int child;
-      child_clique = stack->getChild(child);
-      assert(child == child_sn);
     }
+
+    const double* child_clique = getChildClique(child_sn, stack);
+    if (flag_stop_.load(std::memory_order_relaxed)) return;
 
     FH.assembleChild(child_sn, child_clique, scratch_);
 
-    // Schur contribution of the child is no longer needed
-    if (single_node) {
-      cliques_.give(child_sn);
-    } else {
-      stack->popChild();
-    }
+    freeChildClique(child_sn, stack);
   }
 
   if (flag_stop_.load(std::memory_order_relaxed)) return;

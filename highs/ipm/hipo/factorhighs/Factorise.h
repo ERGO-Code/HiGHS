@@ -91,6 +91,11 @@ class Factorise {
   // true if holding extra_bytes more would exceed the memory limit
   bool exceedsMemoryLimit(Int64 extra_bytes) const;
 
+  double* getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
+                    Int group);
+  const double* getChildClique(Int child_sn, CliqueStack* stack);
+  void freeChildClique(Int child_sn, CliqueStack* stack);
+
   void processTreeSerial();
   bool initGroupStacks();
   void processTreeParallel();
