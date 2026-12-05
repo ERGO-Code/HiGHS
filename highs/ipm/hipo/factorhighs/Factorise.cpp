@@ -88,7 +88,7 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
 }
 
 void Factorise::processSupernode(Int sn, CliqueStack* stack,
-                                 bool head_of_subtree) {
+                                 bool head_of_subtree, Int group) {
   // Assemble frontal matrix for supernode sn, perform partial factorisation and
   // store the result.
   // A single node of the parallel tree has no stack: it runs the tasks of its
@@ -161,6 +161,12 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
     return;
   }
 
+  // Memory for the schur complement comes from:
+  // - CliqueStack, if the tree is serial, or within a subtree, apart from its
+  //   head.
+  // - CliquePool, for each head of a subtree in a group. The first head of the
+  //   group reserves spaces for the cliques of every head in the group.
+  // - CliquePool, for a single node.
   double* clique_ptr = nullptr;
   if (clique_on_stack) {
     bool reallocation = false;
@@ -168,6 +174,23 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
         stack->setup(S_.cliqueSize(sn), S_.depthParity(sn), reallocation);
     if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
   } else if (head_of_subtree) {
+    assert(group >= 0);
+    // first head of the group allocates buffer for the cliques of the whole
+    // group
+    const Int begin = schedule.group_ptr[group];
+    const Int first_head = schedule.group_heads[begin];
+    if (first_head == sn) {
+      const Int end = schedule.group_ptr[group + 1];
+      const Int count = end - begin;
+      const Int64* start = &schedule.group_clique_start[begin];
+      const Int64 bytes = (start[count] - start[0]) * (Int64)sizeof(double);
+      if (exceedsMemoryLimit(bytes)) {
+        out_of_memory_.store(true, std::memory_order_relaxed);
+        flag_stop_.store(true, std::memory_order_relaxed);
+        return;
+      }
+      cliques_.takeGroup(group, &schedule.group_heads[begin], start, count);
+    }
     clique_ptr = cliques_.data(sn);
   } else {
     clique_ptr = cliques_.takeSingle(sn, S_.cliqueSize(sn));
@@ -270,7 +293,7 @@ void Factorise::processTask(Int sn) {
   const Int task = S_.factoriseSchedule().task[sn];
   assert(task != FactoriseSchedule::kNoTask);
   if (task == FactoriseSchedule::kSingleTask)
-    processSupernode(sn, nullptr, false);
+    processSupernode(sn, nullptr, false, -1);
   else
     processGroup(task);
 }
@@ -285,24 +308,13 @@ void Factorise::processGroup(Int group) {
   CliqueStack& stack = stacks_[scratch_.thread()];
   assert(stack.empty());
 
-  // one buffer for the cliques of the heads
   const Int begin = schedule.group_ptr[group];
   const Int end = schedule.group_ptr[group + 1];
-  const Int count = end - begin;
-  const Int64* start = &schedule.group_clique_start[begin];
-  const Int64 bytes = (start[count] - start[0]) * (Int64)sizeof(double);
-  if (exceedsMemoryLimit(bytes)) {
-    out_of_memory_.store(true, std::memory_order_relaxed);
-    flag_stop_.store(true, std::memory_order_relaxed);
-    return;
-  }
-  cliques_.takeGroup(group, &schedule.group_heads[begin], start, count);
-
   for (Int k = begin; k < end; ++k) {
     const Int head = schedule.group_heads[k];
     const Int first = schedule.group_first[k];
     for (Int sn = first; sn <= head; ++sn) {
-      processSupernode(sn, &stack, sn == head);
+      processSupernode(sn, &stack, sn == head, group);
       if (flag_stop_.load(std::memory_order_relaxed)) return;
     }
   }
@@ -320,7 +332,7 @@ void Factorise::processTreeSerial() {
   CliqueStack& stack = stacks_[0];
   stack.init(S_.maxStackSize());
   for (Int sn = 0; sn < S_.sn(); ++sn) {
-    processSupernode(sn, &stack, false);
+    processSupernode(sn, &stack, false, -1);
   }
 }
 

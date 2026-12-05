@@ -96,7 +96,8 @@ class Factorise {
   void processTreeParallel();
   void processTask(Int sn);
   void processGroup(Int group);
-  void processSupernode(Int sn, CliqueStack* stack, bool head);
+  void processSupernode(Int sn, CliqueStack* stack, bool head_of_subtree,
+                        Int group);
 
  public:
   Factorise(const Symbolic& S, Numeric& num, Int n, Int nz, const Int* rows,
