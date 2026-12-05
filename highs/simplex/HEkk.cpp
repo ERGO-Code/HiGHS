@@ -3106,7 +3106,9 @@ void HEkk::updateFactor(HVector* column, HVector* row_ep, HighsInt* iRow,
   // Forced expensive debug for development work
   //  if (debug_solve_report_) alt_debug_level = kHighsDebugLevelExpensive;
   HighsDebugStatus debug_status =
-      debugNlaCheckInvert("HEkk::updateFactor", alt_debug_level);
+    options_->diagnostics()
+    ? debugNlaCheckInvert("HEkk::updateFactor", alt_debug_level)
+    : HighsDebugStatus::kNotChecked;
   if (debug_status == HighsDebugStatus::kError) {
     *hint = kRebuildReasonPossiblySingularBasis;
   }
