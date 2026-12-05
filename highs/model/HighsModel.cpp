@@ -60,10 +60,10 @@ double HighsModel::objectiveValue(const std::vector<double>& solution) const {
          this->lp_.objectiveValue(solution);
 }
 
-void HighsModel::objectiveGradient(const std::vector<double>& solution,
-                                   std::vector<double>& gradient) const {
+void HighsModel::objectiveGradientQuad(const std::vector<double>& solution,
+                                   std::vector<HighsCDouble>& gradient) const {
   if (this->isQp()) {
-    this->hessian_.product(solution, gradient);
+    this->hessian_.productQuad(solution, gradient);
   } else {
     gradient.assign(this->lp_.num_col_, 0);
   }

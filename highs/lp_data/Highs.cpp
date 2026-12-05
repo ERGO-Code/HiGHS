@@ -2693,7 +2693,7 @@ HighsStatus Highs::getIis(HighsIis& iis) {
 HighsStatus Highs::getDualObjectiveValue(
     double& dual_objective_function_value) const {
   this->logHeader();
-  bool have_dual_objective_value = computeDualObjectiveValue(
+  bool have_dual_objective_value = computeDualObjectiveValueQuad(
       model_, solution_, dual_objective_function_value);
   return have_dual_objective_value ? HighsStatus::kOk : HighsStatus::kError;
 }
@@ -4820,8 +4820,11 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       const bool is_qp = this->model_.isQp();
       assert(!is_qp);
       const bool get_residuals = true;
+      std::vector<HighsCDouble> gradient;
+      for (HighsInt iX = 0; iX < this->model_.lp_.num_col_; iX++)
+	gradient.push_back(HighsCDouble(this->model_.lp_.col_cost_[iX]));
       getKktFailures(this->options_, is_qp, this->model_.lp_,
-                     this->model_.lp_.col_cost_, this->solution_, this->info_,
+                     gradient, this->solution_, this->info_,
                      get_residuals);
       double& max_integrality_violation = this->info_.max_integrality_violation;
       max_integrality_violation = 0;
@@ -4935,8 +4938,11 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
         const bool is_qp = this->model_.isQp();
         assert(!is_qp);
         const bool get_residuals = true;
+	std::vector<HighsCDouble> gradient;
+	for (HighsInt iX = 0; iX < this->model_.lp_.num_col_; iX++)
+	  gradient.push_back(HighsCDouble(this->model_.lp_.col_cost_[iX]));
         getKktFailures(this->options_, is_qp, this->model_.lp_,
-                       this->model_.lp_.col_cost_, this->solution_, this->info_,
+                       gradient, this->solution_, this->info_,
                        get_residuals);
         if (return_status == HighsStatus::kError)
           return returnFromPostsolveError();

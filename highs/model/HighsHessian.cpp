@@ -254,6 +254,30 @@ void HighsHessian::product(const std::vector<double>& solution,
   }
 }
 
+void HighsHessian::productQuad(const std::vector<double>& solution,
+                           std::vector<HighsCDouble>& product) const {
+  HighsInt dim = this->dim();
+  if (dim <= 0) return;
+  product.assign(dim, 0);
+  if (this->isOracle()) {
+    std::vector<double> product_double(dim);
+    this->oracle_.product(solution, product_double);
+    for (HighsInt iX = 0; iX < dim; iX++)
+      product[iX] = HighsCDouble(product_double[iX]);
+    return;
+  }
+  const bool triangular = this->format_ == HessianFormat::kTriangular;
+  for (HighsInt iCol = 0; iCol < dim; iCol++) {
+    for (HighsInt iEl = this->start_[iCol]; iEl < this->start_[iCol + 1];
+         iEl++) {
+      const HighsInt iRow = this->index_[iEl];
+      product[iRow] += HighsCDouble(this->value_[iEl]) * HighsCDouble(solution[iCol]);
+      if (triangular && iRow != iCol)
+        product[iCol] += HighsCDouble(this->value_[iEl]) * HighsCDouble(solution[iRow]);
+    }
+  }
+}
+
 void HighsHessian::alphaProductPlusY(const double alpha,
                                      const std::vector<double>& x,
                                      std::vector<double>& y) const {
@@ -294,7 +318,7 @@ double HighsHessian::objectiveValue(const std::vector<double>& solution) const {
   return objective_function_value;
 }
 
-HighsCDouble HighsHessian::objectiveCDoubleValue(
+HighsCDouble HighsHessian::objectiveValueQuad(
     const std::vector<double>& solution) const {
   if (this->isOracle()) {
     assert(111 == 888);

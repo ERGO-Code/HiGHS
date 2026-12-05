@@ -33,8 +33,8 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsModel& model,
                        const HighsSolution& solution,
                        const std::string& message, const bool silent) {
   assert(model.isQp());
-  vector<double> gradient;
-  model.objectiveGradient(solution.col_value, gradient);
+  std::vector<HighsCDouble> gradient;
+  model.objectiveGradientQuad(solution.col_value, gradient);
   HighsBasis basis;
   return this->ok(model_status, model.lp_, gradient, solution, basis, message,
                   silent);
@@ -44,14 +44,16 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsModel& model,
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const HighsSolution& solution, const HighsBasis& basis,
                        const std::string& message, const bool silent) {
-  const vector<double>& gradient = lp.col_cost_;
+  std::vector<HighsCDouble> gradient;
+  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+    gradient.push_back(HighsCDouble(lp.col_cost_[iCol]));
   return this->ok(model_status, lp, gradient, solution, basis, message, silent);
   return false;
 }
 // KKT check with primal-dual-basic solution (where the dual solution
 // and basis may be invalid)
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
-                       const std::vector<double> gradient,
+                       const std::vector<HighsCDouble>& gradient,
                        const HighsSolution& solution, const HighsBasis& basis,
                        const std::string& message, const bool silent) {
   HighsInfo& info = this->info_;
@@ -64,7 +66,7 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
 }
 
 bool HighsKktCheck::kktCheck(HighsModelStatus& model_status, HighsInfo& info,
-			     const HighsLp& lp, const std::vector<double> gradient, const HighsSolution& solution,
+			     const HighsLp& lp, const std::vector<HighsCDouble>& gradient, const HighsSolution& solution,
 			     const HighsBasis& basis, const HighsOptions& options, const std::string& message,
 			     const bool silent) {
   if (!solution.value_valid) return false;
@@ -147,7 +149,7 @@ bool HighsKktCheck::kktCheck(HighsModelStatus& model_status, HighsInfo& info,
     double local_dual_objective = 0;
     if (info.primal_dual_objective_error > optimality_tolerance) {
       // Ignore primal-dual objective errors if both objectives are small
-      const bool ok_dual_objective = computeDualObjectiveValue(
+      const bool ok_dual_objective = computeDualObjectiveValueQuad(
           nullptr, lp, solution, local_dual_objective);
       assert(ok_dual_objective);
       if (info.objective_function_value * info.objective_function_value >

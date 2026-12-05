@@ -116,15 +116,15 @@ HighsDebugStatus debugHighsSolution(
   const bool get_residuals =
       true;  // options.highs_debug_level >= kHighsDebugLevelCostly;
 
-  vector<double> gradient;
+  std::vector<HighsCDouble> gradient;
   const bool is_qp = hessian.dim_ > 0;
   if (is_qp) {
-    hessian.product(solution.col_value, gradient);
+    hessian.productQuad(solution.col_value, gradient);
   } else {
     gradient.assign(lp.num_col_, 0);
   }
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-    gradient[iCol] += lp.col_cost_[iCol];
+    gradient[iCol] += double(lp.col_cost_[iCol]);
   getKktFailures(options, is_qp, lp, gradient, solution, local_highs_info,
                  get_residuals);
   getPrimalDualBasisErrors(options, lp, solution, basis, primal_dual_errors);
