@@ -35,11 +35,11 @@ class HighsKktCheck {
           const HighsSolution& solution, const HighsBasis& basis,
           const std::string& message, const bool silent = false);
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
-          const std::vector<HighsCDouble>& gradient, const HighsSolution& solution,
+          const HighsCDouble* hessian_gradient, const HighsSolution& solution,
           const HighsBasis& basis, const std::string& message,
           const bool silent);
   bool kktCheck(HighsModelStatus& model_status, HighsInfo& info,
-		const HighsLp& lp, const std::vector<HighsCDouble>& gradient, const HighsSolution& solution,
+		const HighsLp& lp, const HighsCDouble* hessian_gradient, const HighsSolution& solution,
 		const HighsBasis& basis, const HighsOptions& options, const std::string& message,
 		const bool silent);
 };

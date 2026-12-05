@@ -33,10 +33,10 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsModel& model,
                        const HighsSolution& solution,
                        const std::string& message, const bool silent) {
   assert(model.isQp());
-  std::vector<HighsCDouble> gradient;
-  model.objectiveGradientQuad(solution.col_value, gradient);
+  std::vector<HighsCDouble> hessian_gradient;
+  model.objectiveGradientQuad(solution.col_value, hessian_gradient);
   HighsBasis basis;
-  return this->ok(model_status, model.lp_, gradient, solution, basis, message,
+  return this->ok(model_status, model.lp_, hessian_gradient.data(), solution, basis, message,
                   silent);
 }
 // KKT check with LP primal-dual-basic solution (where the dual
@@ -44,29 +44,29 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsModel& model,
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const HighsSolution& solution, const HighsBasis& basis,
                        const std::string& message, const bool silent) {
-  std::vector<HighsCDouble> gradient;
+  std::vector<HighsCDouble> hessian_gradient;
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-    gradient.push_back(HighsCDouble(lp.col_cost_[iCol]));
-  return this->ok(model_status, lp, gradient, solution, basis, message, silent);
+    hessian_gradient.push_back(HighsCDouble(lp.col_cost_[iCol]));
+  return this->ok(model_status, lp, hessian_gradient.data(), solution, basis, message, silent);
   return false;
 }
 // KKT check with primal-dual-basic solution (where the dual solution
 // and basis may be invalid)
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
-                       const std::vector<HighsCDouble>& gradient,
+                       const HighsCDouble* hessian_gradient,
                        const HighsSolution& solution, const HighsBasis& basis,
                        const std::string& message, const bool silent) {
   HighsInfo& info = this->info_;
   const HighsOptions& options = this->options_;
   const bool ok = this->kktCheck(model_status, info,
-				 lp, gradient, solution,
+				 lp, hessian_gradient, solution,
 				 basis, options, message,
 				 silent);
   return ok;
 }
 
 bool HighsKktCheck::kktCheck(HighsModelStatus& model_status, HighsInfo& info,
-			     const HighsLp& lp, const std::vector<HighsCDouble>& gradient, const HighsSolution& solution,
+			     const HighsLp& lp, const HighsCDouble* hessian_gradient, const HighsSolution& solution,
 			     const HighsBasis& basis, const HighsOptions& options, const std::string& message,
 			     const bool silent) {
   if (!solution.value_valid) return false;

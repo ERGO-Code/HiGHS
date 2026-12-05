@@ -116,19 +116,19 @@ HighsDebugStatus debugHighsSolution(
   const bool get_residuals =
       true;  // options.highs_debug_level >= kHighsDebugLevelCostly;
 
-  std::vector<HighsCDouble> gradient;
+  std::vector<HighsCDouble> hessian_gradient;
   const bool is_qp = hessian.dim_ > 0;
   if (is_qp) {
-    hessian.productQuad(solution.col_value, gradient);
+    hessian.productQuad(solution.col_value, hessian_gradient);
   } else {
-    gradient.assign(lp.num_col_, 0);
+    hessian_gradient.assign(lp.num_col_, 0);
   }
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-    gradient[iCol] += double(lp.col_cost_[iCol]);
-  getKktFailures(options, is_qp, lp, gradient, solution, local_highs_info,
+    hessian_gradient[iCol] += double(lp.col_cost_[iCol]);
+  getKktFailures(options, is_qp, lp, hessian_gradient.data(), solution, local_highs_info,
                  get_residuals);
   getPrimalDualBasisErrors(options, lp, solution, basis, primal_dual_errors);
-  getPrimalDualGlpsolErrors(options, lp, gradient, solution,
+  getPrimalDualGlpsolErrors(options, lp, hessian_gradient.data(), solution,
                             primal_dual_errors);
   HighsInt& num_primal_infeasibility =
       local_highs_info.num_primal_infeasibilities;

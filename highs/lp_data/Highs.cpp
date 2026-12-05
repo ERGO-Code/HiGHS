@@ -4820,11 +4820,11 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       const bool is_qp = this->model_.isQp();
       assert(!is_qp);
       const bool get_residuals = true;
-      std::vector<HighsCDouble> gradient;
+      std::vector<HighsCDouble> hessian_gradient;
       for (HighsInt iX = 0; iX < this->model_.lp_.num_col_; iX++)
-	gradient.push_back(HighsCDouble(this->model_.lp_.col_cost_[iX]));
+	hessian_gradient.push_back(HighsCDouble(this->model_.lp_.col_cost_[iX]));
       getKktFailures(this->options_, is_qp, this->model_.lp_,
-                     gradient, this->solution_, this->info_,
+                     hessian_gradient.data(), this->solution_, this->info_,
                      get_residuals);
       double& max_integrality_violation = this->info_.max_integrality_violation;
       max_integrality_violation = 0;
@@ -4938,11 +4938,11 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
         const bool is_qp = this->model_.isQp();
         assert(!is_qp);
         const bool get_residuals = true;
-	std::vector<HighsCDouble> gradient;
+	std::vector<HighsCDouble> hessian_gradient;
 	for (HighsInt iX = 0; iX < this->model_.lp_.num_col_; iX++)
-	  gradient.push_back(HighsCDouble(this->model_.lp_.col_cost_[iX]));
+	  hessian_gradient.push_back(HighsCDouble(this->model_.lp_.col_cost_[iX]));
         getKktFailures(this->options_, is_qp, this->model_.lp_,
-                       gradient, this->solution_, this->info_,
+                       hessian_gradient.data(), this->solution_, this->info_,
                        get_residuals);
         if (return_status == HighsStatus::kError)
           return returnFromPostsolveError();

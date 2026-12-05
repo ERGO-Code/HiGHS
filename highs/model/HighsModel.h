@@ -43,7 +43,7 @@ class HighsModel {
   void clear();
   double objectiveValue(const std::vector<double>& solution) const;
   void objectiveGradientQuad(const std::vector<double>& solution,
-                         std::vector<HighsCDouble>& gradient) const;
+                         std::vector<HighsCDouble>& hessian_gradient) const;
   void flipObjectiveAndSense();
 };
 

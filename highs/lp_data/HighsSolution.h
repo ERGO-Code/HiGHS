@@ -73,7 +73,7 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
 
 // Inner getKktFailures
 void getKktFailures(const HighsOptions& options, const bool is_qp,
-                    const HighsLp& lp, const std::vector<HighsCDouble>& gradient,
+                    const HighsLp& lp, const HighsCDouble* hessian_gradient,
                     const HighsSolution& solution, HighsInfo& highs_info,
                     const bool get_residuals = false);
 
@@ -101,7 +101,7 @@ std::vector<double> getEffectiveCosts(const HighsLp& lp,
                                       const HighsOptions& options);
 
 void getPrimalDualGlpsolErrors(const HighsOptions& options, const HighsLp& lp,
-                               const std::vector<HighsCDouble>& gradient,
+                               const HighsCDouble* hessian_gradient,
                                const HighsSolution& solution,
                                HighsPrimalDualErrors& primal_dual_errors);
 
@@ -120,7 +120,7 @@ bool computeDualObjectiveValueQuad(const HighsModel& model,
                                const HighsSolution& solution,
                                double& dual_objective_value);
 
-bool computeDualObjectiveValueQuad(const HighsCDouble* gradient, const HighsLp& lp,
+bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient, const HighsLp& lp,
                                const HighsSolution& solution,
                                double& dual_objective_value);
 
