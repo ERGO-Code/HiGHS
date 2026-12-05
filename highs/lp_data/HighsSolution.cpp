@@ -62,9 +62,8 @@ void getQpKktFailures(const HighsOptions& options, const HighsModel& model,
                       const HighsSolution& solution, HighsInfo& highs_info) {
   assert(model.isQp());
   vector<HighsCDouble> hessian_gradient;
-  model.objectiveGradientQuad(solution.col_value, hessian_gradient);
-  const HighsLp& lp = model.lp_;
-  getKktFailures(options, model.isQp(), lp, hessian_gradient.data(), solution, highs_info);
+  model.hessianProductQuad(solution.col_value, hessian_gradient);
+  getKktFailures(options, model.isQp(), model.lp_, hessian_gradient.data(), solution, highs_info);
 }
 
 // Entry point for LPs
@@ -73,14 +72,11 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       HighsInfo& highs_info,
                       HighsPrimalDualErrors* primal_dual_errors,
                       const bool get_residuals) {
-  vector<HighsCDouble> hessian_gradient;
-  for (HighsInt iX = 0; iX < lp.num_col_; iX++)
-    hessian_gradient.push_back(HighsCDouble(lp.col_cost_[iX]));
-  getKktFailures(options, false, lp, hessian_gradient.data(), solution, highs_info,
+  getKktFailures(options, false, lp, nullptr, solution, highs_info,
                  get_residuals);
   if (primal_dual_errors != nullptr) {
     getPrimalDualBasisErrors(options, lp, solution, basis, *primal_dual_errors);
-    getPrimalDualGlpsolErrors(options, lp, hessian_gradient.data(), solution,
+    getPrimalDualGlpsolErrors(options, lp, nullptr, solution,
                               *primal_dual_errors);
   }
 }
@@ -229,7 +225,6 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
   double relative_primal_infeasibility;
   double dual_infeasibility;
   double semi_infeasibility;
-  double cost = 0.0;
   double effective_cost = 0.0;
   double lower;
   double upper;
@@ -273,8 +268,8 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
       const bool is_col = iVar < lp.num_col_;
       if (is_col) {
         HighsInt iCol = iVar;
-        cost = double(hessian_gradient[iCol]);
         effective_cost = effective_costs[iCol];
+	if (hessian_gradient) effective_cost += double(hessian_gradient[iCol]);
         lower = lp.col_lower_[iCol];
         upper = lp.col_upper_[iCol];
         value = solution.col_value[iCol];
@@ -287,9 +282,11 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
                 std::max(std::fabs(effective_cost), active_cost_norm);
           }
           if (get_residuals && have_dual_solution) {
-            // Subtract off the hessian_gradient value
-            HighsCDouble q_dual_activity = dual_activity[iCol];
-            q_dual_activity -= hessian_gradient[iCol];
+            // Subtract off the LP cost and any Hessian gradient value
+            HighsCDouble q_dual_activity =
+	      HighsCDouble(dual_activity[iCol]) -
+	      HighsCDouble(lp.col_cost_[iCol]);
+	    if (hessian_gradient) q_dual_activity -= hessian_gradient[iCol];
             dual_activity[iCol] = double(q_dual_activity);
           }
         }
@@ -388,7 +385,7 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
             // Determine the denominator for the relative dual
             // infeasibility
             double relative_cost_measure = active_cost_norm;
-            if (is_col && cost && dual * dual >= dual_feasibility_tolerance) {
+            if (is_col && effective_cost && dual * dual >= dual_feasibility_tolerance) {
               // Dual value is infeasible, but not close to zero:
               // unusual, but possible if absolute dual infeasibilities
               // are not small. Hence the cost has not been included in
@@ -501,10 +498,8 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
     //
     // Use the PDLP relative primal-dual objective error
     //
-    // The dual objective for a QP has a -(1/2)x^TQx term, and this
-    // can be computed from the hessian_gradient (g = Qx + c) as
-    // -(1/2)(g-c)^Tx = (1/2)(c-g)^Tx, so pass a pointer to the
-    // hessian_gradient data if this is necessary
+    // The dual objective for a QP has a -(1/2)x^TQx term, so pass a
+    // pointer to the hessian_gradient data if this is necessary
     const HighsCDouble* hessian_gradient_p = is_qp ? hessian_gradient : nullptr;
     const double primal_objective_value = highs_info.objective_function_value;
     double dual_objective_value;
@@ -963,10 +958,12 @@ void getPrimalDualGlpsolErrors(const HighsOptions& options, const HighsLp& lp,
     if (iVar < lp.num_col_) {
       HighsInt iCol = iVar;
       if (have_dual_solution) {
-        if (hessian_gradient[iCol] > 0) {
-          dual_positive_sum[iCol] = double(hessian_gradient[iCol]);
+	double cost = lp.col_cost_[iCol];
+	if (hessian_gradient) cost += double(hessian_gradient[iCol]);
+        if (cost > 0) {
+          dual_positive_sum[iCol] = cost;
         } else {
-          dual_negative_sum[iCol] = -double(hessian_gradient[iCol]);
+          dual_negative_sum[iCol] = -cost;
         }
       }
       for (HighsInt el = lp.a_matrix_.start_[iCol];
@@ -1464,10 +1461,10 @@ bool computeDualObjectiveValueQuad(const HighsModel& model,
     return computeDualObjectiveValueQuad(nullptr, lp, solution,
                                      dual_objective_value);
   assert(solution.col_value.size() == static_cast<size_t>(lp.num_col_));
-  // Model is QP, so compute hessian_gradient Qx + c so generic
+  // Model is QP, so compute hessian_gradient Qx so generic
   // computeDualObjectiveValueQuad can be used
   std::vector<HighsCDouble> hessian_gradient;
-  model.objectiveGradientQuad(solution.col_value, hessian_gradient);
+  model.hessianProductQuad(solution.col_value, hessian_gradient);
   return computeDualObjectiveValueQuad(hessian_gradient.data(), lp, solution,
                                    dual_objective_value);
 }
@@ -1483,19 +1480,16 @@ bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient, const H
   assert(solution.row_value.size() == static_cast<size_t>(lp.num_row_));
   assert(solution.row_dual.size() == static_cast<size_t>(lp.num_row_));
 
+
   HighsCDouble extended_dual_objective_value = lp.offset_;
   if (hessian_gradient) {
-    // The dual objective for a QP has a -(1/2)x^TQx term, and this
-    // can be computed from the hessian_gradient (g = Qx + c) as
-    // -(1/2)(g-c)^Tx = (1/2)(c-g)^Tx, a pointer to the hessian_gradient data
-    // is passed if this is necessary
+    // The dual objective for a QP has a -(1/2)x^TQx term, so a
+    // pointer to the hessian_gradient data is passed if this is
+    // necessary
     HighsCDouble extended_quad_value = 0;
-    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
-      HighsCDouble extended_coefficient =
-          HighsCDouble(lp.col_cost_[iCol]) - hessian_gradient[iCol];
-      extended_quad_value += extended_coefficient * solution.col_value[iCol];
-    }
-    extended_dual_objective_value += 0.5 * extended_quad_value;
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) 
+      extended_quad_value += hessian_gradient[iCol] * solution.col_value[iCol];
+    extended_dual_objective_value -= 0.5 * extended_quad_value;
   }
   double bound = 0;
   for (HighsInt iVar = 0; iVar < lp.num_col_ + lp.num_row_; iVar++) {

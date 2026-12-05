@@ -55,20 +55,14 @@ void HighsModel::clear() {
   this->hessian_.clear();
 }
 
-double HighsModel::objectiveValue(const std::vector<double>& solution) const {
-  return this->hessian_.objectiveValue(solution) +
-         this->lp_.objectiveValue(solution);
+double HighsModel::objectiveValue(const std::vector<double>& col_value) const {
+  return this->hessian_.objectiveValue(col_value) +
+         this->lp_.objectiveValue(col_value);
 }
 
-void HighsModel::objectiveGradientQuad(const std::vector<double>& solution,
-                                   std::vector<HighsCDouble>& hessian_gradient) const {
-  if (this->isQp()) {
-    this->hessian_.productQuad(solution, hessian_gradient);
-  } else {
-    hessian_gradient.assign(this->lp_.num_col_, 0);
-  }
-  for (HighsInt iCol = 0; iCol < this->lp_.num_col_; iCol++)
-    hessian_gradient[iCol] += this->lp_.col_cost_[iCol];
+void HighsModel::hessianProductQuad(const std::vector<double>& col_value,
+				    std::vector<HighsCDouble>& hessian_gradient) const {
+  this->hessian_.productQuad(col_value, hessian_gradient);
 }
 
 void HighsModel::flipObjectiveAndSense() {
