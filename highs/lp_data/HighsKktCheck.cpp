@@ -56,6 +56,17 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const std::string& message, const bool silent) {
   HighsInfo& info = this->info_;
   const HighsOptions& options = this->options_;
+  const bool ok = this->kktCheck(model_status, info,
+				 lp, gradient, solution,
+				 basis, options, message,
+				 silent);
+  return ok;
+}
+
+bool HighsKktCheck::kktCheck(HighsModelStatus& model_status, HighsInfo& info,
+			     const HighsLp& lp, const std::vector<double> gradient, const HighsSolution& solution,
+			     const HighsBasis& basis, const HighsOptions& options, const std::string& message,
+			     const bool silent) {
   if (!solution.value_valid) return false;
   const bool has_dual_values = solution.dual_valid;
   const HighsLogOptions& log_options = options.log_options;
@@ -338,3 +349,5 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
   }
   return model_status == HighsModelStatus::kOptimal;
 }
+
+
