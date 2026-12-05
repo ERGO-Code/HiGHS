@@ -1854,6 +1854,10 @@ class HighsOptions : public HighsOptionsStruct {
   double getMipDualFeasibilityTolerance() const {
     return this->mip_feasibility_tolerance * 0.1;
   }
+  // Alias to this->highs_debug_level being positive
+  bool diagnostics() const {
+    return this->highs_debug_level >= kHighsDebugLevelCheap;
+  }
 };
 
 void warnSolverInvalid(const HighsOptions& options,
