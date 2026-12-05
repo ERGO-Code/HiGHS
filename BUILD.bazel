@@ -214,6 +214,7 @@ TEST_NAMES = [
     "TestHighsHash",
     "TestHighsHessian",
     "TestHighsIntegers",
+    "TestHighsLinearSumBounds",
     "TestHighsModel",
     "TestHighsParallel",
     "TestHighsRbTree",

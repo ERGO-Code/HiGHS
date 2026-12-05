@@ -2137,36 +2137,38 @@ HPresolve::Result HPresolve::transformColumn(
   }
 
   // now apply the scaling, which does not change the contributions to the
-  // implied row bounds, but requires adjusting the implied bounds of the
-  // columns dual constraint
-  impliedDualRowBounds.sumScaled(col, scale);
+  // implied row bounds (up to rounding, which is handled), but requires
+  // adjusting the implied bounds of the column's dual constraint
+  impliedDualRowBounds.scale(
+      col, scale, impliedRowBounds, [&]() { return getColumnVector(col); },
+      [&]() {
+        double boundScale = 1.0 / scale;
+        model->col_lower_[col] *= boundScale;
+        model->col_upper_[col] *= boundScale;
+        implColLower[col] *= boundScale;
+        implColUpper[col] *= boundScale;
 
-  double boundScale = 1.0 / scale;
-  model->col_lower_[col] *= boundScale;
-  model->col_upper_[col] *= boundScale;
-  implColLower[col] *= boundScale;
-  implColUpper[col] *= boundScale;
+        if (scale < 0) {
+          std::swap(model->col_lower_[col], model->col_upper_[col]);
+          std::swap(implColLower[col], implColUpper[col]);
+          std::swap(colLowerSource[col], colUpperSource[col]);
+        }
 
-  if (scale < 0) {
-    std::swap(model->col_lower_[col], model->col_upper_[col]);
-    std::swap(implColLower[col], implColUpper[col]);
-    std::swap(colLowerSource[col], colUpperSource[col]);
-  }
+        model->offset_ += model->col_cost_[col] * constant;
+        model->col_cost_[col] *= scale;
 
-  model->offset_ += model->col_cost_[col] * constant;
-  model->col_cost_[col] *= scale;
-
-  for (HighsInt coliter = colhead[col]; coliter != -1;
-       coliter = Anext[coliter]) {
-    double val = Avalue[coliter];
-    Avalue[coliter] *= scale;
-    HighsInt row = Arow[coliter];
-    double rowConstant = val * constant;
-    if (model->row_lower_[row] != -kHighsInf)
-      model->row_lower_[row] -= rowConstant;
-    if (model->row_upper_[row] != kHighsInf)
-      model->row_upper_[row] -= rowConstant;
-  }
+        for (HighsInt coliter = colhead[col]; coliter != -1;
+             coliter = Anext[coliter]) {
+          double val = Avalue[coliter];
+          Avalue[coliter] *= scale;
+          HighsInt row = Arow[coliter];
+          double rowConstant = val * constant;
+          if (model->row_lower_[row] != -kHighsInf)
+            model->row_lower_[row] -= rowConstant;
+          if (model->row_upper_[row] != kHighsInf)
+            model->row_upper_[row] -= rowConstant;
+        }
+      });
 
   // finally, use utility methods for rounding scaled bounds of
   // integer-constrained variables and updating bounds on constraint activities
@@ -2189,23 +2191,29 @@ void HPresolve::scaleRow(HighsInt row, double scale, bool integral) {
 }
 
 void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
-  model->row_upper_[row] *= scale;
-  model->row_lower_[row] *= scale;
-  implRowDualLower[row] /= scale;
-  implRowDualUpper[row] /= scale;
-  rowDualLower[row] /= std::copysign(1.0, scale);
-  rowDualUpper[row] /= std::copysign(1.0, scale);
+  // the scaling does not change the contributions of the row to the implied
+  // dual bounds of its columns (up to rounding, which is handled), but
+  // requires adjusting the implied bounds of the row
+  impliedRowBounds.scale(
+      row, scale, impliedDualRowBounds, [&]() { return getStoredRow(); },
+      [&]() {
+        model->row_upper_[row] *= scale;
+        model->row_lower_[row] *= scale;
+        implRowDualLower[row] /= scale;
+        implRowDualUpper[row] /= scale;
+        rowDualLower[row] /= std::copysign(1.0, scale);
+        rowDualUpper[row] /= std::copysign(1.0, scale);
 
-  for (size_t j = 0; j < rowpositions.size(); ++j)
-    Avalue[rowpositions[j]] *= scale;
+        for (size_t j = 0; j < rowpositions.size(); ++j)
+          Avalue[rowpositions[j]] *= scale;
 
-  impliedRowBounds.sumScaled(row, scale);
-  if (scale < 0) {
-    std::swap(rowDualLower[row], rowDualUpper[row]);
-    std::swap(implRowDualLower[row], implRowDualUpper[row]);
-    std::swap(rowDualLowerSource[row], rowDualUpperSource[row]);
-    std::swap(model->row_lower_[row], model->row_upper_[row]);
-  }
+        if (scale < 0) {
+          std::swap(rowDualLower[row], rowDualUpper[row]);
+          std::swap(implRowDualLower[row], implRowDualUpper[row]);
+          std::swap(rowDualLowerSource[row], rowDualUpperSource[row]);
+          std::swap(model->row_lower_[row], model->row_upper_[row]);
+        }
+      });
 
   // remove tiny coefficients only after the row is completely scaled, since
   // removing a non-zero updates the activities with the scaled coefficient
