@@ -56,8 +56,8 @@ struct FactoriseSchedule {
   // largest stack of a subtree of a group, without the clique of its head
   Int64 max_group_stack{};
 
-  // A chain is a sequence of single nodes, each with one single child, cut so
-  // that it spawns at most kSplittingMaxChainTasks side tasks.
+  // A chain is a maximal sequence of single nodes, each with exactly one
+  // single child, apart from the bottom.
   // chain_child[sn] is the single child of sn in the same chain, -1 if sn is
   // the bottom of its chain (or not a single node). A chain starts at every
   // single node that is not the chain_child of its parent.

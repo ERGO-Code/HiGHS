@@ -1507,34 +1507,21 @@ void Analyse::computeFactoriseSchedule() {
   }
 
   // Chains: a single node with exactly one single child continues its chain
-  // into it, unless the chain would spawn more than kSplittingMaxChainTasks
-  // side tasks. The side tasks of a node are its children with a task, except
-  // its single child. Parents come after their children, so going backwards
-  // the parent of a single node is done before it.
+  // into it
   split.chain_child.assign(sn_count_, -1);
-  std::vector<Int> side_tasks_above(sn_count_, 0);
-  for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
+  for (Int sn = 0; sn < sn_count_; ++sn) {
     if (split.task[sn] != FactoriseSchedule::kSingleTask) continue;
 
     Int single_children = 0;
     Int single_child = -1;
-    Int child_tasks = 0;
     for (Int child = head_reverse[sn]; child != -1;
          child = next_reverse[child]) {
-      if (split.task[child] == FactoriseSchedule::kNoTask) continue;
-      ++child_tasks;
       if (split.task[child] == FactoriseSchedule::kSingleTask) {
         ++single_children;
         single_child = child;
       }
     }
-    if (single_children != 1) continue;
-
-    const Int side_tasks = side_tasks_above[sn] + child_tasks - 1;
-    if (side_tasks <= kSplittingMaxChainTasks) {
-      split.chain_child[sn] = single_child;
-      side_tasks_above[single_child] = side_tasks;
-    }
+    if (single_children == 1) split.chain_child[sn] = single_child;
   }
 
   // Recursion depth: number of chains from each single node to its root,
