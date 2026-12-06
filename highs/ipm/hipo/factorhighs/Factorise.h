@@ -81,6 +81,7 @@ class Factorise {
 
   // stacks of cliques, see FactoriseMemory
   std::vector<CliqueStack>& stacks_;
+  std::atomic<Int64>& stacks_bytes_;
 
   // scratch memory of the dense kernels, managed outside of Factorise
   ScratchArena& scratch_;
@@ -97,7 +98,8 @@ class Factorise {
   void freeChildClique(Int child_sn, CliqueStack* stack);
 
   void processTreeSerial();
-  bool initGroupStacks();
+  void initGroupStacks();
+  void initStack(CliqueStack& stack, Int64 size);
   void processTreeParallel();
   void processTask(Int sn);
   void processGroup(Int group);

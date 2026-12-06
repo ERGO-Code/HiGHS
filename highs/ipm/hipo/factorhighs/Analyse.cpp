@@ -1497,6 +1497,15 @@ void Analyse::computeFactoriseSchedule() {
     }
   }
 
+  // stack needed by each group: the largest of its subtrees
+  split.group_stack_size.assign(split.groups(), 0);
+  for (Int g = 0; g < split.groups(); ++g) {
+    for (Int k = split.group_ptr[g]; k < split.group_ptr[g + 1]; ++k) {
+      split.group_stack_size[g] = std::max(
+          split.group_stack_size[g], stack_children_[split.group_heads[k]]);
+    }
+  }
+
   // start of the clique of each head in the buffer of its group, aligned
   const Int64 align = kCacheAlignBytes / sizeof(double);
   split.group_clique_start.assign(split.subtrees() + 1, 0);
@@ -1570,7 +1579,6 @@ Int Analyse::run(Symbolic& S) {
   computeCriticalPath();
   computeStackSize();
   computeFactoriseSchedule();
-
   computeSolveSchedule();
   computeCriticalPathSolve();
   computeDepthParity();

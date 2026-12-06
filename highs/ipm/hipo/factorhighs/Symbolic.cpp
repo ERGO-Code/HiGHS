@@ -30,6 +30,7 @@ Int64 Symbolic::heldBytes() const {
          vectorBytes(factorise_schedule_.group_heads) +
          vectorBytes(factorise_schedule_.group_first) +
          vectorBytes(factorise_schedule_.group_clique_start) +
+         vectorBytes(factorise_schedule_.group_stack_size) +
          vectorBytes(depth_parity_) + vectorBytes(first_child_) +
          vectorBytes(next_child_) + vectorBytes(first_child_reverse_) +
          vectorBytes(next_child_reverse_);

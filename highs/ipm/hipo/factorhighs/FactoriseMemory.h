@@ -1,6 +1,7 @@
 #ifndef FACTORHIGHS_FACTORISE_MEMORY_H
 #define FACTORHIGHS_FACTORISE_MEMORY_H
 
+#include <atomic>
 #include <vector>
 
 #include "CliqueStack.h"
@@ -32,6 +33,10 @@ struct FactoriseMemory {
   // thread for the groups of small subtrees when it is processed in parallel
   std::vector<CliqueStack> stacks;
 
+  // memory held by the stacks, in bytes; the stacks of the groups grow during
+  // the factorisation, so this total is kept apart and read instead of them
+  std::atomic<Int64> stacks_bytes{0};
+
   // generated elements when the tree is processed in parallel
   ParallelCliques parallel_cliques;
 
@@ -40,13 +45,11 @@ struct FactoriseMemory {
 
   // memory held, in bytes; it can be read during a factorisation
   Int64 heldBytes() const {
-    Int64 stacks_bytes = 0;
-    for (const CliqueStack& stack : stacks) stacks_bytes += stack.heldBytes();
     return matrix.heldBytes() +
            (static_reg.capacity() + static_reg_permuted.capacity()) *
                sizeof(double) +
-           factor.heldBytes() + stacks_bytes + parallel_cliques.heldBytes() +
-           scratch.heldBytes();
+           factor.heldBytes() + stacks_bytes.load() +
+           parallel_cliques.heldBytes() + scratch.heldBytes();
   }
 };
 
