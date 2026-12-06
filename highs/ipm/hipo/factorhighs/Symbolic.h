@@ -56,15 +56,15 @@ struct FactoriseSchedule {
   // largest stack of a subtree of a group, without the clique of its head
   Int64 max_group_stack{};
 
-  // A spine is a chain of single nodes, each with one single child, cut into
-  // pieces that spawn at most kSplittingMaxSpineTasks side tasks.
-  // spine_child[sn] is the single child of sn in the same piece, -1 if sn is
-  // the bottom of its piece (or not a single node). A piece starts at every
-  // single node that is not the spine_child of its parent.
-  std::vector<Int> spine_child;
+  // A chain is a sequence of single nodes, each with one single child, cut so
+  // that it spawns at most kSplittingMaxChainTasks side tasks.
+  // chain_child[sn] is the single child of sn in the same chain, -1 if sn is
+  // the bottom of its chain (or not a single node). A chain starts at every
+  // single node that is not the chain_child of its parent.
+  std::vector<Int> chain_child;
 
   Int single_tasks{};
-  Int spine_pieces{};
+  Int chains{};
   Int recursion_depth{};
 
   Int groups() const { return group_ptr.empty() ? 0 : group_ptr.size() - 1; }

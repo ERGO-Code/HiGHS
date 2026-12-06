@@ -10,6 +10,7 @@
 #include "Symbolic.h"
 #include "ipm/hipo/auxiliary/IntConfig.h"
 #include "ipm/hipo/auxiliary/Logger.h"
+#include "parallel/HighsParallel.h"
 
 namespace hipo {
 
@@ -100,9 +101,10 @@ class Factorise {
   bool initGroupStacks();
   void processTreeParallel();
   void processTask(Int sn);
+  void processSingleChain(Int top);
   void processGroup(Int group);
   void processSupernode(Int sn, CliqueStack* stack, bool head_of_subtree,
-                        Int group);
+                        Int group, highs::parallel::TaskGroup* children_tg);
 
  public:
   Factorise(const Symbolic& S, Numeric& num, Int n, Int nz, const Int* rows,

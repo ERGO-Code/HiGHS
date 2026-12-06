@@ -30,7 +30,7 @@ Int64 Symbolic::heldBytes() const {
          vectorBytes(factorise_schedule_.group_heads) +
          vectorBytes(factorise_schedule_.group_first) +
          vectorBytes(factorise_schedule_.group_clique_start) +
-         vectorBytes(factorise_schedule_.spine_child) +
+         vectorBytes(factorise_schedule_.chain_child) +
          vectorBytes(depth_parity_) + vectorBytes(first_child_) +
          vectorBytes(next_child_) + vectorBytes(first_child_reverse_) +
          vectorBytes(next_child_reverse_);
@@ -53,8 +53,8 @@ void Symbolic::print(const Logger& logger, bool verbose) const {
     log_stream << textline("Tree depth:") << integer(tree_depth_, 0) << '\n';
     log_stream << textline("Tree single nodes:")
                << integer(factorise_schedule_.single_tasks, 0) << '\n';
-    log_stream << textline("Tree spine pieces:")
-               << integer(factorise_schedule_.spine_pieces, 0) << '\n';
+    log_stream << textline("Tree chains:")
+               << integer(factorise_schedule_.chains, 0) << '\n';
     log_stream << textline("Tree recursion depth:")
                << integer(factorise_schedule_.recursion_depth, 0) << '\n';
     log_stream << textline("Tree groups:")

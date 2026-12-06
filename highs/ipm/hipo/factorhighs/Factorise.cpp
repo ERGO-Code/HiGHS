@@ -162,24 +162,26 @@ void Factorise::freeChildClique(Int child_sn, CliqueStack* stack) {
 }
 
 void Factorise::processSupernode(Int sn, CliqueStack* stack,
-                                 bool head_of_subtree, Int group) {
+                                 bool head_of_subtree, Int group,
+                                 highs::parallel::TaskGroup* children_tg) {
   // Assemble frontal matrix for supernode sn, perform partial factorisation and
   // store the result.
-  // A single node of the parallel tree has no stack: it runs the tasks of its
-  // children, which leave their cliques in cliques_. Otherwise, sn is processed
+  // A single node of the parallel tree has no stack: the tasks of its children
+  // were spawned in children_tg, apart from its chain child, which is already
+  // done, and they leave their cliques in cliques_. Otherwise, sn is processed
   // in serial with stack, which holds the cliques of its children. Its clique
   // goes on the stack too, unless sn is the head of a subtree of a group, whose
   // clique goes in cliques_ for the parent.
 
-  highs::parallel::TaskGroup tg;
   HIPO_CLOCK_CREATE;
 
   const bool single_node = !stack;
   const bool clique_on_stack = stack && !head_of_subtree;
   const FactoriseSchedule& schedule = S_.factoriseSchedule();
 
-  // a single node has no stack, a head has one
-  assert(stack || schedule.task[sn] == FactoriseSchedule::kSingleTask);
+  // a single node has no stack, but has a TaskGroup; a head has a stack
+  assert(stack ||
+         (children_tg && schedule.task[sn] == FactoriseSchedule::kSingleTask));
   assert(!head_of_subtree || stack);
 
   if (flag_stop_.load(std::memory_order_relaxed)) return;
@@ -189,36 +191,16 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
     return;
   }
 
-  // ===================================================
-  // Spawn children
-  // ===================================================
-  // Run the tasks of the children: spawned in forward order, so that they are
-  // synced in reverse order, or run here if there is only one.
-  bool spawned = false;
-  if (single_node) {
-    Int tasks = 0;
-    for (Int child = S_.firstChild(sn); child != -1;
-         child = S_.nextChild(child)) {
-      if (schedule.task[child] != FactoriseSchedule::kNoTask) ++tasks;
-    }
+  // true if child has a task in children_tg, to sync before assembling it
+  const Int chain_child = single_node ? schedule.chain_child[sn] : -1;
+  auto has_task = [&](Int child) {
+    return single_node && child != chain_child &&
+           schedule.task[child] != FactoriseSchedule::kNoTask;
+  };
 
-    if (tasks == 1) {
-      // The last child always has a task: it is a single node, or the first
-      // head of a group, since groups are formed from the last child. So it
-      // is the only task.
-      processTask(S_.firstChildReverse(sn));
-    } else if (tasks > 1) {
-      for (Int child = S_.firstChild(sn); child != -1;
-           child = S_.nextChild(child)) {
-        if (schedule.task[child] != FactoriseSchedule::kNoTask)
-          tg.spawn([=]() { processTask(child); });
-      }
-      spawned = true;
-
-      // wait for the task of the last child, before starting the parent
-      tg.sync();
-    }
-  }
+  // wait for the task of the last child, before starting the parent
+  const Int last_child = S_.firstChildReverse(sn);
+  if (last_child != -1 && has_task(last_child)) children_tg->sync();
 
   // ===================================================
   // Prepare frontal matrix and clique
@@ -263,9 +245,7 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
     if (single_node) {
       // sync with the task of the child, apart from the last child, which
       // was synced already
-      if (spawned && child_sn != S_.firstChildReverse(sn) &&
-          schedule.task[child_sn] != FactoriseSchedule::kNoTask)
-        tg.sync();
+      if (child_sn != last_child && has_task(child_sn)) children_tg->sync();
       if (flag_stop_.load(std::memory_order_relaxed)) return;
       TSAN_ANNOTATE_HAPPENS_AFTER(cliques_.syncAddress(child_sn));
     }
@@ -311,13 +291,46 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
 }
 
 void Factorise::processTask(Int sn) {
-  // Run the task of sn, which is a single node or the first head of a group
+  // Run the task of sn, which is the top of a chain of single nodes or the
+  // first head of a group
   const Int task = S_.factoriseSchedule().task[sn];
   assert(task != FactoriseSchedule::kNoTask);
   if (task == FactoriseSchedule::kSingleTask)
-    processSupernode(sn, nullptr, false, -1);
+    processSingleChain(sn);
   else
     processGroup(task);
+}
+
+void Factorise::processSingleChain(Int top) {
+  // Process the chain of single nodes that starts at top: each node has one
+  // single child, its chain child, apart from the bottom (a chain of one node
+  // is a single node on its own). The tasks of the children of the chain,
+  // apart from the chain children, are spawned first, from the top down. Then
+  // the nodes are processed from the bottom up, each syncing the tasks of its
+  // own children, which are the last ones spawned. So the recursion does not
+  // grow along the chain.
+  const FactoriseSchedule& schedule = S_.factoriseSchedule();
+  highs::parallel::TaskGroup tg;
+
+  Int sn = top;
+  while (true) {
+    const Int chain_child = schedule.chain_child[sn];
+    for (Int child = S_.firstChild(sn); child != -1;
+         child = S_.nextChild(child)) {
+      if (child != chain_child &&
+          schedule.task[child] != FactoriseSchedule::kNoTask)
+        tg.spawn([=]() { processTask(child); });
+    }
+    if (chain_child == -1) break;
+    sn = chain_child;
+  }
+
+  // sn is the bottom of the chain
+  while (true) {
+    processSupernode(sn, nullptr, false, -1, &tg);
+    if (sn == top || flag_stop_.load(std::memory_order_relaxed)) break;
+    sn = S_.snParent(sn);
+  }
 }
 
 void Factorise::processGroup(Int group) {
@@ -336,7 +349,7 @@ void Factorise::processGroup(Int group) {
     const Int head = schedule.group_heads[k];
     const Int first = schedule.group_first[k];
     for (Int sn = first; sn <= head; ++sn) {
-      processSupernode(sn, &stack, sn == head, group);
+      processSupernode(sn, &stack, sn == head, group, nullptr);
       if (flag_stop_.load(std::memory_order_relaxed)) return;
     }
   }
@@ -354,7 +367,7 @@ void Factorise::processTreeSerial() {
   CliqueStack& stack = stacks_[0];
   stack.init(S_.maxStackSize());
   for (Int sn = 0; sn < S_.sn(); ++sn) {
-    processSupernode(sn, &stack, false, -1);
+    processSupernode(sn, &stack, false, -1, nullptr);
   }
 }
 

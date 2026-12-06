@@ -1506,12 +1506,12 @@ void Analyse::computeFactoriseSchedule() {
         split.group_clique_start[k] + (size + align - 1) / align * align;
   }
 
-  // Spines: a single node with exactly one single child continues its piece
-  // into it, unless the piece would spawn more than kSplittingMaxSpineTasks
+  // Chains: a single node with exactly one single child continues its chain
+  // into it, unless the chain would spawn more than kSplittingMaxChainTasks
   // side tasks. The side tasks of a node are its children with a task, except
   // its single child. Parents come after their children, so going backwards
   // the parent of a single node is done before it.
-  split.spine_child.assign(sn_count_, -1);
+  split.chain_child.assign(sn_count_, -1);
   std::vector<Int> side_tasks_above(sn_count_, 0);
   for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
     if (split.task[sn] != FactoriseSchedule::kSingleTask) continue;
@@ -1531,20 +1531,20 @@ void Analyse::computeFactoriseSchedule() {
     if (single_children != 1) continue;
 
     const Int side_tasks = side_tasks_above[sn] + child_tasks - 1;
-    if (side_tasks <= kSplittingMaxSpineTasks) {
-      split.spine_child[sn] = single_child;
+    if (side_tasks <= kSplittingMaxChainTasks) {
+      split.chain_child[sn] = single_child;
       side_tasks_above[single_child] = side_tasks;
     }
   }
 
-  // Recursion depth: number of spine pieces from each single node to its root,
+  // Recursion depth: number of chains from each single node to its root,
   // including its own
   std::vector<Int> recursion_depth(sn_count_, 0);
   for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
     if (split.task[sn] != FactoriseSchedule::kSingleTask) continue;
     const Int parent = sn_parent_[sn];
-    const bool top = parent == -1 || split.spine_child[parent] != sn;
-    if (top) ++split.spine_pieces;
+    const bool top = parent == -1 || split.chain_child[parent] != sn;
+    if (top) ++split.chains;
     recursion_depth[sn] =
         (parent != -1 ? recursion_depth[parent] : 0) + (top ? 1 : 0);
     split.recursion_depth =
