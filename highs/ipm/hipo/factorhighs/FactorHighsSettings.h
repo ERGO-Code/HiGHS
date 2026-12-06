@@ -61,6 +61,9 @@ const double kDroppedPivot = 1e128;
 // processed in serial; the assembly work is weighted relative to flops
 const double kSplittingSmallThresh = 0.001;
 const double kSpopsWeightSplitting = 30.0;
+// a piece of a spine spawns at most this many side tasks at once, well below
+// the capacity of a task deque (8192)
+const Int kSplittingMaxSpineTasks = 1024;
 
 // parallel solve
 const double kLargeTaskRelativeThresh = 0.01;

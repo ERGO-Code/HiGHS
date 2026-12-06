@@ -1506,13 +1506,47 @@ void Analyse::computeFactoriseSchedule() {
         split.group_clique_start[k] + (size + align - 1) / align * align;
   }
 
-  // number of single nodes from each single node to its root, including it;
-  // the parent of a single node is a single node, and comes after it
+  // Spines: a single node with exactly one single child continues its piece
+  // into it, unless the piece would spawn more than kSplittingMaxSpineTasks
+  // side tasks. The side tasks of a node are its children with a task, except
+  // its single child. Parents come after their children, so going backwards
+  // the parent of a single node is done before it.
+  split.spine_child.assign(sn_count_, -1);
+  std::vector<Int> side_tasks_above(sn_count_, 0);
+  for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
+    if (split.task[sn] != FactoriseSchedule::kSingleTask) continue;
+
+    Int single_children = 0;
+    Int single_child = -1;
+    Int child_tasks = 0;
+    for (Int child = head_reverse[sn]; child != -1;
+         child = next_reverse[child]) {
+      if (split.task[child] == FactoriseSchedule::kNoTask) continue;
+      ++child_tasks;
+      if (split.task[child] == FactoriseSchedule::kSingleTask) {
+        ++single_children;
+        single_child = child;
+      }
+    }
+    if (single_children != 1) continue;
+
+    const Int side_tasks = side_tasks_above[sn] + child_tasks - 1;
+    if (side_tasks <= kSplittingMaxSpineTasks) {
+      split.spine_child[sn] = single_child;
+      side_tasks_above[single_child] = side_tasks;
+    }
+  }
+
+  // Recursion depth: number of spine pieces from each single node to its root,
+  // including its own
   std::vector<Int> recursion_depth(sn_count_, 0);
   for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
     if (split.task[sn] != FactoriseSchedule::kSingleTask) continue;
     const Int parent = sn_parent_[sn];
-    recursion_depth[sn] = 1 + (parent != -1 ? recursion_depth[parent] : 0);
+    const bool top = parent == -1 || split.spine_child[parent] != sn;
+    if (top) ++split.spine_pieces;
+    recursion_depth[sn] =
+        (parent != -1 ? recursion_depth[parent] : 0) + (top ? 1 : 0);
     split.recursion_depth =
         std::max(split.recursion_depth, recursion_depth[sn]);
   }
