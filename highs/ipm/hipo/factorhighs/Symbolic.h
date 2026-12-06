@@ -56,10 +56,6 @@ struct FactoriseSchedule {
   // largest stack of a subtree of a group, without the clique of its head
   Int64 max_group_stack{};
 
-  // stack of each group: the largest of its subtrees, without the clique of
-  // the head
-  std::vector<Int64> group_stack_size;
-
   Int single_tasks{};
   Int recursion_depth{};
 

@@ -33,7 +33,6 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
       data_{data},
       FH_opt_{FH_opt},
       stacks_{memory.stacks},
-      stacks_bytes_{memory.stacks_bytes},
       scratch_{memory.scratch},
       memory_{memory} {
   // Input the symmetric matrix to be factorised in CSC format and the symbolic
@@ -103,13 +102,9 @@ double* Factorise::getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
   double* clique_ptr = nullptr;
   if (clique_on_stack) {
     bool reallocation = false;
-    const Int64 held = stack->heldBytes();
     clique_ptr =
         stack->setup(S_.cliqueSize(sn), S_.depthParity(sn), reallocation);
-    if (reallocation) {
-      stacks_bytes_ += stack->heldBytes() - held;
-      logger_.printInfo("Reallocation of CliqueStack\n");
-    }
+    if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
   } else if (head_of_subtree) {
     assert(group >= 0);
     // first head of the group allocates buffer for the cliques of the whole
@@ -335,17 +330,6 @@ void Factorise::processGroup(Int group) {
   CliqueStack& stack = stacks_[scratch_.thread()];
   assert(stack.empty());
 
-  // the stack grows, if needed, to the size this group needs
-  const Int64 stack_size = schedule.group_stack_size[group];
-  const Int64 extra_bytes =
-      std::max((Int64)0, stack_size - stack.capacity()) * (Int64)sizeof(double);
-  if (exceedsMemoryLimit(extra_bytes)) {
-    out_of_memory_.store(true, std::memory_order_relaxed);
-    flag_stop_.store(true, std::memory_order_relaxed);
-    return;
-  }
-  initStack(stack, stack_size);
-
   const Int begin = schedule.group_ptr[group];
   const Int end = schedule.group_ptr[group + 1];
   for (Int k = begin; k < end; ++k) {
@@ -368,28 +352,36 @@ bool Factorise::exceedsMemoryLimit(Int64 extra_bytes) const {
 void Factorise::processTreeSerial() {
   if (stacks_.empty()) stacks_.resize(1);
   CliqueStack& stack = stacks_[0];
-  initStack(stack, S_.maxStackSize());
+  stack.init(S_.maxStackSize());
   for (Int sn = 0; sn < S_.sn(); ++sn) {
     processSupernode(sn, &stack, false, -1);
   }
 }
 
-void Factorise::initGroupStacks() {
-  // One stack per thread for the groups; each grows when a group needs it
+bool Factorise::initGroupStacks() {
+  // One stack per thread for the groups, allocated before any task starts.
+  // Return false if they would exceed the memory limit.
+  const Int64 size = S_.factoriseSchedule().max_group_stack;
   const Int threads = highs::parallel::num_threads();
   if ((Int)stacks_.size() < threads) stacks_.resize(threads);
-}
 
-void Factorise::initStack(CliqueStack& stack, Int64 size) {
-  // empty the stack and make room for size entries, keeping the memory held by
-  // the stacks up to date
-  const Int64 held = stack.heldBytes();
-  stack.init(size);
-  stacks_bytes_ += stack.heldBytes() - held;
+  Int64 extra_bytes = 0;
+  for (Int t = 0; t < threads; ++t) {
+    extra_bytes += std::max((Int64)0, size - stacks_[t].capacity()) *
+                   (Int64)sizeof(double);
+  }
+  if (exceedsMemoryLimit(extra_bytes)) return false;
+
+  for (Int t = 0; t < threads; ++t) stacks_[t].init(size);
+  return true;
 }
 
 void Factorise::processTreeParallel() {
-  initGroupStacks();
+  if (!initGroupStacks()) {
+    out_of_memory_.store(true, std::memory_order_relaxed);
+    flag_stop_.store(true, std::memory_order_relaxed);
+    return;
+  }
 
   // the roots are single nodes or small roots, each with its own task
   highs::parallel::TaskGroup tg;
