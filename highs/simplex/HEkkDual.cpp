@@ -651,8 +651,9 @@ void HEkkDual::solvePhase1() {
     }
     if (ekk_instance_.bailout()) break;
     for (;;) {
-      if (debugDualSimplex("Before iteration") ==
-          HighsDebugStatus::kLogicalError) {
+      if (ekk_instance_.options_->diagnostics() &&
+          debugDualSimplex("Before iteration") ==
+              HighsDebugStatus::kLogicalError) {
         solve_phase = kSolvePhaseError;
         return;
       }
@@ -916,8 +917,9 @@ void HEkkDual::solvePhase2() {
     for (;;) {
       // Inner loop of solvePhase2()
       // Performs one iteration in case kSimplexStrategyDualPlain:
-      if (debugDualSimplex("Before iteration") ==
-          HighsDebugStatus::kLogicalError) {
+      if (ekk_instance_.options_->diagnostics() &&
+          debugDualSimplex("Before iteration") ==
+              HighsDebugStatus::kLogicalError) {
         solve_phase = kSolvePhaseError;
         return;
       }
@@ -2077,8 +2079,8 @@ void HEkkDual::updateVerify() {
 
   // Use the two pivot values to identify numerical trouble
   if (ekk_instance_.reinvertOnNumericalTrouble(
-          "HEkkDual::updateVerify", numericalTrouble, alpha_col, alpha_row,
-          kNumericalTroubleTolerance)) {
+          ekk_instance_.options_->diagnostics() ? "HEkkDual::updateVerify" : "",
+          numericalTrouble, alpha_col, alpha_row, kNumericalTroubleTolerance)) {
     rebuild_reason = kRebuildReasonPossiblySingularBasis;
   }
 }
