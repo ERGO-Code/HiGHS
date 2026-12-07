@@ -3264,3 +3264,59 @@ TEST_CASE("issue-3768", "[highs_test_mip_solver]") {
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("presolve-scaled-row-activity", "[highs_test_mip_solver]") {
+  HighsLp lp;
+  lp.num_col_ = 6;
+  lp.num_row_ = 3;
+  lp.col_cost_ = {-256, 0, 35.84375, 0.390625, 2.75, 3.71875};
+  lp.col_lower_ = {-8192, -kHighsInf, -kHighsInf, 6, -kHighsInf, 3};
+  lp.col_upper_ = {kHighsInf, kHighsInf, 5, 12, -1, 4};
+  lp.row_lower_ = {-95, -23.125, 148.40625};
+  lp.row_upper_ = {-94.9375, -23.109375, 148.40625};
+  lp.a_matrix_.start_ = {0, 1, 3, 5, 6, 7, 8};
+  lp.a_matrix_.index_ = {0, 0, 1, 1, 2, 1, 2, 2};
+  lp.a_matrix_.value_ = {-1024, -0.5, 0.5, 0.125, 35.8125, -2.4375, 3, 2.71875};
+  lp.integrality_ = {HighsVarType::kContinuous, HighsVarType::kInteger,
+                     HighsVarType::kInteger,    HighsVarType::kContinuous,
+                     HighsVarType::kContinuous, HighsVarType::kInteger};
+
+  for (const std::string& presolve : {kHighsOnString, kHighsOffString}) {
+    Highs highs;
+    highs.setOptionValue("output_flag", dev_run);
+    REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+    solve(highs, presolve, HighsModelStatus::kOptimal, 128.125);
+  }
+}
+
+TEST_CASE("presolve-scaled-row-activity-infeasible",
+          "[highs_test_mip_solver]") {
+  HighsLp lp;
+  lp.num_col_ = 9;
+  lp.num_row_ = 5;
+  lp.offset_ = 18;
+  lp.col_cost_ = {8.46875, 0.59765625, -0.75, -1.25390625, -224,
+                  0.03125, 0.03125,    0.125, 0.44140625};
+  lp.col_lower_ = {-kHighsInf, -7.015625,  -kHighsInf, 2, -16384,
+                   -kHighsInf, -kHighsInf, -kHighsInf, 4};
+  lp.col_upper_ = {4,  -6.984375, -1,        2, kHighsInf,
+                   13, kHighsInf, kHighsInf, 10};
+  lp.row_lower_ = {-47.03125, 55.171875, -39.55859375, -kHighsInf, 13.875};
+  lp.row_upper_ = {-46.96875, 55.171875, -39.54296875, -27, 13.875};
+  lp.a_matrix_.start_ = {0, 2, 3, 4, 5, 6, 7, 9, 10, 11};
+  lp.a_matrix_.index_ = {2, 4, 1, 4, 4, 0, 1, 0, 2, 3, 2};
+  lp.a_matrix_.value_ = {0.125, 4.96875, -6.875, 3,  0.984375, -512,
+                         1,     -0.5,    0.5,    -1, -7.0625};
+  lp.integrality_ = {HighsVarType::kInteger,    HighsVarType::kContinuous,
+                     HighsVarType::kContinuous, HighsVarType::kInteger,
+                     HighsVarType::kContinuous, HighsVarType::kContinuous,
+                     HighsVarType::kInteger,    HighsVarType::kContinuous,
+                     HighsVarType::kContinuous};
+
+  for (const std::string& presolve : {kHighsOnString, kHighsOffString}) {
+    Highs highs;
+    highs.setOptionValue("output_flag", dev_run);
+    REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+    solve(highs, presolve, HighsModelStatus::kOptimal, 67573.0 / 4096.0);
+  }
+}
