@@ -222,6 +222,9 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
           offset += jb * ncol;
         }
       }
+
+      // the updates of this block column finish before the next one starts
+      kernels.waitUpdates();
       HIPO_CLOCK_STOP(2, data, kTimeDenseFact_schur);
     }
   }

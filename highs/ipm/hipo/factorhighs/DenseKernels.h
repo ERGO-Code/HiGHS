@@ -38,6 +38,10 @@ class DenseKernels {
   // transpose of P, for the axpys
   ScratchBuffer<double> Pt_;
 
+  // tasks of the updates of the current block column, see waitUpdates
+  highs::parallel::TaskGroup update_tg_;
+  Int pending_tasks_{};
+
   // choices for the current block
   Int jb_{};
   Int M_{};
@@ -45,8 +49,7 @@ class DenseKernels {
   bool split_rows_{};
   Update schur_update_{Update::kGemm};
 
-  void gemm(Int ncol, Int nrow, const double* P, const double* R,
-            double* Q) const;
+  void gemm(Int ncol, Int nrow, const double* P, const double* R, double* Q);
 
  public:
   // ns is the size of the Schur complement
@@ -67,10 +70,16 @@ class DenseKernels {
   }
 
   void solveRows(Int rows, const double* D, double* R) const;
+
+  // The updates of the frontal matrix and of the Schur complement by the
+  // current block column. A large gemm is split into tasks of rows, which run
+  // while the next updates are spawned: call waitUpdates once all the updates
+  // of the block column are spawned, before the next block column.
   void updateFrontal(Int ncol, Int nrow, const double* P, const double* R,
-                     double* Q) const;
+                     double* Q);
   void updateSchur(Int ncol, Int nrow, const double* P, const double* R,
-                   double* Q) const;
+                   double* Q);
+  void waitUpdates();
 };
 
 }  // namespace hipo

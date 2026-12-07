@@ -1,5 +1,7 @@
 #include "DenseKernels.h"
 
+#include <algorithm>
+
 #include "CallAndTimeBlas.h"
 #include "HighsExternalApi.h"
 #include "util/stringutil.h"
@@ -121,28 +123,40 @@ void DenseKernels::solveRows(Int rows, const double* D, double* R) const {
 }
 
 void DenseKernels::gemm(Int ncol, Int nrow, const double* P, const double* R,
-                        double* Q) const {
-  const Int jb = jb_;
-  DataCollector& data = data_;
-  auto gemm_rows = [&](Int first, Int last) {
-    callAndTime_dgemm('T', 'N', ncol, last - first, jb, -1.0, P, jb,
-                      &R[(Int64)jb * first], jb, 1.0, &Q[(Int64)ncol * first],
-                      ncol, data);
-  };
-  if (parallel_node_ && ncol >= nb_ / 2 && jb >= nb_ / 2 &&
-      nrow >= kBlockParallelThreshold * nb_)
-    highs::parallel::for_each(0, nrow, gemm_rows, kBlockGrainSize * jb);
-  else
-    gemm_rows(0, nrow);
+                        double* Q) {
+  if (!(parallel_node_ && ncol >= nb_ / 2 && jb_ >= nb_ / 2 &&
+        nrow >= kBlockParallelThreshold * nb_)) {
+    callAndTime_dgemm('T', 'N', ncol, nrow, jb_, -1.0, P, jb_, R, jb_, 1.0, Q,
+                      ncol, data_);
+    return;
+  }
+
+  // one task for each block of rows, synced by waitUpdates
+  const Int rows_per_task = kBlockGrainSize * nb_;
+  for (Int first = 0; first < nrow; first += rows_per_task) {
+    const Int rows = std::min(rows_per_task, nrow - first);
+    const double* R_rows = &R[(Int64)jb_ * first];
+    double* Q_rows = &Q[(Int64)ncol * first];
+    update_tg_.spawn([=]() {
+      callAndTime_dgemm('T', 'N', ncol, rows, jb_, -1.0, P, jb_, R_rows, jb_,
+                        1.0, Q_rows, ncol, data_);
+    });
+    if (++pending_tasks_ >= kBlockMaxPendingTasks) waitUpdates();
+  }
+}
+
+void DenseKernels::waitUpdates() {
+  update_tg_.taskWait();
+  pending_tasks_ = 0;
 }
 
 void DenseKernels::updateFrontal(Int ncol, Int nrow, const double* P,
-                                 const double* R, double* Q) const {
+                                 const double* R, double* Q) {
   gemm(ncol, nrow, P, R, Q);
 }
 
 void DenseKernels::updateSchur(Int ncol, Int nrow, const double* P,
-                               const double* R, double* Q) const {
+                               const double* R, double* Q) {
   if (schur_update_ == Update::kDots)
     updateByDots(ncol, nrow, jb_, P, R, Q);
   else if (schur_update_ == Update::kAxpys)
