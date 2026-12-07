@@ -86,8 +86,8 @@ class HighsTransformedLp {
   };
 
   // variable of a row in the transformed space
+  // (the doubles come first to avoid padding)
   struct TransformedVar {
-    HighsInt col;
     double val;
     double upper;
     // solution value in the current complementation
@@ -95,6 +95,7 @@ class HighsTransformedLp {
     // solution value after flipping the complementation; swapping both
     // solution values restores them exactly when flipping back
     double flippedSolval;
+    HighsInt col;
     bool complemented;
     // whether the variable is integral; cut generation relaxes integral
     // variables with small coefficients
@@ -179,13 +180,6 @@ class HighsTransformedLp {
   const HighsLpRelaxation& lprelaxation;
   const HighsDomain& globaldom_;
 
-  std::vector<std::pair<HighsInt, HighsImplications::VarBound>> bestVub;
-  std::vector<std::pair<HighsInt, HighsImplications::VarBound>> bestVlb;
-  std::vector<double> simpleLbDist;
-  std::vector<double> simpleUbDist;
-  std::vector<double> lbDist;
-  std::vector<double> ubDist;
-  std::vector<double> boundDist;
   enum class BoundType : uint8_t {
     kUnused,
     kSimpleUb,
@@ -193,6 +187,26 @@ class HighsTransformedLp {
     kVariableUb,
     kVariableLb,
   };
+
+  // data of a column (or slack) used by the transformation, stored together
+  // because transform accesses most of it for every column of a row
+  struct ColInfo {
+    // best variable lower and upper bounds
+    HighsImplications::ColVarBound vlb{-1, {}};
+    HighsImplications::ColVarBound vub{-1, {}};
+    // distances of the LP solution to the simple bounds
+    double simpleLbDist = 0.0;
+    double simpleUbDist = 0.0;
+    // distances of the LP solution to the best (simple or variable) bounds
+    double lbDist = 0.0;
+    double ubDist = 0.0;
+
+    double boundDist() const { return std::min(lbDist, ubDist); }
+  };
+
+  std::vector<ColInfo> colInfo;
+  // kept separate from colInfo so that initMultiRowTransform resets a
+  // contiguous byte array
   std::vector<BoundType> boundTypes;
   HighsSparseVectorSum vectorsum;
 
@@ -201,7 +215,7 @@ class HighsTransformedLp {
                      HighsImplications& implications,
                      const HighsDomain& globaldom);
 
-  double boundDistance(HighsInt col) const { return boundDist[col]; }
+  double boundDistance(HighsInt col) const { return colInfo[col].boundDist(); }
 
   // transforms the given row into the transformed space
   bool transform(const std::vector<HighsInt>& inds,
