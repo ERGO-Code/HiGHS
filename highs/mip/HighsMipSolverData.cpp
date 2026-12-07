@@ -2644,14 +2644,6 @@ restart:
             kExternalMipSolutionQueryOriginEvaluateRootNode3);
     }
 
-    if (upper_limit != kHighsInf || mipsolver.submip) break;
-
-    if (checkLimits()) return clockOff(profiling);
-    profiling->start(kMipClockRootFeasibilityPump);
-    heuristics.feasibilityPump(worker);
-    profiling->stop(kMipClockRootFeasibilityPump);
-    heuristics.flushStatistics(mipsolver, worker);
-
     printf("HighsMipSolverData::evaluateRootNode upper_limit = %g; mip_heuristic_run_kernel_pump = %s\n",
 	   upper_limit, mipsolver.options_mip_->mip_heuristic_run_kernel_pump ? "T" : "F");
     // Apply the feasibility kernel heuristic (if enabled)
@@ -2662,6 +2654,14 @@ restart:
       profiling->stop(kMipClockRootKernelPump);
       heuristics.flushStatistics(mipsolver, worker);
     }
+
+    if (upper_limit != kHighsInf || mipsolver.submip) break;
+
+    if (checkLimits()) return clockOff(profiling);
+    profiling->start(kMipClockRootFeasibilityPump);
+    heuristics.feasibilityPump(worker);
+    profiling->stop(kMipClockRootFeasibilityPump);
+    heuristics.flushStatistics(mipsolver, worker);
 
     if (checkLimits()) return clockOff(profiling);
     profiling->start(kMipClockEvaluateRootLp);
