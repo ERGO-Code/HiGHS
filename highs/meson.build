@@ -270,6 +270,7 @@ _srcs = [
     'mip/HighsFeasibilityJump.cpp',
     'mip/HighsGFkSolve.cpp',
     'mip/HighsImplications.cpp',
+    'mip/HighsKernelPump.cpp',
     'mip/HighsLpAggregator.cpp',
     'mip/HighsLpRelaxation.cpp',
     'mip/HighsMachineSchedSeparator.cpp',
