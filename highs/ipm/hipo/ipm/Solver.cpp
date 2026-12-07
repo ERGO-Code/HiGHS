@@ -1968,7 +1968,7 @@ void Solver::printHeader() const {
   }
 }
 
-// issue codes, followed by the action of the dry run, e.g. "RG >reg+"
+// issue codes, followed by the recovery action taken, e.g. "RN >reg+"
 static std::string issuesAndAction(const IterationRecord& record) {
   std::string s = record.report.codes();
   if (record.action != RecoveryAction::kNone)
