@@ -5,8 +5,6 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-#include "mip/HighsPrimalHeuristics.h"
-
 #include <numeric>
 #include <unordered_set>
 
@@ -18,6 +16,7 @@
 #include "mip/HighsDomainChange.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMipSolverData.h"
+#include "mip/HighsPrimalHeuristics.h"
 #include "mip/MipTimer.h"
 #include "util/HighsHash.h"
 #include "util/HighsIntegers.h"
@@ -27,6 +26,7 @@ void HighsPrimalHeuristics::kernelPump(HighsMipWorker& worker) {
   HighsLpRelaxation lprelax(worker.getLpRelaxation());
   lprelax.setMipWorker(worker);
   lprelax.setProfiling(mipsolver.profiling_);
+  // This is how to write logging messages
   highsLogUser(mipsolver.options_mip_->log_options, HighsLogType::kInfo,
-	       "Reached HighsPrimalHeuristics::kernelPump!\n");
+               "Reached HighsPrimalHeuristics::kernelPump!\n");
 }

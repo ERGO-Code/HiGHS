@@ -3323,14 +3323,16 @@ TEST_CASE("presolve-scaled-row-activity-infeasible",
 
 TEST_CASE("kernel-pump", "[highs_test_mip_solver]") {
   std::string mps_file;
-  mps_file = std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
+  mps_file = std::string(HIGHS_DIR) + "/check/instances/app1-1.mps";
 
   Highs h;
-  // h.setOptionValue("output_flag", dev_run);
-  // Switch presolve off, since flugpl is reduced to empty
-  REQUIRE(h.setOptionValue(kPresolveString, kHighsOffString) == HighsStatus::kOk);
+  // h.setOptionValue("output_flag", dev_run); Switch presolve off,
+  // otherwise HighsPrimalHeuristics::kernelPump isn't called
+  REQUIRE(h.setOptionValue(kPresolveString, kHighsOffString) ==
+          HighsStatus::kOk);
   // Switch on the kernel pump heuristic
-  REQUIRE(h.setOptionValue("mip_heuristic_run_kernel_pump", true) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("mip_heuristic_run_kernel_pump", true) ==
+          HighsStatus::kOk);
 
   REQUIRE(h.readModel(mps_file) == HighsStatus::kOk);
   REQUIRE(h.run() == HighsStatus::kOk);
