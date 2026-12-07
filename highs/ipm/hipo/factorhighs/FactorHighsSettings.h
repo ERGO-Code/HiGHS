@@ -24,11 +24,8 @@ namespace hipo {
 
 const Int kBlockSize = 128;
 
-// a clique may use a free block of the pool up to this many size classes
-// larger, i.e. up to twice its size
+// clique pool
 const Int kCliquePoolMaxClassesUp = 4;
-// the pool holds at most this many times the most memory in use, in the last
-// factorisation or now; free blocks are released to stay within it
 const double kCliquePoolMaxHeldRatio = 1.25;
 
 // supernode amalgamation
@@ -44,9 +41,6 @@ const double kAlphaBK = 0.01;  //(sqrt(17.0) + 1.0) / 8.0;
 const Int kBlockGrainSize = 1;
 const Int kBlockParallelThreshold = 5;
 const Int kBlockMaxPendingTasks = 1024;
-// with node parallelism, zeroing a frontal matrix or clique, and assembling a
-// child clique, are split among tasks from this many entries; zeroing in
-// chunks of this many entries
 const Int64 kParallelSetupMinSize = 1 << 20;
 const Int64 kParallelZeroChunk = 1 << 16;
 
