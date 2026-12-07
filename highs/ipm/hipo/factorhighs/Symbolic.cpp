@@ -67,8 +67,9 @@ static std::string memoryString(double mem) {
 void Symbolic::print(const Logger& logger, bool verbose) const {
   std::stringstream log_stream;
   log_stream << "\nFactorisation statistics\n";
-  log_stream << textline("Size:") << sci(n_, 0, 2) << '\n';
-  log_stream << textline("Nnz:") << sci(nz_, 0, 2) << '\n';
+  // Previously used sci(value, 0, 2)
+  log_stream << textline("Size:") << integer(n_, 0) << '\n';
+  log_stream << textline("Nnz:") << integer(nz_, 0) << '\n';
   log_stream << textline("Fill-in:") << fix(fillin_, 0, 2) << '\n';
   log_stream << textline("Serial memory:") << memoryString(serial_storage_)
              << '\n';

@@ -772,3 +772,45 @@ TEST_CASE("issue-3756", "[highs_lp_solver]") {
 
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("lp-reformulation", "[highs_lp_solver]") {
+  // Create an LP with the features that are reformulated for IPM and
+  // PDLP
+  //
+  // min -x - y
+  //
+  // -1 <= 3x - y; x - y <= 4; -2 <= x + 2y <= 6
+  //
+  // x >= 0; y free
+  //
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 3;
+  lp.col_cost_ = {-1, -1};
+  lp.col_lower_ = {0, -kHighsInf};
+  lp.col_upper_ = {kHighsInf, kHighsInf};
+  lp.row_lower_ = {-1, -kHighsInf, -2};
+  lp.row_upper_ = {kHighsInf, 4, 6};
+  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
+  lp.a_matrix_.start_ = {0, 2, 4, 6};
+  lp.a_matrix_.index_ = {0, 1, 0, 1, 0, 1};
+  lp.a_matrix_.value_ = {3, -1, 1, -2, 1, 2};
+  const std::vector<std::string> solvers{
+#ifdef HIPO
+    kHipoString,
+#endif
+    kPdlpString};
+  Highs h;
+  //  h.setOptionValue("output_flag", dev_run);
+  h.passModel(lp);
+  for (auto& solver : solvers) {
+    highsPrintStringAsHeading(solver);
+    h.clearSolver();
+    h.setOptionValue(kSolverString, solver);
+    h.run();
+  }
+  
+  h.resetThreadScheduler(true);
+
+}
+

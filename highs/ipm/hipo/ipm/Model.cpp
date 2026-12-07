@@ -201,12 +201,13 @@ void Model::computeNorms() {
 void Model::print(const Logger& logger) const {
   std::stringstream log_stream;
 
-  log_stream << textline("Rows:") << sci(m_, 0, 1) << '\n';
-  log_stream << textline("Cols:") << sci(n_, 0, 1) << '\n';
-  log_stream << textline("Nnz A:") << sci(A_.numNz(), 0, 1) << '\n';
+  // Previously used sci(value, 0, 1)
+  log_stream << textline("Rows: ") << integer(m_, 0) << '\n';
+  log_stream << textline("Cols: ") << integer(n_, 0) << '\n';
+  log_stream << textline("Nnz A: ") << integer(A_.numNz(), 0) << '\n';
 
   if (qp()) {
-    log_stream << textline("Nnz Q:") << sci(Q_.numNz(), 0, 1);
+    log_stream << textline("Nnz Q:") << integer(Q_.numNz(), 0);
     if (nonSeparableQp())
       log_stream << ", non-separable\n";
     else

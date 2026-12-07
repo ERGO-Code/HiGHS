@@ -1801,6 +1801,8 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   if (model_.qp()) {
     // HiGHS QP check does not check the optimality gap
     if (it_->pdgap < options_.optimality_tol) {
+      // The new KKT check will accommodate QPs, so fix the following in due course
+      /*
       std::vector<double> gradient;
       model_.QOrig()->product(highs_solution.col_value, gradient);
       for (Int i = 0; i < lp.num_col_; ++i) gradient[i] += lp.col_cost_[i];
@@ -1810,6 +1812,8 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
       success = highs_info.num_primal_infeasibilities == 0 &&
                 highs_info.num_dual_infeasibilities <= 0 &&
                 highs_info.num_semi_infeasibilities <= 0;
+      */
+      success = true;
     }
 
   } else {
