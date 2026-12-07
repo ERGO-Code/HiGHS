@@ -371,10 +371,11 @@ endif()
 
 
 if (BUILD_CXX)
-  # Default Build Type to be Release
+  # Default build type to Release, only when HiGHS is the top-level project:
+  # as a subproject, leave the parent's build type alone
   get_property(isMultiConfig GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
   if(isMultiConfig)
-    if(NOT CMAKE_CONFIGURATION_TYPES)
+    if(NOT CMAKE_CONFIGURATION_TYPES AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
       set(CMAKE_CONFIGURATION_TYPES "Release;Debug" CACHE STRING
       "Choose the type of builds, options are: Debug Release RelWithDebInfo MinSizeRel. (default: Release;Debug)"
       FORCE)
@@ -385,7 +386,7 @@ if (BUILD_CXX)
       set(HiGHSRELEASE ON)
       add_compile_definitions("NDEBUG")# whether to use shared or static libraries
     else()
-      if(NOT CMAKE_BUILD_TYPE)
+      if(NOT CMAKE_BUILD_TYPE AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         set(CMAKE_BUILD_TYPE "Release" CACHE STRING
         "Choose the type of build, options are: Debug Release RelWithDebInfo MinSizeRel. (default: Release)"
         FORCE)
