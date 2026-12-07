@@ -4711,8 +4711,11 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
   postsolve_stack.debug_prev_row_lower = 0;
   postsolve_stack.debug_prev_row_upper = 0;
   // Presolve should only be called with a model that has a non-empty
-  // constraint matrix unless it has no rows
-  assert(model->numNz() || model->num_row_ == 0);
+  // constraint matrix: if the constraint matrix is empty, it is
+  // unconstrained, and should be solved as a special case
+  //
+  // unless it has no rows
+  assert(model->numNz());//  || model->num_row_ == 0);
   auto reportReductions = [&]() {
     if (options->presolve != kHighsOffString &&
         reductionLimit < kHighsSize_tInf) {

@@ -620,7 +620,7 @@ void singularStartingBasis(Highs& highs) {
   highs.resetThreadScheduler(true);
 }
 
-void unconstrained(Highs& highs) {
+void unconstrained(Highs& h) {
   HighsLp lp;
   lp.num_col_ = 2;
   lp.num_row_ = 0;
@@ -629,29 +629,51 @@ void unconstrained(Highs& highs) {
   lp.col_upper_ = {inf, 3};
   lp.a_matrix_.start_ = {0, 0, 0};
   lp.a_matrix_.format_ = MatrixFormat::kColwise;
-  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
-  // No need to turn off presolve, since unconstrained LPs are
-  // automatically solved directly
-  //
-  //  REQUIRE(highs.setOptionValue("presolve", "off") == HighsStatus::kOk);
-  REQUIRE(highs.run() == HighsStatus::kOk);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
-  REQUIRE(highs.getObjectiveValue() == 1);
-  REQUIRE(highs.changeObjectiveSense(ObjSense::kMaximize) == HighsStatus::kOk);
-  REQUIRE(highs.setBasis() == HighsStatus::kOk);
-  REQUIRE(highs.run() == HighsStatus::kOk);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kUnbounded);
-  REQUIRE(highs.changeColCost(0, -1) == HighsStatus::kOk);
-  REQUIRE(highs.setBasis() == HighsStatus::kOk);
-  REQUIRE(highs.run() == HighsStatus::kOk);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
-  REQUIRE(highs.getObjectiveValue() == -6);
-  REQUIRE(highs.changeColBounds(0, 4, 1) == HighsStatus::kOk);
-  REQUIRE(highs.setBasis() == HighsStatus::kOk);
-  REQUIRE(highs.run() == HighsStatus::kOk);
-  REQUIRE(highs.getModelStatus() == HighsModelStatus::kInfeasible);
+  std::vector<HighsVarType> integrality;
+  for (HighsInt k = 0; k < 4; k++) {
+    const bool mip_test = k < 3;
+    const std::string model_str = mip_test ? "MIP" : "LP";
+    std::string semi_string = "";
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    if (mip_test) {
+      if (k == 0) {
+	integrality.assign(lp.num_col_, HighsVarType::kInteger);
+      } else if (k == 1) {
+	integrality.assign(lp.num_col_, HighsVarType::kSemiContinuous);
+	semi_string = " semi-continuous";
+      } else {
+	integrality.assign(lp.num_col_, HighsVarType::kSemiInteger);
+	semi_string = " semi-integer";
+      }
+      h.changeColsIntegrality(0, lp.num_col_-1, integrality.data());
+    }
+    highsPrintStringAsHeading(model_str + " optimal as minimization");
+    h.clearSolver();
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getObjectiveValue() == 1);
 
-  highs.resetThreadScheduler(true);
+    highsPrintStringAsHeading(model_str + " unbounded as maximization");
+    h.clearSolver();
+    REQUIRE(h.changeObjectiveSense(ObjSense::kMaximize) == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kUnbounded);
+  
+    highsPrintStringAsHeading(model_str + " optimal as maximization");
+    h.clearSolver();
+    REQUIRE(h.changeColCost(0, -1) == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getObjectiveValue() == -6);
+
+    highsPrintStringAsHeading(model_str + " infeasible as maximization");
+    h.clearSolver();
+    REQUIRE(h.changeColBounds(0, 4, 1) == HighsStatus::kOk);
+    REQUIRE(h.setBasis() == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kInfeasible);
+  }
+  h.resetThreadScheduler(true);
 }
 
 void smallValue(Highs& highs) {
@@ -762,9 +784,9 @@ TEST_CASE("LP-singular-starting-basis", "[highs_test_special_lps]") {
   if (!dev_run) highs.setOptionValue("output_flag", false);
   singularStartingBasis(highs);
 }
-TEST_CASE("LP-unconstrained", "[highs_test_special_lps]") {
+TEST_CASE("Unconstrained", "[highs_test_special_lps]") {
   Highs highs;
-  if (!dev_run) highs.setOptionValue("output_flag", false);
+  //highs.setOptionValue("output_flag", dev_run);
   unconstrained(highs);
 }
 

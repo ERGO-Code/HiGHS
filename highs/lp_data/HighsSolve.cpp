@@ -316,8 +316,8 @@ HighsStatus solveUnconstrainedLp(HighsLpSolverObject& solver_object) {
                                solver_object.solution_, solver_object.basis_));
 }
 
-// Solves an unconstrained LP without scaling, setting HighsBasis, HighsSolution
-// and HighsInfo
+// Solves an unconstrained LP/MIP without scaling, setting
+// HighsSolution and HighsInfo, plus HighsBasis in the case of an LP
 HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
                                  HighsModelStatus& model_status,
                                  HighsInfo& highs_info, HighsSolution& solution,
@@ -333,13 +333,20 @@ HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
     if (lp.numNz() > 0) return HighsStatus::kError;
   }
 
+  const bool is_lp = !lp.isMip();
+  const std::string lp_type = is_lp ? "LP" : "MIP";
   highsLogUser(options.log_options, HighsLogType::kInfo,
-               "Solving an unconstrained LP with %" HIGHSINT_FORMAT
-               " columns\n",
-               lp.num_col_);
+               "Solving an unconstrained %s with %" HIGHSINT_FORMAT
+               " column%s\n",
+               lp_type.c_str(), lp.num_col_, highsIntToPlural(lp.num_col_).c_str());
   solution.col_value.assign(lp.num_col_, 0);
-  solution.col_dual.assign(lp.num_col_, 0);
-  basis.col_status.assign(lp.num_col_, HighsBasisStatus::kNonbasic);
+  if (is_lp) {
+    solution.col_dual.assign(lp.num_col_, 0);
+    basis.col_status.assign(lp.num_col_, HighsBasisStatus::kNonbasic);
+  } else {
+    solution.col_dual.clear();
+    basis.col_status.clear();
+  }
   // No rows for primal solution, dual solution or basis
   solution.row_value.clear();
   solution.row_dual.clear();
@@ -350,14 +357,15 @@ HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
 
   // Initialise the objective value calculation. Done using
   // HighsSolution so offset is vanilla
-  double objective = lp.offset_;
-
+  HighsCDouble objective_quad = double(lp.offset_);
   highs_info.num_primal_infeasibilities = 0;
   highs_info.max_primal_infeasibility = 0;
   highs_info.sum_primal_infeasibilities = 0;
+  // Count dual infeasibilities for MIP as proxy for unboundedness
   highs_info.num_dual_infeasibilities = 0;
   highs_info.max_dual_infeasibility = 0;
   highs_info.sum_dual_infeasibilities = 0;
+  highs_info.max_integrality_violation = 0;
 
   if (lp.num_row_ > 0) {
     // Assign primal, dual and basis status for rows, checking for
@@ -367,15 +375,17 @@ HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
       double lower = lp.row_lower_[iRow];
       double upper = lp.row_upper_[iRow];
       if (lower > primal_feasibility_tolerance) {
-        // Lower bound too large for zero activity
-        primal_infeasibility = lower;
+	// Lower bound too large for zero activity
+	primal_infeasibility = lower;
       } else if (upper < -primal_feasibility_tolerance) {
-        // Upper bound too small for zero activity
-        primal_infeasibility = -upper;
+	// Upper bound too small for zero activity
+	primal_infeasibility = -upper;
       }
       solution.row_value.push_back(0);
-      solution.row_dual.push_back(0);
-      basis.row_status.push_back(HighsBasisStatus::kBasic);
+      if (is_lp) {
+	solution.row_dual.push_back(0);
+	basis.row_status.push_back(HighsBasisStatus::kBasic);
+      }
       if (primal_infeasibility > primal_feasibility_tolerance)
         highs_info.num_primal_infeasibilities++;
       highs_info.sum_primal_infeasibilities += primal_infeasibility;
@@ -384,93 +394,148 @@ HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
     }
   }
 
+  double lower;
+  double upper;
+  HighsBasisStatus status;
+  HighsVarType integrality;
+  bool continuous;
+  bool integer;
+  bool semi_integer;
+  bool semi_continuous;
+  bool semi_variable;
+
+  auto setToIntegerAtOrBelowUpper = [&] (double& value) {
+  };
+  
+  auto setToIntegerAtOrAboveLower = [&] (double& value) {
+  };
+  
+  auto setLower = [&] (double& value) {
+    assert(-kHighsInf < lower && lower < kHighsInf);
+    if (continuous) {
+      value = lower;
+      if (is_lp) status = HighsBasisStatus::kLower;
+    } else {
+      if (integer) {
+	setToIntegerAtOrAboveLower(value);
+      } else {
+	assert(semi_variable);
+	// Semi-variable, so set to zero
+	value = 0;
+      }
+    }
+  };
+  
+  auto setUpper = [&] (double& value) {
+    assert(-kHighsInf < upper && upper < kHighsInf);
+    if (continuous || semi_continuous) {
+      value = upper;
+      if (is_lp) status = HighsBasisStatus::kUpper;
+    } else {
+      setToIntegerAtOrBelowUpper(value);
+    }
+  };
+  
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
     double cost = lp.col_cost_[iCol];
-    double dual = (HighsInt)lp.sense_ * cost;
-    double lower = lp.col_lower_[iCol];
-    double upper = lp.col_upper_[iCol];
-    double value;
+    // For MIPs dual is used as the cost signed according to the
+    // objective sense, dual infeasibilities are recorded, and number
+    // of dual infeasibilities used to imply unboundedness
+    double dual = HighsInt(lp.sense_) * cost;
+    // Set value to kHighsInf so not being set can be checked
+    double value = kHighsInf;
+    lower = lp.col_lower_[iCol];
+    upper = lp.col_upper_[iCol];
+    integrality = is_lp ? HighsVarType::kContinuous : lp.integrality_[iCol];
+    continuous = integrality == HighsVarType::kContinuous;
+    integer = integrality == HighsVarType::kInteger;
+    semi_integer = integrality == HighsVarType::kSemiInteger;
+    semi_continuous = integrality == HighsVarType::kSemiContinuous;
+    semi_variable = semi_integer || semi_continuous;
     double primal_infeasibility = 0;
     double dual_infeasibility = -1;
-    HighsBasisStatus status = HighsBasisStatus::kNonbasic;
+    status = HighsBasisStatus::kNonbasic;
     if (lower > upper) {
       // Inconsistent bounds, so set the variable to lower bound,
       // unless it's infinite. Otherwise set the variable to upper
       // bound, unless it's infinite. Otherwise set the variable to
       // zero.
-      if (highs_isInfinity(lower)) {
+      if (lower >= kHighsInf) {
         // Lower bound of +inf
-        if (highs_isInfinity(-upper)) {
+        if (upper <= -kHighsInf) {
           // Upper bound of -inf
           value = 0;
-          status = HighsBasisStatus::kZero;
+          if (is_lp) status = HighsBasisStatus::kZero;
           primal_infeasibility = kHighsInf;
-          dual_infeasibility = std::fabs(dual);
+	  dual_infeasibility = std::fabs(dual);
         } else {
           // Finite upper bound - since lower exceeds it
-          value = upper;
-          status = HighsBasisStatus::kUpper;
+	  setUpper(value);
           primal_infeasibility = lower - value;
-          dual_infeasibility = std::max(dual, 0.);
+	  dual_infeasibility = std::max(dual, 0.);
         }
       } else {
         // Finite lower bound
-        value = lower;
-        status = HighsBasisStatus::kLower;
+	setLower(value);
         primal_infeasibility = value - upper;
-        dual_infeasibility = std::max(-dual, 0.);
+	dual_infeasibility = std::max(-dual, 0.);
       }
-    } else if (highs_isInfinity(-lower) && highs_isInfinity(upper)) {
+      if (semi_variable) {
+	// Simplest to set a semi-variable to zero
+	value = 0;
+	primal_infeasibility = 0;
+	dual_infeasibility = std::max(-dual, 0.);
+      }
+    } else if (lower <= -kHighsInf && upper >= kHighsInf) {
       // Free column: set to zero and record dual infeasibility
       value = 0;
-      status = HighsBasisStatus::kZero;
+      if (is_lp) status = HighsBasisStatus::kZero;
       dual_infeasibility = std::fabs(dual);
     } else if (dual >= dual_feasibility_tolerance) {
-      // Column with sufficiently positive dual
-      if (!highs_isInfinity(-lower)) {
+      // Column with sufficiently positive dual, forcing variable down
+      if (lower > -kHighsInf) {
         // Set to this finite lower bound
-        value = lower;
-        status = HighsBasisStatus::kLower;
-        dual_infeasibility = 0;
+	setLower(value);
+	dual_infeasibility = 0;
       } else {
-        // Infinite lower bound so set to upper bound and record dual
-        // infeasibility
-        value = upper;
-        status = HighsBasisStatus::kUpper;
+        // Infinite lower bound so set to (finite) upper bound and
+        // record dual infeasibility
+	setUpper(value);
         dual_infeasibility = dual;
       }
     } else if (dual <= -dual_feasibility_tolerance) {
-      // Column with sufficiently negative dual
-      if (!highs_isInfinity(upper)) {
+      // Column with sufficiently negative dual, forcing variable up
+      if (upper < kHighsInf) {
         // Set to this finite upper bound
-        value = upper;
-        status = HighsBasisStatus::kUpper;
+	setUpper(value);
         dual_infeasibility = 0;
       } else {
-        // Infinite upper bound so set to lower bound and record dual
-        // infeasibility
-        value = lower;
-        status = HighsBasisStatus::kLower;
+        // Infinite upper bound so set to (finite) lower bound and
+        // record dual infeasibility
+	setLower(value);
         dual_infeasibility = -dual;
       }
     } else {
       // Column with sufficiently small dual: set to lower bound (if
       // finite) otherwise upper bound
-      if (highs_isInfinity(-lower)) {
-        value = upper;
-        status = HighsBasisStatus::kUpper;
+      if (lower > -kHighsInf) {
+        setLower(value);
       } else {
-        value = lower;
-        status = HighsBasisStatus::kLower;
+	setUpper(value);
       }
       dual_infeasibility = std::fabs(dual);
     }
     assert(status != HighsBasisStatus::kNonbasic);
+    assert(-kHighsInf < value && value < kHighsInf);
     assert(dual_infeasibility >= 0);
     solution.col_value[iCol] = value;
-    solution.col_dual[iCol] = (HighsInt)lp.sense_ * dual;
-    basis.col_status[iCol] = status;
-    objective += value * cost;
+    if (is_lp) {
+      solution.col_dual[iCol] = (HighsInt)lp.sense_ * dual;
+      basis.col_status[iCol] = status;
+    } else {
+      highs_info.max_integrality_violation = std::max(fractionality(value), highs_info.max_integrality_violation);
+    }
+    objective_quad += HighsCDouble(value) * HighsCDouble(cost);
     if (primal_infeasibility > primal_feasibility_tolerance)
       highs_info.num_primal_infeasibilities++;
     highs_info.sum_primal_infeasibilities += primal_infeasibility;
@@ -482,23 +547,54 @@ HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
     highs_info.max_dual_infeasibility =
         std::max(dual_infeasibility, highs_info.max_dual_infeasibility);
   }
+  double objective = double(objective_quad);
   highs_info.objective_function_value = objective;
+  
   solution.value_valid = true;
-  solution.dual_valid = true;
-  basis.valid = true;
-  basis.useful = true;
-  highs_info.basis_validity = kBasisValidityValid;
+  solution.dual_valid = is_lp;
+  basis.valid = is_lp;
+  basis.useful = is_lp;
+  highs_info.basis_validity = is_lp ? kBasisValidityValid : kBasisValidityInvalid;
+
   setSolutionStatus(highs_info);
   if (highs_info.num_primal_infeasibilities) {
     // Primal infeasible
     model_status = HighsModelStatus::kInfeasible;
+    if (is_lp) {
+      highs_info.primal_dual_objective_error = kHighsInf;
+    } else {
+      highs_info.mip_dual_bound = kHighsInf;
+      highs_info.mip_gap = kHighsInf;
+      highs_info.primal_dual_integral = kHighsInf;
+    }	
   } else if (highs_info.num_dual_infeasibilities) {
-    // Dual infeasible => primal unbounded for unconstrained LP
+    // Dual infeasible => primal unbounded for unconstrained LP/MIP
     model_status = HighsModelStatus::kUnbounded;
+    if (is_lp) {
+      highs_info.primal_dual_objective_error = kHighsInf;
+    } else {
+      highs_info.mip_dual_bound = kHighsInf;
+      highs_info.mip_gap = kHighsInf;
+      highs_info.primal_dual_integral = kHighsInf;
+    }	
   } else {
     model_status = HighsModelStatus::kOptimal;
+    if (is_lp) {
+      highs_info.primal_dual_objective_error = 0;
+    } else {
+      highs_info.mip_dual_bound = objective;
+      highs_info.mip_gap = 0;
+      highs_info.primal_dual_integral = 0;
+    }	
   }
-
+  if (!is_lp) {
+    highs_info.num_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
+    highs_info.max_dual_infeasibility = kHighsIllegalInfeasibilityCount;
+    highs_info.sum_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
+    highs_info.num_semi_infeasibilities = 0;
+    highs_info.max_semi_infeasibility = 0;
+    highs_info.sum_semi_infeasibilities = 0;
+  }
   return HighsStatus::kOk;
 }
 
