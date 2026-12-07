@@ -1289,7 +1289,7 @@ class HighsOptions : public HighsOptionsStruct {
 
     record_bool = new OptionRecordBool(
         "mip_heuristic_run_kernel_pump", "Use the kernel pump heuristic",
-        advanced, &mip_heuristic_run_kernel_pump, true);  // false);
+        advanced, &mip_heuristic_run_kernel_pump, false);
     records.push_back(record_bool);
 
     record_bool =
