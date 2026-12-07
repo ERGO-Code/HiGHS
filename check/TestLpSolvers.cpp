@@ -799,7 +799,7 @@ TEST_CASE("lp-reformulation", "[highs_lp_solver]") {
 #ifdef HIPO
     kHipoString,
 #endif
-    kPdlpString};
+    kHiPdlpString};
   Highs h;
   //  h.setOptionValue("output_flag", dev_run);
   h.passModel(lp);
