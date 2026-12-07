@@ -49,7 +49,9 @@ class DenseKernels {
   bool split_rows_{};
   Update schur_update_{Update::kGemm};
 
-  void gemm(Int ncol, Int nrow, const double* P, const double* R, double* Q);
+  // item is the time category of the update
+  void gemm(Int ncol, Int nrow, const double* P, const double* R, double* Q,
+            TimeItems item);
 
  public:
   // ns is the size of the Schur complement
@@ -63,9 +65,16 @@ class DenseKernels {
   // if there is enough work; the choice of solve does not depend on the split
   template <typename F>
   void paralleliseRows(F&& f) const {
-    if (split_rows_)
-      highs::parallel::for_each(0, M_, f, kBlockGrainSize * nb_);
-    else
+    if (split_rows_) {
+      HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitNode);
+      highs::parallel::for_each(
+          0, M_,
+          [&](Int first, Int last) {
+            HIPO_TIME_SCOPE(data_, kTimeFactoriseRowSolve);
+            f(first, last);
+          },
+          kBlockGrainSize * nb_);
+    } else
       f(0, M_);
   }
 

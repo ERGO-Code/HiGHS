@@ -194,23 +194,22 @@ void HybridHybridFormatHandler::assembleChildInto(const Target& target,
 void HybridHybridFormatHandler::assembleChild(Int child_sn,
                                               const double* child_data,
                                               ScratchArena& scratch) {
-  HIPO_CLOCK_CREATE_2;
-
   const Int child_begin = S_->snStart(child_sn);
   const Int child_end = S_->snStart(child_sn + 1);
   const Int child_sn_size = child_end - child_begin;
   const Int child_clique_size =
       S_->ptr(child_sn + 1) - S_->ptr(child_sn) - child_sn_size;
 
-  HIPO_CLOCK_START(2);
-  assembleChildInto(frontalTarget(), child_sn, child_data, child_clique_size,
-                    scratch);
-  HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleChildrenFrontal);
-
-  HIPO_CLOCK_START(2);
-  assembleChildInto(cliqueTarget(), child_sn, child_data, child_clique_size,
-                    scratch);
-  HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleChildrenClique);
+  {
+    HIPO_TIME_SCOPE(data_, kTimeFactoriseAssembleChildrenFrontal);
+    assembleChildInto(frontalTarget(), child_sn, child_data, child_clique_size,
+                      scratch);
+  }
+  {
+    HIPO_TIME_SCOPE(data_, kTimeFactoriseAssembleChildrenClique);
+    assembleChildInto(cliqueTarget(), child_sn, child_data, child_clique_size,
+                      scratch);
+  }
 }
 
 }  // namespace hipo

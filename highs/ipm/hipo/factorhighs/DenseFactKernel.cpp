@@ -174,7 +174,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
   // quick return
   if (n == 0) return kRetOk;
 
-  HIPO_CLOCK_CREATE_2;
+  HIPO_TIME_SCOPE(data, kTimeFactoriseDiagonal);
 
   if (uplo == 'L') {
     assert(1 == 0);
@@ -297,7 +297,6 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
     }
   }
 
-  HIPO_CLOCK_STOP(2, data, kTimeDenseFact_kernel);
   return kRetOk;
 }
 

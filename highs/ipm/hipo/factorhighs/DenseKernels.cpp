@@ -123,7 +123,7 @@ void DenseKernels::solveRows(Int rows, const double* D, double* R) const {
 }
 
 void DenseKernels::gemm(Int ncol, Int nrow, const double* P, const double* R,
-                        double* Q) {
+                        double* Q, TimeItems item) {
   if (!(parallel_node_ && ncol >= nb_ / 2 && jb_ >= nb_ / 2 &&
         nrow >= kBlockParallelThreshold * nb_)) {
     callAndTime_dgemm('T', 'N', ncol, nrow, jb_, -1.0, P, jb_, R, jb_, 1.0, Q,
@@ -145,6 +145,7 @@ void DenseKernels::gemm(Int ncol, Int nrow, const double* P, const double* R,
     const double* R_rows = &R[(Int64)jb_ * first];
     double* Q_rows = &Q[(Int64)ncol * first];
     update_tg_.spawn([=]() {
+      HIPO_TIME_SCOPE(*data, item);
       callAndTime_dgemm('T', 'N', ncol_task, rows, jb, -1.0, P, jb, R_rows, jb,
                         1.0, Q_rows, ncol_task, *data);
     });
@@ -153,13 +154,14 @@ void DenseKernels::gemm(Int ncol, Int nrow, const double* P, const double* R,
 }
 
 void DenseKernels::waitUpdates() {
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitNode);
   update_tg_.taskWait();
   pending_tasks_ = 0;
 }
 
 void DenseKernels::updateFrontal(Int ncol, Int nrow, const double* P,
                                  const double* R, double* Q) {
-  gemm(ncol, nrow, P, R, Q);
+  gemm(ncol, nrow, P, R, Q, kTimeFactoriseUpdateFrontal);
 }
 
 void DenseKernels::updateSchur(Int ncol, Int nrow, const double* P,
@@ -169,7 +171,7 @@ void DenseKernels::updateSchur(Int ncol, Int nrow, const double* P,
   else if (schur_update_ == Update::kAxpys)
     updateByAxpys(ncol, nrow, jb_, P, R, Q, Pt_.data());
   else
-    gemm(ncol, nrow, P, R, Q);
+    gemm(ncol, nrow, P, R, Q, kTimeFactoriseUpdateSchur);
 }
 
 }  // namespace hipo

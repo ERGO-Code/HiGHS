@@ -18,9 +18,13 @@ enum TimeItems {
   kTimeFactoriseAssembleOriginal,         // TIMING_LEVEL 2
   kTimeFactoriseAssembleChildrenFrontal,  // TIMING_LEVEL 2
   kTimeFactoriseAssembleChildrenClique,   // TIMING_LEVEL 2
-  kTimeFactoriseDenseFact,                // TIMING_LEVEL 2
-  kTimeDenseFact_kernel,                  // TIMING_LEVEL 2
-  kTimeFactoriseTerminate,                // TIMING_LEVEL 2
+  kTimeFactoriseDiagonal,                 // TIMING_LEVEL 2
+  kTimeFactoriseRowSolve,                 // TIMING_LEVEL 2
+  kTimeFactoriseUpdateFrontal,            // TIMING_LEVEL 2
+  kTimeFactoriseUpdateSchur,              // TIMING_LEVEL 2
+  kTimeFactoriseOther,                    // TIMING_LEVEL 2
+  kTimeFactoriseWaitTree,                 // TIMING_LEVEL 2
+  kTimeFactoriseWaitNode,                 // TIMING_LEVEL 2
   kTimeSolve,                             // TIMING_LEVEL 1
   kTimeSolvePrepare,                      // TIMING_LEVEL 2
   kTimeSolveSolve,                        // TIMING_LEVEL 2

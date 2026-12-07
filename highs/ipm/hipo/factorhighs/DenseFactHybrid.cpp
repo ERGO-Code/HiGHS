@@ -76,6 +76,8 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   // pivots
   // ===========================================================================
   auto process_block_column = [&](Int j) -> Int {
+    // the diagonal kernel has its own time scope
+    HIPO_TIME_SCOPE(data, kTimeFactoriseRowSolve);
     const Int jb_j = jb(j);
     const Int M_j = M(j);
     double* D_j = D(j);
@@ -170,6 +172,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   // UPDATE FRONTAL: block column j updates block column jj > j of the front.
   // ===========================================================================
   auto update_column = [&](Int j, Int jj) {
+    HIPO_TIME_SCOPE(data, kTimeFactoriseUpdateFrontal);
     const Int64 offset = (Int64)jb(j) * nb * (jj - j - 1);
     kernels.updateFrontal(jb(jj), n - nb * jj, T(j) + offset, R(j) + offset,
                           D(jj));
@@ -179,6 +182,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   // UPDATE SCHUR COMPLEMENT: block column j updates the Schur complement
   // ===========================================================================
   auto update_schur = [&](Int j) {
+    HIPO_TIME_SCOPE(data, kTimeFactoriseUpdateSchur);
     // rows of R(j) and T from the start of the Schur complement: after the
     // columns of the front to the right of block column j
     Int64 offset = (Int64)jb(j) * (k - nb * j - jb(j));

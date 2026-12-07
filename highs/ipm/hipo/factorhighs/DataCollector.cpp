@@ -1,6 +1,7 @@
 #include "DataCollector.h"
 
 #include <cassert>
+#include <chrono>
 
 #include "FactorHighsSettings.h"
 #include "ipm/hipo/auxiliary/Logger.h"
@@ -17,17 +18,56 @@ void DataCollector::init() {
 #endif
 }
 
-void DataCollector::sumTime(TimeItems i, double t) {
-#if HIPO_TIMING_LEVEL > 0
+DataCollector::Slot& DataCollector::thisSlot() {
   HighsSplitDeque* deque = HighsTaskExecutor::getThisWorkerDeque();
   const Int thread = deque ? deque->getOwnerId() : 0;
   assert(thread < (Int)slots_.size());
-  Slot& slot = slots_[thread];
+  return slots_[thread];
+}
+
+void DataCollector::sumTime(TimeItems i, double t) {
+#if HIPO_TIMING_LEVEL > 0
+  Slot& slot = thisSlot();
   slot.times[i] += t;
 #if HIPO_TIMING_LEVEL >= 3
   if (i >= kTimeBlasStart && i <= kTimeBlasEnd)
     ++slot.blas_calls[i - kTimeBlasStart];
 #endif
+#endif
+}
+
+#if HIPO_TIMING_LEVEL >= 2
+static double secondsNow() {
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+#endif
+
+void DataCollector::beginScope(TimeItems i) {
+#if HIPO_TIMING_LEVEL >= 2
+  Slot& slot = thisSlot();
+  const double t = secondsNow();
+  if (slot.depth > 0 && slot.depth <= kMaxScopes)
+    slot.times[slot.scopes[slot.depth - 1]] += t - slot.last;
+  slot.last = t;
+  assert(slot.depth < kMaxScopes);
+  if (slot.depth < kMaxScopes) slot.scopes[slot.depth] = i;
+  ++slot.depth;
+#else
+  (void)i;
+#endif
+}
+
+void DataCollector::endScope() {
+#if HIPO_TIMING_LEVEL >= 2
+  Slot& slot = thisSlot();
+  const double t = secondsNow();
+  assert(slot.depth > 0);
+  if (slot.depth <= kMaxScopes)
+    slot.times[slot.scopes[slot.depth - 1]] += t - slot.last;
+  slot.last = t;
+  --slot.depth;
 #endif
 }
 
@@ -82,45 +122,39 @@ void DataCollector::printTimes(const Logger& logger) const {
              << "\n";
 
 #if HIPO_TIMING_LEVEL >= 2
-  log_stream << "\tPrepare fact:           "
-             << fix(times[kTimeFactorisePrepare], 8, 4) << " ("
-             << fix(times[kTimeFactorisePrepare] / times[kTimeFactorise] * 100,
-                    4, 1)
-             << "%)\n";
-  log_stream << "\tAssemble original:      "
-             << fix(times[kTimeFactoriseAssembleOriginal], 8, 4) << " ("
-             << fix(times[kTimeFactoriseAssembleOriginal] /
-                        times[kTimeFactorise] * 100,
-                    4, 1)
-             << "%)\n";
-  log_stream << "\tAssemble children in F: "
-             << fix(times[kTimeFactoriseAssembleChildrenFrontal], 8, 4) << " ("
-             << fix(times[kTimeFactoriseAssembleChildrenFrontal] /
-                        times[kTimeFactorise] * 100,
-                    4, 1)
-             << "%)\n";
-  log_stream << "\tAssemble children in C: "
-             << fix(times[kTimeFactoriseAssembleChildrenClique], 8, 4) << " ("
-             << fix(times[kTimeFactoriseAssembleChildrenClique] /
-                        times[kTimeFactorise] * 100,
-                    4, 1)
-             << "%)\n";
-  log_stream << "\tDense factorisation:    "
-             << fix(times[kTimeFactoriseDenseFact], 8, 4) << " ("
-             << fix(times[kTimeFactoriseDenseFact] / times[kTimeFactorise] *
-                        100,
-                    4, 1)
-             << "%)\n";
-
-  log_stream << "\tTerminate:              "
-             << fix(times[kTimeFactoriseTerminate], 8, 4) << " ("
-             << fix(times[kTimeFactoriseTerminate] / times[kTimeFactorise] *
-                        100,
-                    4, 1)
-             << "%)\n";
-
-  log_stream << "\t\tkernel:         "
-             << fix(times[kTimeDenseFact_kernel], 8, 4) << "\n";
+  {
+    // thread time by category, as a share of threads x wall time; the time of
+    // the threads in no category is idle
+    struct Line {
+      TimeItems item;
+      const char* name;
+    };
+    const Line lines[] = {
+        {kTimeFactorisePrepare, "Prepare"},
+        {kTimeFactoriseAssembleOriginal, "Assemble original"},
+        {kTimeFactoriseAssembleChildrenFrontal, "Assemble children in F"},
+        {kTimeFactoriseAssembleChildrenClique, "Assemble children in C"},
+        {kTimeFactoriseDiagonal, "Diagonal blocks"},
+        {kTimeFactoriseRowSolve, "Solve rows"},
+        {kTimeFactoriseUpdateFrontal, "Update frontal"},
+        {kTimeFactoriseUpdateSchur, "Update Schur"},
+        {kTimeFactoriseOther, "Other work"},
+        {kTimeFactoriseWaitTree, "Wait for tree tasks"},
+        {kTimeFactoriseWaitNode, "Wait for front tasks"},
+    };
+    const double threads = slots_.size();
+    const double total = threads * times[kTimeFactorise];
+    log_stream << "\tThreads " << integer(slots_.size(), 0) << ", thread time "
+               << fix(total, 0, 4) << '\n';
+    double counted = 0.0;
+    for (const Line& line : lines) {
+      counted += times[line.item];
+      log_stream << "\t" << textline(line.name) << fix(times[line.item], 8, 4)
+                 << " (" << fix(times[line.item] / total * 100, 4, 1) << "%)\n";
+    }
+    log_stream << "\t" << textline("Idle") << fix(total - counted, 8, 4) << " ("
+               << fix((total - counted) / total * 100, 4, 1) << "%)\n";
+  }
 #endif
 
   log_stream << "----------------------------------------------------\n";
@@ -175,7 +209,7 @@ void DataCollector::printTimes(const Logger& logger) const {
   log_stream << "----------------------------------------------------\n";
 #endif
 
-  logger.print(log_stream.str().c_str());
+  logger.print("%s", log_stream.str().c_str());
 #endif
 }
 

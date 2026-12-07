@@ -173,7 +173,7 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   // goes on the stack too, unless sn is the head of a subtree of a group, whose
   // clique goes in cliques_ for the parent.
 
-  HIPO_CLOCK_CREATE;
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
 
   const bool single_node = !stack;
   const bool clique_on_stack = stack && !head_of_subtree;
@@ -200,12 +200,14 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
 
   // wait for the task of the last child, before starting the parent
   const Int last_child = S_.firstChildReverse(sn);
-  if (last_child != -1 && has_task(last_child)) children_tg->sync();
+  if (last_child != -1 && has_task(last_child)) {
+    HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
+    children_tg->sync();
+  }
 
   // ===================================================
   // Prepare frontal matrix and clique
   // ===================================================
-  HIPO_CLOCK_START(2);
   // Stop if the memory held, with the new clique of a single node, would
   // exceed the memory limit. The stacks and the buffers of the groups are
   // already allocated.
@@ -217,23 +219,27 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
     return;
   }
 
+  HIPO_TIME_BEGIN(data_, kTimeFactorisePrepare);
   double* clique_ptr = getClique(sn, stack, head_of_subtree, group);
-  if (flag_stop_.load(std::memory_order_relaxed)) return;
+  if (flag_stop_.load(std::memory_order_relaxed)) {
+    HIPO_TIME_END(data_);
+    return;
+  }
 
   // Initialise the frontal matrix
   const FactoriseOutputs outputs{total_reg_.data(), unreg_pivots_.data(),
                                  swaps_.data(), pivot_2x2_.data()};
   HybridHybridFormatHandler FH(S_, sn, data_, factor_[sn], clique_ptr, FH_opt_,
                                outputs);
-
-  HIPO_CLOCK_STOP(2, data_, kTimeFactorisePrepare);
+  HIPO_TIME_END(data_);
 
   // ===================================================
   // Assemble original matrix M into frontal
   // ===================================================
-  HIPO_CLOCK_START(2);
-  FH.assembleOriginal(matrix_.ptr().data(), matrix_.src().data(), val_input_);
-  HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleOriginal);
+  {
+    HIPO_TIME_SCOPE(data_, kTimeFactoriseAssembleOriginal);
+    FH.assembleOriginal(matrix_.ptr().data(), matrix_.src().data(), val_input_);
+  }
 
   // ===================================================
   // Sync and assemble children
@@ -245,7 +251,10 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
     if (single_node) {
       // sync with the task of the child, apart from the last child, which
       // was synced already
-      if (child_sn != last_child && has_task(child_sn)) children_tg->sync();
+      if (child_sn != last_child && has_task(child_sn)) {
+        HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
+        children_tg->sync();
+      }
       if (flag_stop_.load(std::memory_order_relaxed)) return;
       TSAN_ANNOTATE_HAPPENS_AFTER(cliques_.syncAddress(child_sn));
     }
@@ -263,7 +272,6 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   // ===================================================
   // Partial factorisation
   // ===================================================
-  HIPO_CLOCK_START(2);
   // threshold for regularisation
   const double reg_thresh = M_norm1_ * kDynamicDiagCoeff;
 
@@ -282,12 +290,9 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
 
     return;
   }
-  HIPO_CLOCK_STOP(2, data_, kTimeFactoriseDenseFact);
 
-  HIPO_CLOCK_START(2);
   if (clique_on_stack) stack->pushWork(sn);
   TSAN_ANNOTATE_HAPPENS_BEFORE(cliques_.syncAddress(sn));
-  HIPO_CLOCK_STOP(2, data_, kTimeFactoriseTerminate);
 }
 
 void Factorise::processTask(Int sn) {
@@ -309,6 +314,7 @@ void Factorise::processSingleChain(Int top) {
   // the nodes are processed from the bottom up, each syncing the tasks of its
   // own children, which are the last ones spawned. So the recursion does not
   // grow along the chain.
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
   const FactoriseSchedule& schedule = S_.factoriseSchedule();
   highs::parallel::TaskGroup tg;
 
@@ -338,6 +344,7 @@ void Factorise::processGroup(Int group) {
   // Nothing here waits, so no other task runs on this thread meanwhile, and the
   // stack is empty at the start of each subtree.
   if (flag_stop_.load(std::memory_order_relaxed)) return;
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
 
   const FactoriseSchedule& schedule = S_.factoriseSchedule();
   CliqueStack& stack = stacks_[scratch_.thread()];
@@ -409,6 +416,7 @@ void Factorise::processTreeParallel() {
       tg.spawn([=]() { processTask(sn); });
   }
   if (first_root != -1) processTask(first_root);
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
   tg.taskWait();
 }
 
@@ -416,6 +424,7 @@ Int Factorise::run() {
   if (invalid_input_) return kRetInvalidInput;
 
   HIPO_CLOCK_CREATE;
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
 
   // The outputs reuse the memory of the previous factorisation. The values are
   // reset here, as with fresh vectors.
