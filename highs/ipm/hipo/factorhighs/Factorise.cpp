@@ -185,8 +185,9 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   assert(!head_of_subtree || stack);
 
   if (flag_stop_.load(std::memory_order_relaxed)) return;
-  // Called from parallel tasks, so the stop callback must be thread safe
-  if (FH_opt_.stopRequested()) {
+  // Called from parallel tasks, so the stop callback must be thread safe. In a
+  // group, it is checked once per group, by processGroup.
+  if (group == -1 && FH_opt_.stopRequested()) {
     flag_stop_.store(true, std::memory_order_relaxed);
     return;
   }
@@ -209,11 +210,11 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   // Prepare frontal matrix and clique
   // ===================================================
   // Stop if the memory held, with the new clique of a single node, would
-  // exceed the memory limit. The stacks and the buffers of the groups are
-  // already allocated.
+  // exceed the memory limit. Not checked in a group, whose stack and buffer
+  // are already allocated.
   const Int64 clique_bytes =
       single_node ? S_.cliqueSize(sn) * (Int64)sizeof(double) : 0;
-  if (exceedsMemoryLimit(clique_bytes)) {
+  if (group == -1 && exceedsMemoryLimit(clique_bytes)) {
     out_of_memory_.store(true, std::memory_order_relaxed);
     flag_stop_.store(true, std::memory_order_relaxed);
     return;
@@ -345,6 +346,10 @@ void Factorise::processGroup(Int group) {
   // stack is empty at the start of each subtree.
   if (flag_stop_.load(std::memory_order_relaxed)) return;
   HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
+  if (FH_opt_.stopRequested()) {
+    flag_stop_.store(true, std::memory_order_relaxed);
+    return;
+  }
 
   const FactoriseSchedule& schedule = S_.factoriseSchedule();
   CliqueStack& stack = stacks_[scratch_.thread()];
