@@ -57,45 +57,31 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
 
   DenseKernels kernels(nb, ns, parallel_node, data, scratch);
 
+  // Block column j has jb(j) columns: the diagonal block D(j), and R(j) below
+  // it, with M(j) rows.
+  auto jb = [&](Int j) { return std::min(nb, k - nb * j); };
+  auto D = [&](Int j) { return &A[diagStart(n, nb, j)]; };
+  auto R = [&](Int j) { return D(j) + (Int64)jb(j) * jb(j); };
+  auto M = [&](Int j) { return n - nb * j - jb(j); };
+
   // ===========================================================================
-  // LOOP OVER BLOCKS
+  // PROCESS BLOCK COLUMN: factorise the diagonal block of block column j and
+  // solve the rows below it, keeping a copy in T before the solve with the
+  // pivots
   // ===========================================================================
-  for (Int j = 0; j < n_blocks; ++j) {
-    // Check every 8 blocks, skipping single-block fronts, to keep it cheap
-    if (j % 8 == 1 && options.stopRequested()) return kRetGeneric;
+  auto process_block_column = [&](Int j) -> Int {
+    const Int jb_j = jb(j);
+    const Int M_j = M(j);
+    double* D_j = D(j);
+    double* R_j = R(j);
 
-    // j is the index of the block column
-
-    HIPO_CLOCK_START(2);
-
-    // jb is the number of columns
-    const Int jb = std::min(nb, k - nb * j);
-
-    // size of current block could be smaller than diag_size and full_size
-    const Int this_diag_size = jb * jb;
-    const Int this_full_size = nb * jb;
-
-    // diagonal block j
-    const Int64 D_pos = diagStart(n, nb, j);
-    double* D = &A[D_pos];
-
-    // number of rows left below block j
-    const Int M = n - nb * j - jb;
-
-    // block of columns below diagonal block j
-    const Int64 R_pos = D_pos + this_diag_size;
-    double* R = &A[R_pos];
-
-    // ===========================================================================
-    // FACTORISE DIAGONAL BLOCK
-    // ===========================================================================
     double* regul_current = &totalreg[j * nb];
     double* unreg_pivots_current = &unreg_pivots[j * nb];
-    std::copy_n(&pivot_sign[j * nb], jb, pivot_sign_current.data());
-    std::copy_n(&static_reg[j * nb], jb, static_reg_current.data());
+    std::copy_n(&pivot_sign[j * nb], jb_j, pivot_sign_current.data());
+    std::copy_n(&static_reg[j * nb], jb_j, static_reg_current.data());
     Int* swaps_current = &swaps[j * nb];
     double* pivot_2x2_current = &pivot_2x2[j * nb];
-    Int info = denseFactK('U', jb, D, jb, pivot_sign_current.data(),
+    Int info = denseFactK('U', jb_j, D_j, jb_j, pivot_sign_current.data(),
                           static_reg_current.data(), thresh, regul_current,
                           unreg_pivots_current, swaps_current,
                           pivot_2x2_current, scratch, data, options);
@@ -103,130 +89,130 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
 
     if (options.pivoting) {
       // unswap regularisation and pivots, to keep them with original ordering
-      permuteWithSwaps(regul_current, swaps_current, jb, true);
-      permuteWithSwaps(unreg_pivots_current, swaps_current, jb, true);
+      permuteWithSwaps(regul_current, swaps_current, jb_j, true);
+      permuteWithSwaps(unreg_pivots_current, swaps_current, jb_j, true);
     }
 
-    if (M > 0) {
-      // ===========================================================================
-      // SOLVE COLUMNS
-      // ===========================================================================
-      // Each row of R is processed on its own: swap its columns, solve it with
-      // D, copy it into T and solve it with the pivots. So the rows of a large
-      // block are split among tasks.
+    if (M_j == 0) return kRetOk;
 
-      kernels.setBlock(jb, M);
+    // Each row of R is processed on its own: swap its columns, solve it with
+    // D, copy it into T and solve it with the pivots. So the rows of a large
+    // block are split among tasks.
 
-      // scaling of each column by its pivot; 2x2 pivots are scaled by 1 here
-      // and solved separately
-      ScratchBuffer<double> col_scale(scratch, jb);
-      bool has_2x2 = false;
-      for (Int col = 0; col < jb;) {
-        if (pivot_2x2_current[col] == 0.0) {
-          col_scale[col] = D[col + jb * col];
+    kernels.setBlock(jb_j, M_j);
+
+    // scaling of each column by its pivot; 2x2 pivots are scaled by 1 here
+    // and solved separately
+    ScratchBuffer<double> col_scale(scratch, jb_j);
+    bool has_2x2 = false;
+    for (Int col = 0; col < jb_j;) {
+      if (pivot_2x2_current[col] == 0.0) {
+        col_scale[col] = D_j[col + jb_j * col];
+        ++col;
+      } else {
+        col_scale[col] = 1.0;
+        col_scale[col + 1] = 1.0;
+        has_2x2 = true;
+        col += 2;
+      }
+    }
+
+    // process rows [first, last) of R
+    auto solve_rows = [&](Int first, Int last) {
+      const Int rows = last - first;
+      double* R_rows = &R_j[(Int64)jb_j * first];
+      double* T_rows = &T[(Int64)jb_j * first];
+
+      if (options.pivoting) applySwaps(swaps_current, rows, jb_j, R_rows);
+
+      kernels.solveRows(rows, D_j, R_rows);
+
+      // solve with 1x1 pivots
+      for (Int i = 0; i < rows; ++i) {
+        double* R_row = &R_rows[(Int64)jb_j * i];
+        double* T_row = &T_rows[(Int64)jb_j * i];
+        for (Int col = 0; col < jb_j; ++col) {
+          const double x = R_row[col];
+          T_row[col] = x;
+          R_row[col] = x * col_scale[col];
+        }
+      }
+      if (!has_2x2) return;
+
+      // solve with 2x2 pivots
+      for (Int i = 0; i < rows; ++i) {
+        double* R_row = &R_rows[(Int64)jb_j * i];
+        for (Int col = 0; col < jb_j; ++col) {
+          const double i_off = pivot_2x2_current[col];
+          if (i_off == 0.0) continue;
+          const double i_d1 = D_j[col + jb_j * col];
+          const double i_d2 = D_j[col + 1 + jb_j * (col + 1)];
+          const double x1 = R_row[col];
+          const double x2 = R_row[col + 1];
+          R_row[col] = x1 * i_d1 + i_off * x2;
+          R_row[col + 1] = x2 * i_d2 + i_off * x1;
           ++col;
-        } else {
-          col_scale[col] = 1.0;
-          col_scale[col + 1] = 1.0;
-          has_2x2 = true;
-          col += 2;
         }
       }
+    };
 
-      // process rows [first, last) of R
-      auto solve_rows = [&](Int first, Int last) {
-        const Int rows = last - first;
-        double* R_rows = &R[(Int64)jb * first];
-        double* T_rows = &T[(Int64)jb * first];
+    kernels.paralleliseRows(solve_rows);
+    return kRetOk;
+  };
 
-        if (options.pivoting) applySwaps(swaps_current, rows, jb, R_rows);
+  // ===========================================================================
+  // UPDATE FRONTAL: block column j updates block column jj > j of the front.
+  // ===========================================================================
+  auto update_column = [&](Int j, Int jj) {
+    const Int64 offset = (Int64)jb(j) * nb * (jj - j - 1);
+    kernels.updateFrontal(jb(jj), n - nb * jj, &T[offset], R(j) + offset,
+                          D(jj));
+  };
 
-        kernels.solveRows(rows, D, R_rows);
+  // ===========================================================================
+  // UPDATE SCHUR COMPLEMENT: block column j updates the Schur complement
+  // ===========================================================================
+  auto update_schur = [&](Int j) {
+    // rows of R(j) and T from the start of the Schur complement: after the
+    // columns of the front to the right of block column j
+    Int64 offset = (Int64)jb(j) * (k - nb * j - jb(j));
+    Int64 B_offset{};
 
-        // solve with 1x1 pivots
-        for (Int i = 0; i < rows; ++i) {
-          double* R_row = &R_rows[(Int64)jb * i];
-          double* T_row = &T_rows[(Int64)jb * i];
-          for (Int col = 0; col < jb; ++col) {
-            const double x = R_row[col];
-            T_row[col] = x;
-            R_row[col] = x * col_scale[col];
-          }
-        }
-        if (!has_2x2) return;
+    // go through blocks of columns of the Schur complement
+    for (Int sb = 0; sb < s_blocks; ++sb) {
+      // number of rows of the block
+      const Int nrow = ns - nb * sb;
 
-        // solve with 2x2 pivots
-        for (Int i = 0; i < rows; ++i) {
-          double* R_row = &R_rows[(Int64)jb * i];
-          for (Int col = 0; col < jb; ++col) {
-            const double i_off = pivot_2x2_current[col];
-            if (i_off == 0.0) continue;
-            const double i_d1 = D[col + jb * col];
-            const double i_d2 = D[col + 1 + jb * (col + 1)];
-            const double x1 = R_row[col];
-            const double x2 = R_row[col + 1];
-            R_row[col] = x1 * i_d1 + i_off * x2;
-            R_row[col + 1] = x2 * i_d2 + i_off * x1;
-            ++col;
-          }
-        }
-      };
+      // number of columns of the block
+      const Int ncol = std::min(nb, nrow);
 
-      kernels.paralleliseRows(solve_rows);
+      kernels.updateSchur(ncol, nrow, &T[offset], R(j) + offset, &B[B_offset]);
 
-      // ===========================================================================
-      // UPDATE FRONTAL
-      // ===========================================================================
-      Int64 offset{};
-
-      // go through remaining blocks of columns
-      for (Int jj = j + 1; jj < n_blocks; ++jj) {
-        // number of columns in block jj
-        const Int col_jj = std::min(nb, k - nb * jj);
-
-        // number of rows in block jj
-        const Int row_jj = n - nb * jj;
-
-        const double* P = &T[offset];
-        double* Q = &A[diagStart(n, nb, jj)];
-        const double* Rjj = &R[offset];
-
-        kernels.updateFrontal(col_jj, row_jj, P, Rjj, Q);
-
-        offset += jb * col_jj;
-      }
-      HIPO_CLOCK_STOP(2, data, kTimeDenseFact_main);
-
-      // ===========================================================================
-      // UPDATE SCHUR COMPLEMENT
-      // ===========================================================================
-      HIPO_CLOCK_START(2);
-      if (k < n) {
-        Int64 B_offset{};
-
-        // go through blocks of columns of the Schur complement
-        for (Int sb = 0; sb < s_blocks; ++sb) {
-          // number of rows of the block
-          const Int nrow = ns - nb * sb;
-
-          // number of columns of the block
-          const Int ncol = std::min(nb, nrow);
-
-          const double* P = &T[offset];
-          double* Q = &B[B_offset];
-          const double* Rjj = &R[offset];
-
-          kernels.updateSchur(ncol, nrow, P, Rjj, Q);
-
-          B_offset += nrow * ncol;
-          offset += jb * ncol;
-        }
-      }
-
-      // the updates of this block column finish before the next one starts
-      kernels.waitUpdates();
-      HIPO_CLOCK_STOP(2, data, kTimeDenseFact_schur);
+      B_offset += (Int64)nrow * ncol;
+      offset += (Int64)jb(j) * ncol;
     }
+  };
+
+  // ===========================================================================
+  // LOOP OVER BLOCKS
+  // ===========================================================================
+  for (Int j = 0; j < n_blocks; ++j) {
+    // Check every 8 blocks, skipping single-block fronts, to keep it cheap
+    if (j % 8 == 1 && options.stopRequested()) return kRetGeneric;
+
+    HIPO_CLOCK_START(2);
+    if (Int info = process_block_column(j)) return info;
+    if (M(j) == 0) continue;
+
+    for (Int jj = j + 1; jj < n_blocks; ++jj) update_column(j, jj);
+    HIPO_CLOCK_STOP(2, data, kTimeDenseFact_main);
+
+    HIPO_CLOCK_START(2);
+    if (k < n) update_schur(j);
+
+    // the updates of this block column finish before the next one starts
+    kernels.waitUpdates();
+    HIPO_CLOCK_STOP(2, data, kTimeDenseFact_schur);
   }
 
   return kRetOk;
