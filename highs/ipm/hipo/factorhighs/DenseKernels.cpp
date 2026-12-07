@@ -131,15 +131,22 @@ void DenseKernels::gemm(Int ncol, Int nrow, const double* P, const double* R,
     return;
   }
 
-  // one task for each block of rows, synced by waitUpdates
+  // One task for each block of rows, synced by waitUpdates. The tasks may run
+  // after the next block column has called setBlock, which changes jb_, so they
+  // use copies taken here instead of the members. The sizes are copied as int
+  // (they are small), so that a task fits in the storage of the scheduler also
+  // with 64-bit integers.
+  const int jb = jb_;
+  const int ncol_task = ncol;
+  DataCollector* data = &data_;
   const Int rows_per_task = kBlockGrainSize * nb_;
   for (Int first = 0; first < nrow; first += rows_per_task) {
-    const Int rows = std::min(rows_per_task, nrow - first);
+    const int rows = std::min(rows_per_task, nrow - first);
     const double* R_rows = &R[(Int64)jb_ * first];
     double* Q_rows = &Q[(Int64)ncol * first];
     update_tg_.spawn([=]() {
-      callAndTime_dgemm('T', 'N', ncol, rows, jb_, -1.0, P, jb_, R_rows, jb_,
-                        1.0, Q_rows, ncol, data_);
+      callAndTime_dgemm('T', 'N', ncol_task, rows, jb, -1.0, P, jb, R_rows, jb,
+                        1.0, Q_rows, ncol_task, *data);
     });
     if (++pending_tasks_ >= kBlockMaxPendingTasks) waitUpdates();
   }

@@ -119,10 +119,6 @@ void DataCollector::printTimes(const Logger& logger) const {
                     4, 1)
              << "%)\n";
 
-  log_stream << "\t\tmain:           " << fix(times[kTimeDenseFact_main], 8, 4)
-             << "\n";
-  log_stream << "\t\tSchur:          " << fix(times[kTimeDenseFact_schur], 8, 4)
-             << "\n";
   log_stream << "\t\tkernel:         "
              << fix(times[kTimeDenseFact_kernel], 8, 4) << "\n";
 #endif

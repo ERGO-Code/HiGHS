@@ -23,8 +23,6 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   // BLAS calls: dgemm, dtrsm
   // ===========================================================================
 
-  HIPO_CLOCK_CREATE_2;
-
   // check input
   if (n < 0 || k < 0 || !A || (k < n && !B)) return kRetInvalidInput;
 
@@ -42,8 +40,13 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
 
   // Scratch buffers, uninitialised. The buffers are declared before any
   // parallel gemm, so they outlive its tasks.
-  // copy of block column, fully written before being read
-  ScratchBuffer<double> T(scratch, (Int64)n * std::min(nb, k));
+  // Two copies of the block column, each fully written before being read, used
+  // by alternate block columns: the next block column is processed while the
+  // updates of the current one, which read its copy, run. Without node
+  // parallelism nothing runs meanwhile, and one copy is enough.
+  ScratchBuffer<double> T0(scratch, (Int64)n * std::min(nb, k));
+  ScratchBuffer<double> T1(scratch,
+                           parallel_node ? (Int64)n * std::min(nb, k) : 0);
   // copies of pivot signs and static regularisation of a block, which the
   // kernel swaps together with the pivots
   ScratchBuffer<Int> pivot_sign_current(scratch, std::min(nb, k));
@@ -63,6 +66,9 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   auto D = [&](Int j) { return &A[diagStart(n, nb, j)]; };
   auto R = [&](Int j) { return D(j) + (Int64)jb(j) * jb(j); };
   auto M = [&](Int j) { return n - nb * j - jb(j); };
+  auto T = [&](Int j) {
+    return parallel_node && j % 2 == 1 ? T1.data() : T0.data();
+  };
 
   // ===========================================================================
   // PROCESS BLOCK COLUMN: factorise the diagonal block of block column j and
@@ -121,7 +127,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
     auto solve_rows = [&](Int first, Int last) {
       const Int rows = last - first;
       double* R_rows = &R_j[(Int64)jb_j * first];
-      double* T_rows = &T[(Int64)jb_j * first];
+      double* T_rows = T(j) + (Int64)jb_j * first;
 
       if (options.pivoting) applySwaps(swaps_current, rows, jb_j, R_rows);
 
@@ -165,7 +171,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   // ===========================================================================
   auto update_column = [&](Int j, Int jj) {
     const Int64 offset = (Int64)jb(j) * nb * (jj - j - 1);
-    kernels.updateFrontal(jb(jj), n - nb * jj, &T[offset], R(j) + offset,
+    kernels.updateFrontal(jb(jj), n - nb * jj, T(j) + offset, R(j) + offset,
                           D(jj));
   };
 
@@ -186,7 +192,8 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
       // number of columns of the block
       const Int ncol = std::min(nb, nrow);
 
-      kernels.updateSchur(ncol, nrow, &T[offset], R(j) + offset, &B[B_offset]);
+      kernels.updateSchur(ncol, nrow, T(j) + offset, R(j) + offset,
+                          &B[B_offset]);
 
       B_offset += (Int64)nrow * ncol;
       offset += (Int64)jb(j) * ncol;
@@ -196,23 +203,36 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   // ===========================================================================
   // LOOP OVER BLOCKS
   // ===========================================================================
+
+  if (Int info = process_block_column(0)) return info;
+
   for (Int j = 0; j < n_blocks; ++j) {
     // Check every 8 blocks, skipping single-block fronts, to keep it cheap
     if (j % 8 == 1 && options.stopRequested()) return kRetGeneric;
 
-    HIPO_CLOCK_START(2);
-    if (Int info = process_block_column(j)) return info;
-    if (M(j) == 0) continue;
+    // Look-ahead: block column j first updates block column j + 1. Updates to
+    // block columns j+2 and beyond run while block column j+1 is processed.
 
-    for (Int jj = j + 1; jj < n_blocks; ++jj) update_column(j, jj);
-    HIPO_CLOCK_STOP(2, data, kTimeDenseFact_main);
+    if (M(j) > 0) {
+      // Update the next block column, before it is processed
+      if (j + 1 < n_blocks) {
+        update_column(j, j + 1);
+        kernels.waitUpdates();
+      }
 
-    HIPO_CLOCK_START(2);
-    if (k < n) update_schur(j);
+      // Update the other block columns. These run while the next block is
+      // processed
+      for (Int jj = j + 2; jj < n_blocks; ++jj) update_column(j, jj);
+      if (k < n) update_schur(j);
+    }
 
-    // the updates of this block column finish before the next one starts
+    // Process the next block column, while the updates of block column j run
+    if (j + 1 < n_blocks) {
+      if (Int info = process_block_column(j + 1)) return info;
+    }
+
+    // the updates of block column j finish before block column j + 1 updates
     kernels.waitUpdates();
-    HIPO_CLOCK_STOP(2, data, kTimeDenseFact_schur);
   }
 
   return kRetOk;
