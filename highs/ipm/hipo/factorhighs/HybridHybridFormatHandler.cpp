@@ -2,10 +2,10 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstring>
 
 #include "DataCollector.h"
 #include "DenseFact.h"
+#include "DenseKernels.h"
 #include "ScratchArena.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 
@@ -14,11 +14,12 @@ namespace hipo {
 HybridHybridFormatHandler::HybridHybridFormatHandler(
     const Symbolic& S, Int sn, DataCollector& data, double* frontal,
     double* clique_ptr, const FHoptions& FH_opt,
-    const FactoriseOutputs& outputs)
+    const FactoriseOutputs& outputs, bool parallel)
     : FormatHandler(S, sn, frontal, clique_ptr, FH_opt, outputs),
       data_{data},
-      nb_{FH_opt_.nb} {
-  // initialise frontal; the clique is initialised where it is stored
+      nb_{FH_opt_.nb},
+      parallel_{parallel} {
+  // initialise frontal; Factorise zeroes the clique when it takes it
   initFrontal();
 }
 
@@ -33,8 +34,7 @@ Int64 HybridHybridFormatHandler::frontalSize(Int ldf, Int sn_size, Int nb) {
 void HybridHybridFormatHandler::initFrontal() {
   // frontal_ points to the storage of the supernode within the factor, which
   // Factorise allocates; here it is only initialised.
-  const Int64 frontal_size = frontalSize(ldf_, sn_size_, nb_);
-  std::memset(frontal_, 0, frontal_size * sizeof(double));
+  zeroFill(frontal_, frontalSize(ldf_, sn_size_, nb_), parallel_, data_);
 }
 
 void HybridHybridFormatHandler::assembleOriginal(const Int* ptr, const Int* src,
@@ -131,20 +131,37 @@ Int HybridHybridFormatHandler::splitIntoSegments(Int child_sn, Int col_start,
   return num_segments;
 }
 
-void HybridHybridFormatHandler::assembleChildInto(const Target& target,
-                                                  Int child_sn,
-                                                  const double* child_data,
-                                                  Int child_size,
-                                                  ScratchArena& scratch) {
+void HybridHybridFormatHandler::assembleChildInto(
+    const Target& target, Int child_sn, const double* child_data,
+    Int child_size, ScratchArena& scratch, TimeItems item) {
   // Assemble the child clique into the target by blocks of columns, and within
   // a block by rows, since both store a block by rows. The columns of a block
   // are split into segments once, and every row of the block uses them.
+  // Different columns of the child go into different columns of the target, so
+  // the blocks of a large child are split among tasks.
+  const Int blocks = (child_size - 1) / nb_ + 1;
+  const Int64 child_entries = (Int64)child_size * (child_size + 1) / 2;
+  if (parallel_ && blocks > 1 && child_entries >= kParallelSetupMinSize) {
+    HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitNode);
+    highs::parallel::for_each(0, blocks, [&](Int first, Int last) {
+      HIPO_TIME_SCOPE(data_, item);
+      assembleChildBlocks(target, child_sn, child_data, child_size, scratch,
+                          first, last);
+    });
+  } else {
+    assembleChildBlocks(target, child_sn, child_data, child_size, scratch, 0,
+                        blocks);
+  }
+}
+
+void HybridHybridFormatHandler::assembleChildBlocks(
+    const Target& target, Int child_sn, const double* child_data,
+    Int child_size, ScratchArena& scratch, Int first_block,
+    Int last_block) const {
   ScratchBuffer<Segment> segments(scratch, nb_);
 
-  const Int blocks = (child_size - 1) / nb_ + 1;
-
   // go through the blocks of columns of the child sn
-  for (Int block = 0; block < blocks; ++block) {
+  for (Int block = first_block; block < last_block; ++block) {
     const Int64 block_start = S_->cliqueBlockStart(child_sn, block);
     const Int col_start = block * nb_;
     const Int col_end = std::min(col_start + nb_, child_size);
@@ -203,12 +220,12 @@ void HybridHybridFormatHandler::assembleChild(Int child_sn,
   {
     HIPO_TIME_SCOPE(data_, kTimeFactoriseAssembleChildrenFrontal);
     assembleChildInto(frontalTarget(), child_sn, child_data, child_clique_size,
-                      scratch);
+                      scratch, kTimeFactoriseAssembleChildrenFrontal);
   }
   {
     HIPO_TIME_SCOPE(data_, kTimeFactoriseAssembleChildrenClique);
     assembleChildInto(cliqueTarget(), child_sn, child_data, child_clique_size,
-                      scratch);
+                      scratch, kTimeFactoriseAssembleChildrenClique);
   }
 }
 

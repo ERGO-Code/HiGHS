@@ -25,6 +25,10 @@ struct SmallSizes {
 // - updateFrontal, updateSchur: Q -= P^T R, as dgemm('T', 'N', ncol, nrow, jb,
 //   -1.0, P, jb, R, jb, 1.0, Q, ncol); in the Schur complement, small updates
 //   use loops.
+
+// Set x[0, size) to zero, split among tasks if parallel and large
+void zeroFill(double* x, Int64 size, bool parallel, DataCollector& data);
+
 class DenseKernels {
   enum class Solve { kNone, kLoops, kBlas };
   enum class Update { kDots, kAxpys, kGemm };

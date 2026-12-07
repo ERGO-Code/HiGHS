@@ -21,8 +21,6 @@ double* ParallelCliques::takeSingle(Int sn, Int64 size) {
   clique.pool_id = handle.id;
   clique.bytes = handle.bytes;
   live_bytes_ += clique.bytes;
-
-  std::memset(clique.data, 0, size * sizeof(double));
   return clique.data;
 }
 

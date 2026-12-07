@@ -37,7 +37,7 @@ class ParallelCliques {
  public:
   void resize(Int n_sn, Int n_groups);
 
-  // clique of the single node sn, of size entries, zeroed
+  // clique of the single node sn, of size entries, uninitialised
   double* takeSingle(Int sn, Int64 size);
 
   // buffer of group g, with the cliques of its count heads, zeroed; the clique

@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "DataCollector.h"
+#include "DenseKernels.h"
 #include "FactorHighsSettings.h"
 #include "FormatHandler.h"
 #include "HybridHybridFormatHandler.h"
@@ -88,13 +89,15 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
 }
 
 double* Factorise::getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
-                             Int group) {
+                             Int group, bool parallel) {
   // Memory for the Schur complement comes from:
   // - CliqueStack, if the tree is serial, or within a subtree, apart from its
   //   head.
   // - CliquePool, for each head of a subtree in a group. The first head of the
   //   group reserves spaces for the cliques of every head in the group.
   // - CliquePool, for a single node.
+  // The clique is zeroed, split among tasks if parallel; the buffer of a group
+  // is zeroed when taken.
 
   const bool clique_on_stack = stack && !head_of_subtree;
   const FactoriseSchedule& schedule = S_.factoriseSchedule();
@@ -105,6 +108,7 @@ double* Factorise::getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
     clique_ptr =
         stack->setup(S_.cliqueSize(sn), S_.depthParity(sn), reallocation);
     if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
+    zeroFill(clique_ptr, S_.cliqueSize(sn), parallel, data_);
   } else if (head_of_subtree) {
     assert(group >= 0);
     // first head of the group allocates buffer for the cliques of the whole
@@ -126,6 +130,7 @@ double* Factorise::getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
     clique_ptr = cliques_.data(sn);
   } else {
     clique_ptr = cliques_.takeSingle(sn, S_.cliqueSize(sn));
+    zeroFill(clique_ptr, S_.cliqueSize(sn), parallel, data_);
   }
 
   return clique_ptr;
@@ -220,8 +225,13 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
     return;
   }
 
+  // no node parallelism in the groups of the parallel tree
+  const bool parallel_node =
+      FH_opt_.parallel_node && (single_node || !FH_opt_.parallel_tree);
+
   HIPO_TIME_BEGIN(data_, kTimeFactorisePrepare);
-  double* clique_ptr = getClique(sn, stack, head_of_subtree, group);
+  double* clique_ptr =
+      getClique(sn, stack, head_of_subtree, group, parallel_node);
   if (flag_stop_.load(std::memory_order_relaxed)) {
     HIPO_TIME_END(data_);
     return;
@@ -231,7 +241,7 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   const FactoriseOutputs outputs{total_reg_.data(), unreg_pivots_.data(),
                                  swaps_.data(), pivot_2x2_.data()};
   HybridHybridFormatHandler FH(S_, sn, data_, factor_[sn], clique_ptr, FH_opt_,
-                               outputs);
+                               outputs, parallel_node);
   HIPO_TIME_END(data_);
 
   // ===================================================
@@ -275,10 +285,6 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   // ===================================================
   // threshold for regularisation
   const double reg_thresh = M_norm1_ * kDynamicDiagCoeff;
-
-  // no node parallelism in the groups of the parallel tree
-  const bool parallel_node =
-      FH_opt_.parallel_node && (single_node || !FH_opt_.parallel_tree);
 
   if (Int flag = FH.denseFactorise(reg_thresh, &static_reg_[S_.snStart(sn)],
                                    scratch_, parallel_node)) {

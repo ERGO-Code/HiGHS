@@ -9,6 +9,9 @@ namespace hipo {
 class HybridHybridFormatHandler final : public FormatHandler {
   DataCollector& data_;
   const Int nb_;
+  // split the zeroing of the frontal matrix and the assembly of large child
+  // cliques among tasks
+  const bool parallel_;
 
   // A matrix that a child clique is assembled into: the frontal matrix or the
   // clique. Both are stored in format FH: in blocks of nb_ columns, each block
@@ -37,9 +40,14 @@ class HybridHybridFormatHandler final : public FormatHandler {
   Target cliqueTarget() const;
   Int splitIntoSegments(Int child_sn, Int col_start, Int col_end,
                         const Target& target, Segment* segments) const;
+  // assemble blocks [first_block, last_block) of the columns of the child
+  void assembleChildBlocks(const Target& target, Int child_sn,
+                           const double* child_data, Int child_size,
+                           ScratchArena& scratch, Int first_block,
+                           Int last_block) const;
   void assembleChildInto(const Target& target, Int child_sn,
                          const double* child_data, Int child_size,
-                         ScratchArena& scratch);
+                         ScratchArena& scratch, TimeItems item);
 
  public:
   // number of entries of the frontal matrix of a supernode with sn_size
@@ -49,7 +57,7 @@ class HybridHybridFormatHandler final : public FormatHandler {
   HybridHybridFormatHandler(const Symbolic& S, Int sn, DataCollector& data,
                             double* frontal, double* clique_ptr,
                             const FHoptions& FH_opt,
-                            const FactoriseOutputs& outputs);
+                            const FactoriseOutputs& outputs, bool parallel);
 
   void initFrontal() override;
   void assembleOriginal(const Int* ptr, const Int* src,

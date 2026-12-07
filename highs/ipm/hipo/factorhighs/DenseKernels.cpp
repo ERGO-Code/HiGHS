@@ -1,6 +1,7 @@
 #include "DenseKernels.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "CallAndTimeBlas.h"
 #include "HighsExternalApi.h"
@@ -74,6 +75,22 @@ static void updateByAxpys(Int ncol, Int nrow, Int jb, const double* P,
       for (Int c = 0; c < ncol; ++c) Q_row[c] -= R_rt * P_col[c];
     }
   }
+}
+
+void zeroFill(double* x, Int64 size, bool parallel, DataCollector& data) {
+  if (size <= 0) return;
+  if (!parallel || size < kParallelSetupMinSize) {
+    std::memset(x, 0, size * sizeof(double));
+    return;
+  }
+  const Int chunks = (Int)((size - 1) / kParallelZeroChunk + 1);
+  HIPO_TIME_SCOPE(data, kTimeFactoriseWaitNode);
+  highs::parallel::for_each(0, chunks, [&](Int first, Int last) {
+    HIPO_TIME_SCOPE(data, kTimeFactorisePrepare);
+    const Int64 begin = first * kParallelZeroChunk;
+    const Int64 end = std::min(size, last * kParallelZeroChunk);
+    std::memset(x + begin, 0, (end - begin) * sizeof(double));
+  });
 }
 
 DenseKernels::DenseKernels(Int nb, Int ns, bool parallel_node,
