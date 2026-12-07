@@ -248,11 +248,6 @@ Int FactorHighsSolver::setup() {
 
     kkt_.S.print(logger_, logger_.debug(1));
 
-    if (kkt_.S.memoryEstimate() >
-        kParallelLargeStorageGB * 1024 * 1024 * 1024) {
-      logger_.printw("Large amount of memory required\n");
-    }
-
     logger_.print("\n");
   }
 
@@ -571,10 +566,25 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
             static_cast<double>(symbolics[i].size()) / symbolics[i].sn());
     }
 
+    // Discard the orderings whose memory estimate is above the memory limit
+    auto fits = [&](Int i) {
+      return symbolics[i].memoryEstimate() <= options_.memory_limit;
+    };
+    bool any_fits = false;
+    for (Int i = 0; i < k; ++i) {
+      if (failure[i]) continue;
+      if (fits(i))
+        any_fits = true;
+      else
+        logger_.printInfo("%20s for %s: above memory limit\n",
+                          orderings_to_try[i].c_str(), nla.c_str());
+    }
+    auto usable = [&](Int i) { return !failure[i] && (!any_fits || fits(i)); };
+
     // find the ordering with best flops
     double best_flops = kHighsInf;
     for (Int i = 0; i < k; ++i) {
-      if (!failure[i] && symbolics[i].flops() < best_flops) {
+      if (usable(i) && symbolics[i].flops() < best_flops) {
         best_flops = symbolics[i].flops();
       }
     }
@@ -582,7 +592,7 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
     // find orderings with flops within kOrderingFlopsThresh of the best
     std::vector<Int> consider;
     for (Int i = 0; i < k; ++i) {
-      if (!failure[i] &&
+      if (usable(i) &&
           symbolics[i].flops() <= kOrderingFlopsThresh * best_flops) {
         consider.push_back(i);
       }
@@ -597,17 +607,6 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
       if (sn_avg_size > best_sn_size) {
         best_sn_size = sn_avg_size;
         chosen = i;
-      }
-    }
-
-    // fix selection if one or more require too much memory
-    const double bytes_thresh = kParallelLargeStorageGB * 1024 * 1024 * 1024;
-    double best_memory = kHighsInf;
-    Int ind_best_memory = -1;
-    for (Int i = 0; i < k; ++i) {
-      if (symbolics[i].memoryEstimate() < best_memory) {
-        best_memory = symbolics[i].memoryEstimate();
-        ind_best_memory = i;
       }
     }
 
@@ -700,36 +699,16 @@ void FactorHighsSolver::setParallelBeforeSymbolic() {
 }
 
 void FactorHighsSolver::setParallelAfterSymbolic() {
-  bool parallel_tree = false;
-  bool parallel_node = false;
+  // Blas on Apple do not work well with parallel_node. Otherwise, it is
+  // active, because it is triggered only if the frontal matrix is large enough
+  // anyway.
+  const bool parallel_node =
+      !is_substring_case(HighsExtras::blas::getInfo()->provider, "apple");
 
-  if (is_substring_case(HighsExtras::blas::getInfo()->provider, "apple")) {
-    // Blas on Apple do not work well with parallel_node, but parallel_tree
-    // seems to always be beneficial.
-    parallel_node = false;
-    parallel_tree = true;
-  } else {
-    // Otherwise, parallel_node is active because it is triggered only if the
-    // frontal matrix is large enough anyway.
-    parallel_node = true;
-
-    // parallel_tree is active unless the factorisation is small
-    bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
-    bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
-    if (enough_sn && enough_flops) parallel_tree = true;
-  }
-
-  // If serial memory is too large, switch off tree parallelism to avoid
-  // running out of memory. With a memory limit, the factorisation instead
-  // switches to serial tree if it reaches the limit.
-  double num_GB = kkt_.S.memoryEstimate() / 1024 / 1024 / 1024;
-  if (options_.memory_limit >= kHighsInf && num_GB > kParallelLargeStorageGB) {
-    parallel_tree = false;
-  }
-
-  // switch off tree parallelism if depth of recursion is too large
-  if (kkt_.S.factoriseSchedule().recursion_depth > kParallelMaxTreeDepth)
-    parallel_tree = false;
+  // parallel_tree is active unless the factorisation is small
+  const bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
+  const bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
+  const bool parallel_tree = enough_sn && enough_flops;
 
   options_.chooseParallel(ParallelTechnique::kTree, parallel_tree);
   options_.chooseParallel(ParallelTechnique::kNode, parallel_node);
