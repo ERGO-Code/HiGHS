@@ -1307,16 +1307,14 @@ PYBIND11_MODULE(_core, m, py::mod_gil_not_used()) {
       .def_readwrite("output_flag", &HighsOptions::output_flag)
       .def_readwrite("log_to_console", &HighsOptions::log_to_console)
       .def_readwrite("timeless_log", &HighsOptions::timeless_log)
-      .def_readwrite("ipm_optimality_tolerance",
-                     &HighsOptions::ipm_optimality_tolerance)
+          .def_readwrite("ipm_optimality_tolerance", &HighsOptions::ipm_optimality_tolerance)
       .def_readwrite("ipm_iteration_limit", &HighsOptions::ipm_iteration_limit)
       .def_readwrite("pdlp_scaling_mode", &HighsOptions::pdlp_scaling_mode)
       .def_readwrite("pdlp_iteration_limit",
                      &HighsOptions::pdlp_iteration_limit)
       .def_readwrite("pdlp_cupdlpc_restart_method",
                      &HighsOptions::pdlp_cupdlpc_restart_method)
-      .def_readwrite("pdlp_optimality_tolerance",
-                     &HighsOptions::pdlp_optimality_tolerance)
+         .def_readwrite("pdlp_optimality_tolerance", &HighsOptions::pdlp_optimality_tolerance)
       .def_readwrite("qp_iteration_limit", &HighsOptions::qp_iteration_limit)
       .def_readwrite("qp_nullspace_limit", &HighsOptions::qp_nullspace_limit)
       .def_readwrite("qp_regularization_value",
