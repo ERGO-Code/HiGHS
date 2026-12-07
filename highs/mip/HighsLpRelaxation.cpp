@@ -209,8 +209,8 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
 }
 
 // Used in LP-based primal heuristics (RINS, RENS, tryRoundedPoint,
-// randomizedRounding, shifting, feasibilityPump) to create a local LP
-// relaxation using the MIP solver's LP relaxation
+// randomizedRounding, shifting, feasibilityPump, kernelPump) to
+// create a local LP relaxation using the MIP solver's LP relaxation
 HighsLpRelaxation::HighsLpRelaxation(const HighsLpRelaxation& other)
     : mipsolver(other.mipsolver),
       lprows(other.lprows),

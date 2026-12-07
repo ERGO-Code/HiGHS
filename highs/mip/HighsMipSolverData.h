@@ -51,6 +51,7 @@ enum MipSolutionSource : int {
   kSolutionSourceHeuristic,           // H
   kSolutionSourceShifting,            // I
   kSolutionSourceFeasibilityJump,     // J
+  kSolutionSourceKernelPump,          // K
   kSolutionSourceSubMip,              // L
   kSolutionSourceEmptyMip,            // P
   kSolutionSourceRandomizedRounding,  // R

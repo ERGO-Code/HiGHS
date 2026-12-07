@@ -113,6 +113,9 @@ std::string HighsMipSolverData::solutionSourceToString(
   } else if (solution_source == kSolutionSourceFeasibilityJump) {
     if (code) return "J";
     return "Feasibility jump";
+  } else if (solution_source == kSolutionSourceKernelPump) {
+    if (code) return "K";
+    return "Kernel pump";
   } else if (solution_source == kSolutionSourceSubMip) {
     if (code) return "L";
     return "Sub-MIP";
@@ -2648,6 +2651,17 @@ restart:
     heuristics.feasibilityPump(worker);
     profiling->stop(kMipClockRootFeasibilityPump);
     heuristics.flushStatistics(mipsolver, worker);
+
+    printf("HighsMipSolverData::evaluateRootNode upper_limit = %g; mip_heuristic_run_kernel_pump = %s\n",
+	   upper_limit, mipsolver.options_mip_->mip_heuristic_run_kernel_pump ? "T" : "F");
+    // Apply the feasibility kernel heuristic (if enabled)
+    if (mipsolver.options_mip_->mip_heuristic_run_kernel_pump) {
+      if (checkLimits()) return clockOff(profiling);
+      profiling->start(kMipClockRootKernelPump);
+      heuristics.kernelPump(worker);
+      profiling->stop(kMipClockRootKernelPump);
+      heuristics.flushStatistics(mipsolver, worker);
+    }
 
     if (checkLimits()) return clockOff(profiling);
     profiling->start(kMipClockEvaluateRootLp);

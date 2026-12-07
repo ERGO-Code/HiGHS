@@ -54,6 +54,7 @@ enum iClockMip : int {
   kMipClockRootHeuristicsRens,
   kMipClockRootSeparationRound2,
   kMipClockRootFeasibilityPump,
+  kMipClockRootKernelPump,
   kMipClockRootSeparationRound3,
   //  kMipClock@,
   //  kMipClock@,
@@ -150,6 +151,7 @@ inline void initialiseMipProfilingNames(std::vector<std::string>& name) {
   name[kMipClockRootHeuristicsRens] = "Root heuristics RENS";
   name[kMipClockRootSeparationRound2] = "Root separation round 2";
   name[kMipClockRootFeasibilityPump] = "Root feasibility pump";
+  name[kMipClockRootKernelPump] = "Root kernel pump";
   name[kMipClockRootSeparationRound3] = "Root separation round 3";
   name[kMipClockEvaluateRootNode0] = "kMipClockEvaluateRootNode0";
   name[kMipClockEvaluateRootNode1] = "kMipClockEvaluateRootNode1";
@@ -256,6 +258,8 @@ class MipTimer {
     clock[kMipClockRunSetup] = timer_pointer->clock_def("Run setup");
     clock[kMipClockFeasibilityJump] =
         timer_pointer->clock_def("Feasibility jump");
+    clock[kMipClockFeasibilityJump] =
+        timer_pointer->clock_def("Feasibility jump");
     clock[kMipClockTrivialHeuristics] =
         timer_pointer->clock_def("Trivial heuristics");
     clock[kMipClockEvaluateRootNode] =
@@ -295,6 +299,8 @@ class MipTimer {
         timer_pointer->clock_def("Root separation round 2");
     clock[kMipClockRootFeasibilityPump] =
         timer_pointer->clock_def("Root feasibility pump");
+    clock[kMipClockRootKernelPump] =
+        timer_pointer->clock_def("Root kernel pump");
     clock[kMipClockRootSeparationRound3] =
         timer_pointer->clock_def("Root separation round 3");
     //    clock[kMipClock@] = timer_pointer->clock_def("@");
@@ -523,6 +529,7 @@ class MipTimer {
         kMipClockRootHeuristicsRens,
         kMipClockRootSeparationRound2,
         kMipClockRootFeasibilityPump,
+        kMipClockRootKernelPump,
         kMipClockRootSeparationRound3
         //	kMipClock@,
         //	kMipClock@
@@ -620,6 +627,7 @@ class MipTimer {
         kMipClockRootHeuristicsRens,
         kMipClockRootSeparationRound2,
         kMipClockRootFeasibilityPump,
+        kMipClockRootKernelPump,
         kMipClockRootSeparationRound3};
     csvMipClockList("csvRootNode", model_name, mip_clock_list, mip_timer_clock,
                     kMipClockEvaluateRootNode, header, end_line);

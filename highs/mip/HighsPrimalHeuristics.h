@@ -54,6 +54,8 @@ class HighsPrimalHeuristics {
 
   void feasibilityPump(HighsMipWorker& worker);
 
+  void kernelPump(HighsMipWorker& worker);
+
   void centralRounding(HighsMipWorker& worker);
 
   void flushStatistics(HighsMipSolver& mipsolver, HighsMipWorker& worker);
