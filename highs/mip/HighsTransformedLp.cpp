@@ -127,11 +127,11 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
   const HighsMipSolver& mip = lprelaxation.getMipSolver();
   const HighsInt slackOffset = lprelaxation.numCols();
 
-  // copy the row into the transformed row
-  transformedRow.load(inds, vals, rhs);
+  // the entries of the row that are kept are copied into the transformed row
   std::vector<TransformedVar>& vars = transformedRow.vars;
-  HighsInt numNz = static_cast<HighsInt>(vars.size());
-  HighsCDouble tmpRhs = transformedRow.rhs;
+  vars.clear();
+  vars.reserve(inds.size());
+  HighsCDouble tmpRhs = rhs;
 
   auto getLb = [&](HighsInt col) {
     return (col < slackOffset
@@ -145,23 +145,16 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
                 : lprelaxation.slackUpper(col - slackOffset, globaldom_));
   };
 
-  auto remove = [&](HighsInt position) {
-    numNz--;
-    vars[position] = vars[numNz];
-  };
-
-  HighsInt i = 0;
-  while (i < numNz) {
-    HighsInt col = vars[i].col;
+  for (HighsInt i = 0; i < static_cast<HighsInt>(inds.size()); i++) {
+    HighsInt col = inds[i];
+    double val = vals[i];
     ColInfo& info = colInfo[col];
-    double& val = vars[i].val;
 
     double lb = getLb(col);
     double ub = getUb(col);
 
     if (ub - lb < mip.options_mip_->small_matrix_value) {
       tmpRhs -= static_cast<HighsCDouble>(std::min(lb, ub)) * val;
-      remove(i);
       continue;
     }
 
@@ -224,7 +217,7 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
       if (lprelaxation.isColIntegral(col) &&
           (ub - lb <= 1.5 || info.boundDist() != 0.0 ||
            info.simpleLbDist == 0 || info.simpleUbDist == 0)) {
-        i++;
+        vars.emplace_back(col, val);
         continue;
       }
       if (oldBoundType == BoundType::kSimpleLb ||
@@ -251,7 +244,7 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
         } else {
           boundTypes[col] = BoundType::kSimpleUb;
         }
-        i++;
+        vars.emplace_back(col, val);
         continue;
       }
       if (info.vlb.col == -1 ||
@@ -309,7 +302,6 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
           // relax away using lower bound
           tmpRhs -= static_cast<HighsCDouble>(lb) * val;
           boundTypes[col] = oldBoundType;
-          remove(i);
           continue;
         }
         break;
@@ -318,7 +310,6 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
           // relax away using upper bound
           tmpRhs -= static_cast<HighsCDouble>(ub) * val;
           boundTypes[col] = oldBoundType;
-          remove(i);
           continue;
         }
         break;
@@ -328,7 +319,6 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
                       static_cast<HighsCDouble>(val) * info.vlb.bound.coef);
         if (val > 0) {
           boundTypes[col] = oldBoundType;
-          remove(i);
           continue;
         }
         break;
@@ -339,7 +329,6 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
         val = -val;
         if (val > 0) {
           boundTypes[col] = oldBoundType;
-          remove(i);
           continue;
         }
         break;
@@ -348,9 +337,10 @@ bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
         vectorsum.clear();
         return false;
     }
-    // move to next element
-    i++;
+    // keep the entry
+    vars.emplace_back(col, val);
   }
+  HighsInt numNz = static_cast<HighsInt>(vars.size());
 
   if (!vectorsum.getNonzeros().empty()) {
     for (HighsInt i = 0; i != numNz; ++i) {

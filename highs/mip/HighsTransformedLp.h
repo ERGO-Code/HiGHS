@@ -100,6 +100,16 @@ class HighsTransformedLp {
     // whether the variable is integral; cut generation relaxes integral
     // variables with small coefficients
     bool integral;
+
+    TransformedVar() = default;
+    TransformedVar(HighsInt col_, double val_)
+        : val(val_),
+          upper(0.0),
+          solval(0.0),
+          flippedSolval(0.0),
+          col(col_),
+          complemented(false),
+          integral(false) {}
   };
 
   // row in the transformed space
@@ -180,14 +190,6 @@ class HighsTransformedLp {
   const HighsLpRelaxation& lprelaxation;
   const HighsDomain& globaldom_;
 
-  enum class BoundType : uint8_t {
-    kUnused,
-    kSimpleUb,
-    kSimpleLb,
-    kVariableUb,
-    kVariableLb,
-  };
-
   // data of a column (or slack) used by the transformation, stored together
   // because transform accesses most of it for every column of a row
   struct ColInfo {
@@ -203,8 +205,15 @@ class HighsTransformedLp {
 
     double boundDist() const { return std::min(lbDist, ubDist); }
   };
-
   std::vector<ColInfo> colInfo;
+
+  enum class BoundType : uint8_t {
+    kUnused,
+    kSimpleUb,
+    kSimpleLb,
+    kVariableUb,
+    kVariableLb,
+  };
   // kept separate from colInfo so that initMultiRowTransform resets a
   // contiguous byte array
   std::vector<BoundType> boundTypes;
