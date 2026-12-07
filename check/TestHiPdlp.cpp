@@ -59,7 +59,8 @@ TEST_CASE("hi-pdlp-feasibility-tolerances", "[hipdlp]") {
       REQUIRE(h.readModel(model_file) != HighsStatus::kError);
       h.setOptionValue("solver", solver);
       h.setOptionValue("presolve", kHighsOffString);
-      h.setOptionValue("pdlp_optimality_tolerance", loose_tolerance);
+      REQUIRE(h.setOptionValue("optimality_tolerance", loose_tolerance) ==
+              HighsStatus::kOk);
       h.setOptionValue("primal_feasibility_tolerance", feasibility_tolerance);
       h.setOptionValue("dual_feasibility_tolerance", feasibility_tolerance);
       REQUIRE(h.run() != HighsStatus::kError);

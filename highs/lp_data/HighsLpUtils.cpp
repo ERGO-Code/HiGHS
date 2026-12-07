@@ -296,20 +296,22 @@ HighsStatus assessBounds(const HighsOptions& options, const std::string& type,
   if (num_infinite_lower_bound) {
     highsLogUser(options.log_options, HighsLogType::kInfo,
                  "%3ss:%12" HIGHSINT_FORMAT
-                 " lower bound%s    less than or equal to %12g are treated as "
+                 " lower bound%s    less than or equal to %12g %s treated as "
                  "-Infinity\n",
                  type.c_str(), num_infinite_lower_bound,
                  highsIntToPlural(num_infinite_lower_bound).c_str(),
-                 -infinite_bound);
+                 -infinite_bound,
+                 highsIntToBe(num_infinite_lower_bound).c_str());
   }
   if (num_infinite_upper_bound) {
     highsLogUser(options.log_options, HighsLogType::kInfo,
                  "%3ss:%12" HIGHSINT_FORMAT
-                 " upper bound%s greater than or equal to %12g are treated as "
+                 " upper bound%s greater than or equal to %12g %s treated as "
                  "+Infinity\n",
                  type.c_str(), num_infinite_upper_bound,
                  highsIntToPlural(num_infinite_upper_bound).c_str(),
-                 infinite_bound);
+                 infinite_bound,
+                 highsIntToBe(num_infinite_upper_bound).c_str());
   }
 
   assert(!warning_found);

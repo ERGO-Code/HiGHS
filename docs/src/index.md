@@ -58,8 +58,8 @@ The C interface cannot make use of the C++ structures and enums, and its methods
 
 For LPs, HiGHS has implementations of the revised simplex method,
 interior point method, and PDLP first order method. MIPs are solved by
-branch-and-cut, and QPs by active set. More information on the HiGHS
-solvers is [available](@ref solvers).
+branch-and-cut, and QPs by active set or interior point. More
+information on the HiGHS solvers is [available](@ref solvers).
 
 ## Citing HiGHS
 
