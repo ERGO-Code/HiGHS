@@ -59,7 +59,7 @@ enum TimeItems {
 #define HIPO_CLOCK_STOP_1(data, item) (data).sumTime(item, clock_1.stop())
 #else
 #define HIPO_CLOCK_CREATE_1
-#define HIPO_CLOCK_STOP_1(data, item)
+#define HIPO_CLOCK_STOP_1(data, item) (void)(data)
 #endif
 
 #if HIPO_TIMING_LEVEL >= 2
@@ -67,7 +67,7 @@ enum TimeItems {
 #define HIPO_CLOCK_STOP_2(data, item) (data).sumTime(item, clock_2.stop())
 #else
 #define HIPO_CLOCK_CREATE_2
-#define HIPO_CLOCK_STOP_2(data, item)
+#define HIPO_CLOCK_STOP_2(data, item) (void)(data)
 #endif
 
 }  // namespace hipo

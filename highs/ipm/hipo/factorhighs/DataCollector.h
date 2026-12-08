@@ -86,9 +86,10 @@ class TimeScope {
 #define HIPO_TIME_BEGIN(data, item) (data).beginScope(item)
 #define HIPO_TIME_END(data) (data).endScope()
 #else
-#define HIPO_TIME_SCOPE(data, item)
-#define HIPO_TIME_BEGIN(data, item)
-#define HIPO_TIME_END(data)
+// reference data, so that a member used only for timing is not unused
+#define HIPO_TIME_SCOPE(data, item) (void)(data)
+#define HIPO_TIME_BEGIN(data, item) (void)(data)
+#define HIPO_TIME_END(data) (void)(data)
 #endif
 
 }  // namespace hipo
