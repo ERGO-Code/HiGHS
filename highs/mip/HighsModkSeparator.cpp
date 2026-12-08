@@ -47,18 +47,20 @@ void HighsModkSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   const HighsMipSolver& mipsolver = lpRelaxation.getMipSolver();
   const HighsLp& lp = lpRelaxation.getLp();
 
-  std::vector<HighsBool> skipRow(lp.num_row_);
+  std::vector<double> continuousPenalty(lp.num_row_);
 
   // mark all rows that have continuous variables with a nonzero solution value
   // in the transformed LP to be skipped
   for (HighsInt col : mipsolver.mipdata_->continuous_cols) {
-    if (transLp.boundDistance(col) == 0) continue;
+    double boundDistance = transLp.boundDistance(col);
+    if (boundDistance == 0) continue;
 
     const HighsInt start = lp.a_matrix_.start_[col];
     const HighsInt end = lp.a_matrix_.start_[col + 1];
 
     for (HighsInt i = start; i != end; ++i)
-      skipRow[lp.a_matrix_.index_[i]] = true;
+      continuousPenalty[lp.a_matrix_.index_[i]] +=
+          std::abs(lp.a_matrix_.value_[i] * boundDistance);
   }
 
   HighsCutGeneration cutGen(lpRelaxation, cutpool);
@@ -90,7 +92,9 @@ void HighsModkSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
   HighsInt maxIntRowLen = 1000 + 0.1 * lp.num_col_;
 
   for (HighsInt row = 0; row != lp.num_row_; ++row) {
-    if (skipRow[row]) continue;
+    if (continuousPenalty[row] > 0 &&
+        continuousPenalty[row] >= 0.02 * lpRelaxation.getMaxAbsRowVal(row))
+      continue;
 
     bool leqRow;
 
@@ -162,6 +166,7 @@ void HighsModkSeparator::separateLpSolution(HighsLpRelaxation& lpRelaxation,
       intscale = HighsIntegers::integralScale(
           scaleVals, mipsolver.mipdata_->feastol, mipsolver.mipdata_->epsilon);
       if (intscale == 0.0 || intscale > 1e6) continue;
+      if (intscale * continuousPenalty[row] >= 0.1) continue;
 
       intrhs = HighsIntegers::nearestInteger(intscale * rhs);
 
