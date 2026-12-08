@@ -298,6 +298,7 @@ set(hipo_headers
 set(factor_highs_sources
     ipm/hipo/factorhighs/Analyse.cpp
     ipm/hipo/factorhighs/CallAndTimeBlas.cpp
+    ipm/hipo/factorhighs/CliquePool.cpp
     ipm/hipo/factorhighs/CliqueStack.cpp
     ipm/hipo/factorhighs/DataCollector.cpp
     ipm/hipo/factorhighs/DenseFactHybrid.cpp
@@ -306,18 +307,20 @@ set(factor_highs_sources
     ipm/hipo/factorhighs/FactorHighs_c_api.cpp
     ipm/hipo/factorhighs/FactorHighs.cpp
     ipm/hipo/factorhighs/Factorise.cpp
-    ipm/hipo/factorhighs/FormatHandler.cpp
     ipm/hipo/factorhighs/HybridHybridFormatHandler.cpp
     ipm/hipo/factorhighs/HybridSolveHandler.cpp
     ipm/hipo/factorhighs/KrylovMethodsIpm.cpp
     ipm/hipo/factorhighs/Numeric.cpp
-    ipm/hipo/factorhighs/SolveHandler.cpp
+    ipm/hipo/factorhighs/ParallelCliques.cpp
+    ipm/hipo/factorhighs/PermutedMatrix.cpp
+    ipm/hipo/factorhighs/ScratchArena.cpp
     ipm/hipo/factorhighs/Swaps.cpp
     ipm/hipo/factorhighs/Symbolic.cpp)
 
 set(factor_highs_headers
     ipm/hipo/factorhighs/Analyse.h
     ipm/hipo/factorhighs/CallAndTimeBlas.h
+    ipm/hipo/factorhighs/CliquePool.h
     ipm/hipo/factorhighs/CliqueStack.h
     ipm/hipo/factorhighs/DataCollector.h
     ipm/hipo/factorhighs/DenseFact.h
@@ -327,13 +330,18 @@ set(factor_highs_headers
     ipm/hipo/factorhighs/FactorHighsInfo.h
     ipm/hipo/factorhighs/FactorHighsOptions.h
     ipm/hipo/factorhighs/FactorHighsSettings.h
+    ipm/hipo/factorhighs/FactorStorage.h
     ipm/hipo/factorhighs/Factorise.h
+    ipm/hipo/factorhighs/FactoriseMemory.h
     ipm/hipo/factorhighs/FormatHandler.h
     ipm/hipo/factorhighs/HybridHybridFormatHandler.h
     ipm/hipo/factorhighs/HybridSolveHandler.h
     ipm/hipo/factorhighs/KrylovMethodsIpm.h
     ipm/hipo/factorhighs/Numeric.h
+    ipm/hipo/factorhighs/ParallelCliques.h
+    ipm/hipo/factorhighs/PermutedMatrix.h
     ipm/hipo/factorhighs/ReturnValues.h
+    ipm/hipo/factorhighs/ScratchArena.h
     ipm/hipo/factorhighs/SolveHandler.h
     ipm/hipo/factorhighs/Swaps.h
     ipm/hipo/factorhighs/Symbolic.h
@@ -346,6 +354,7 @@ set(hipo_util_sources
     ipm/hipo/auxiliary/VectorOperations.cpp)
 
 set(hipo_util_headers
+    ipm/hipo/auxiliary/AlignedMemory.h
     ipm/hipo/auxiliary/Auxiliary.h
     ipm/hipo/auxiliary/IntConfig.h
     ipm/hipo/auxiliary/KrylovMethods.h

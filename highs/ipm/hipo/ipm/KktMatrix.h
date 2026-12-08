@@ -45,6 +45,9 @@ struct KktMatrix {
   Int buildNEvalues(const std::vector<double>& scaling);
   void freeNEmemory();
 
+  // memory held, including the symbolic factorisation, in bytes
+  Int64 heldBytes() const;
+
   Int n() const;
   Int nz() const;
   std::string nla() const;

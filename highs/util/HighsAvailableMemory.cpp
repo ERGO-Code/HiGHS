@@ -26,6 +26,9 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <mach/mach.h>
+#include <sys/sysctl.h>
+
+#include <cstdint>
 #endif
 
 #if defined(__linux__)
@@ -48,9 +51,12 @@ static double readKeyValue(const std::string& path, const std::string& key) {
   return 0;
 }
 
-// Memory left under the cgroup limits on this process, which are what a
-// container or a systemd unit is held to. Limits apply at every level
-static double cgroupAvailableBytes() {
+// Smallest value of level(dir, limit_file, usage_file, inactive_key) over the
+// memory cgroups of this process and their ancestors, or infinity if there is
+// none. These hold the limits of a container or a systemd unit, which apply at
+// every level
+template <typename F>
+static double cgroupMinimum(F level) {
   std::string v1_path, v2_path;
   bool has_v1 = false, has_v2 = false;
   std::ifstream self("/proc/self/cgroup");
@@ -70,7 +76,7 @@ static double cgroupAvailableBytes() {
     }
   }
 
-  double available = std::numeric_limits<double>::infinity();
+  double minimum = std::numeric_limits<double>::infinity();
   auto walk = [&](std::string path, const std::string& root,
                   const std::string& limit_file, const std::string& usage_file,
                   const std::string& inactive_key) {
@@ -78,15 +84,8 @@ static double cgroupAvailableBytes() {
     // the container's own cgroup, so reach it however the walk goes
     while (true) {
       const std::string dir = root + path + "/";
-      const double limit = readNumber(dir + limit_file);
-      const double usage = readNumber(dir + usage_file);
-      if (limit >= 0 && usage >= 0) {
-        // Inactive page cache is reclaimed before the limit is enforced
-        const double reclaimable =
-            readKeyValue(dir + "memory.stat", inactive_key);
-        available =
-            std::min(available, std::max(0.0, limit - (usage - reclaimable)));
-      }
+      minimum =
+          std::min(minimum, level(dir, limit_file, usage_file, inactive_key));
       const size_t slash = path.rfind('/');
       if (slash == std::string::npos) break;
       path.erase(slash);
@@ -98,7 +97,31 @@ static double cgroupAvailableBytes() {
   if (has_v1)
     walk(v1_path, "/sys/fs/cgroup/memory", "memory.limit_in_bytes",
          "memory.usage_in_bytes", "total_inactive_file");
-  return available;
+  return minimum;
+}
+
+// Memory left under the cgroup limits on this process
+static double cgroupAvailableBytes() {
+  return cgroupMinimum([](const std::string& dir, const std::string& limit_file,
+                          const std::string& usage_file,
+                          const std::string& inactive_key) -> double {
+    const double limit = readNumber(dir + limit_file);
+    const double usage = readNumber(dir + usage_file);
+    if (limit < 0 || usage < 0) return std::numeric_limits<double>::infinity();
+    // Inactive page cache is reclaimed before the limit is enforced
+    const double reclaimable = readKeyValue(dir + "memory.stat", inactive_key);
+    return std::max(0.0, limit - (usage - reclaimable));
+  });
+}
+
+// Smallest cgroup limit on this process
+static double cgroupLimitBytes() {
+  return cgroupMinimum([](const std::string& dir, const std::string& limit_file,
+                          const std::string&, const std::string&) -> double {
+    // "max" means no limit, and reads as negative
+    const double limit = readNumber(dir + limit_file);
+    return limit < 0 ? std::numeric_limits<double>::infinity() : limit;
+  });
 }
 #endif
 
@@ -136,6 +159,27 @@ double availableMemoryBytes() {
       readKeyValue("/proc/meminfo", "MemAvailable:") * 1024;
   if (available <= 0) return -1;
   return std::min(available, cgroupAvailableBytes());
+#else
+  return -1;
+#endif
+}
+
+double totalMemoryBytes() {
+#if defined(_WIN32)
+  MEMORYSTATUSEX status;
+  status.dwLength = sizeof(status);
+  return GlobalMemoryStatusEx(&status)
+             ? static_cast<double>(status.ullTotalPhys)
+             : -1;
+#elif defined(__APPLE__)
+  uint64_t bytes = 0;
+  size_t size = sizeof(bytes);
+  if (sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) != 0) return -1;
+  return static_cast<double>(bytes);
+#elif defined(__linux__)
+  const double total = readKeyValue("/proc/meminfo", "MemTotal:") * 1024;
+  if (total <= 0) return -1;
+  return std::min(total, cgroupLimitBytes());
 #else
   return -1;
 #endif

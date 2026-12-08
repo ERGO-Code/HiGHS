@@ -9,6 +9,7 @@
 #include "ipm/hipo/auxiliary/Logger.h"
 #include "lp_data/HighsSolution.h"
 #include "parallel/HighsParallel.h"
+#include "util/HighsAvailableMemory.h"
 
 namespace hipo {
 
@@ -91,7 +92,14 @@ void Solver::setOptions(const HighsOptions& highs_options) {
 
   options_.max_iter = highs_options.ipm_iteration_limit;
   options_.crossover = highs_options.run_crossover;
-  options_.stop_if_no_memory = highs_options.hipo_stop_if_no_memory;
+  options_.limit_to_available_memory =
+      highs_options.hipo_limit_to_available_memory;
+  options_.memory_limit =
+      highs_options.hipo_memory_limit * 1024.0 * 1024.0 * 1024.0;
+  if (options_.memory_limit >= kHighsInf) {
+    const double total_memory = totalMemoryBytes();
+    if (total_memory > 0) options_.memory_limit = total_memory;
+  }
   options_.nla = highs_options.hipo_system;
   options_.ordering = highs_options.hipo_ordering;
   options_.factor = highs_options.hipo_factor;
@@ -197,6 +205,7 @@ void Solver::runIpm() {
     }
     makeStep();
     runDiagnostics();
+    updatePeakMemory();
     printOutput();
   }
 }
@@ -212,6 +221,7 @@ isFailure Solver::initialise() {
   Clock clock;
 
   start_time_ = control_.elapsed();
+  peak_memory_ = 0;
 
   kkt_.reset(new KktMatrix(model_, controls_, info_, logger_, options_));
 
@@ -231,6 +241,7 @@ isFailure Solver::initialise() {
   it_->indicators();
 
   runDiagnostics();
+  updatePeakMemory();
   printOutput();
 
   if (checkInterrupt()) return true;
@@ -524,6 +535,7 @@ void Solver::solve2x2(NewtonDir& delta, const Residuals& rhs) {
     std::vector<double> res8 = it_->residual8(rhs, res7);
 
     if (!LS_->valid_) {
+      setBaseMemory();
       info_.error = LS_->factorNE(theta_inv);
       if (info_.error) {
         logger_.printInfo("Error while factorising normal equations\n");
@@ -557,6 +569,7 @@ void Solver::solve2x2(NewtonDir& delta, const Residuals& rhs) {
   // AUGMENTED SYSTEM
   else {
     if (!LS_->valid_) {
+      setBaseMemory();
       info_.error = LS_->factorAS(theta_inv);
       if (info_.error) {
         logger_.printInfo("Error while factorising augmented system\n");
@@ -895,6 +908,7 @@ isFailure Solver::startingPoint() {
     // temp_m
 
     // factorise A*A^T
+    setBaseMemory();
     info_.error = LS_->factorNE(empty_scaling);
     if (info_.error) {
       logger_.printInfo("Error while factorising normal equations\n");
@@ -912,6 +926,7 @@ isFailure Solver::startingPoint() {
     // [ -I  A^T] [...] = [ -x]
     // [  A   0 ] [ dx] = [ b ]
 
+    setBaseMemory();
     info_.error = LS_->factorAS(empty_scaling);
     if (info_.error) {
       logger_.printInfo("Error while factorising augmented system\n");
@@ -1872,6 +1887,7 @@ isFailure Solver::initialiseLinearSolver() {
     do_switch = should_switch_to_uplooking;
 
   // Up-looking may later switch to multifrontal, so check for that too
+  setBaseMemory();
   LS_->checkMemory();
 
   if (do_switch) {
@@ -1896,12 +1912,34 @@ isSuccess Solver::switchToMultifrontal() {
   return true;
 }
 
+Int64 Solver::baseMemoryBytes() const {
+  Int64 bytes = model_.heldBytes();
+  if (it_) bytes += it_->heldBytes();
+  if (kkt_) bytes += kkt_->heldBytes();
+  return bytes;
+}
+
+Int64 Solver::heldBytes() const {
+  Int64 bytes = baseMemoryBytes();
+  if (LS_) bytes += LS_->heldBytes();
+  return bytes;
+}
+
+void Solver::setBaseMemory() {
+  if (LS_) LS_->setBaseMemory(baseMemoryBytes());
+}
+
+void Solver::updatePeakMemory() {
+  peak_memory_ = std::max(peak_memory_, heldBytes());
+}
+
 void Solver::printHeader() const {
   if (iter_ % 20 == 0) {
     logger_.print("%5s %16s %16s %10s %10s %9s", "iter", "primal obj",
                   "dual obj", "pinf", "dinf", "gap");
     if (!options_.timeless_log) logger_.print(" %7s", "time");
     if (logger_.debug(1)) {
+      if (!options_.timeless_log) logger_.print(" %6s", "mem");
       logger_.print(" %13s %13s %5s %5s %5s %17s %17s %27s", "alpha p/d",
                     "sigma af/co", "cor", "solv", "fact", "static reg p/d",
                     "min/max Theta", "(xj * zj / mu)_range_&_num");
@@ -1936,6 +1974,8 @@ void Solver::printOutput(bool reset) const {
   if (!options_.timeless_log) logger_.print(" %7.1f", control_.elapsed());
   if (logger_.debug(1) && !reset) {
     const IterationRecord& record = it_->history.back();
+    if (!options_.timeless_log)
+      logger_.print(" %6.2f", heldBytes() / (1024.0 * 1024.0 * 1024.0));
     logger_.print(
         " %6.2f %6.2f %6.2f %6.2f %5d %5d %5c %8.1e %8.1e %8.1e %8.1e %8.1e "
         "%8.1e %4d %4d %8.1e",
@@ -2008,6 +2048,14 @@ void Solver::printInfo() const {
   std::stringstream log_stream;
   log_stream << "\nRunning HiPO\n";
   log_stream << textline("Threads:") << highs::parallel::num_threads() << '\n';
+
+  if (!options_.timeless_log) {
+    log_stream << textline("Memory limit:")
+               << ((options_.memory_limit >= kHighsInf)
+                       ? "none"
+                       : memoryString(options_.memory_limit))
+               << '\n';
+  }
   logger_.print(log_stream.str().c_str());
 
   model_.print(logger_);
@@ -2017,9 +2065,12 @@ void Solver::printSummary() const {
   std::stringstream log_stream;
 
   log_stream << "\nSummary\n";
-  if (!options_.timeless_log)
+  if (!options_.timeless_log) {
     log_stream << textline("HiPO runtime:")
                << fix(control_.elapsed() - start_time_, 0, 2) << "\n";
+    log_stream << textline("HiPO memory peak:") << memoryString(peak_memory_)
+               << "\n";
+  }
 
   log_stream << textline("Status:") << statusString(info_.status) << "\n";
   log_stream << textline("Status Crossover:")

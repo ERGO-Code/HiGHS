@@ -15,14 +15,14 @@ FHsolver::~FHsolver() { data_.printTimes(*logger_); }
 void FHsolver::setRegularisation(double reg_p, double reg_d) {
   options_.reg_p = reg_p;
   options_.reg_d = reg_d;
-  static_reg_.clear();
+  memory_.static_reg.clear();
 }
 
 void FHsolver::setRegularisationEntries(const double* reg, Int n) {
   if (reg)
-    static_reg_.assign(reg, reg + n);
+    memory_.static_reg.assign(reg, reg + n);
   else
-    static_reg_.clear();
+    memory_.static_reg.clear();
 }
 
 Int FHsolver::analyse(Symbolic& S, Int n, Int nz, const Int* rows,
@@ -33,11 +33,30 @@ Int FHsolver::analyse(Symbolic& S, Int n, Int nz, const Int* rows,
 
 Int FHsolver::factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
                         const Int* ptr, const double* vals) {
-  if (!static_reg_.empty() && static_cast<Int>(static_reg_.size()) != n)
+  const std::vector<double>& static_reg = memory_.static_reg;
+  if (!static_reg.empty() && static_cast<Int>(static_reg.size()) != n)
     return kRetInvalidInput;
-  Factorise fact_obj(S, n, nz, rows, ptr, vals, static_reg_, options_, *logger_,
-                     data_, sn_columns_, &serial_stack_);
-  return fact_obj.run(N_);
+  memory_.scratch.init();
+  data_.init();
+  memory_.parallel_cliques.pool().resetPeak();
+  Factorise fact_obj(S, N_, n, nz, rows, ptr, vals, memory_, options_, *logger_,
+                     data_);
+  const Int status = fact_obj.run();
+
+  const CliquePool& pool = memory_.parallel_cliques.pool();
+  logger_->printDetailed(
+      "Memory held %s, estimate %s; clique pool: held %s, peak in use %s\n",
+      memoryString(heldBytes()).c_str(),
+      memoryString(S.memoryEstimate()).c_str(),
+      memoryString(pool.heldBytes()).c_str(),
+      memoryString(pool.peakBytes()).c_str());
+
+  return status;
+}
+
+void FHsolver::releaseReusableMemory() {
+  memory_.scratch.releaseAll();
+  memory_.parallel_cliques.releaseFree();
 }
 
 Int FHsolver::solve(double* x, Int k) const { return N_.solve(x, k); }
@@ -62,6 +81,10 @@ void FHsolver::getInfo(FHinfo& info, double zero_tol) const {
 void FHsolver::setBlockSize(Int nb) {
   if (nb > 0) options_.nb = nb;
 }
+
+void FHsolver::setMemoryLimit(double bytes) { options_.memory_limit = bytes; }
+
+void FHsolver::setBaseMemory(double bytes) { options_.base_memory = bytes; }
 
 void FHsolver::setPivoting(bool pivoting) { options_.pivoting = pivoting; }
 

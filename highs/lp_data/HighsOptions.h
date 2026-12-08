@@ -413,7 +413,8 @@ struct HighsOptionsStruct {
   HighsInt hipo_parallel_force;
   HighsInt hipo_parallel_forbid;
   bool hipo_serial_blas;
-  bool hipo_stop_if_no_memory;
+  bool hipo_limit_to_available_memory;
+  double hipo_memory_limit;
 
   // Options for PDLP solver
   HighsInt pdlp_features_off;
@@ -605,7 +606,8 @@ struct HighsOptionsStruct {
         hipo_parallel_force(0),
         hipo_parallel_forbid(0),
         hipo_serial_blas(true),
-        hipo_stop_if_no_memory(false),
+        hipo_limit_to_available_memory(false),
+        hipo_memory_limit(kHighsInf),
         pdlp_features_off(0),
         pdlp_iteration_limit(0),
         pdlp_scaling_mode(0),
@@ -1425,10 +1427,16 @@ class HighsOptions : public HighsOptionsStruct {
     records.push_back(record_int);
 
     record_bool = new OptionRecordBool(
-        "hipo_stop_if_no_memory",
-        "Stop HiPO if its predicted memory use exceeds what is available",
-        now_advanced, &hipo_stop_if_no_memory, false);
+        "hipo_limit_to_available_memory",
+        "Limit HiPO to the available memory: use a factorisation that needs "
+        "less memory, or stop, if it would use more",
+        now_advanced, &hipo_limit_to_available_memory, false);
     records.push_back(record_bool);
+
+    record_double = new OptionRecordDouble(
+        "hipo_memory_limit", "Limit on the memory used by HiPO, in GB",
+        advanced, &hipo_memory_limit, 0, kHighsInf, kHighsInf);
+    records.push_back(record_double);
 
     record_bool = new OptionRecordBool(
         "hipo_serial_blas",

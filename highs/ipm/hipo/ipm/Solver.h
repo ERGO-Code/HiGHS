@@ -54,6 +54,9 @@ class Solver {
   Logger logger_;
   double start_time_;
 
+  // largest memory held at the end of an iteration, in bytes
+  Int64 peak_memory_ = 0;
+
   // Status of ipm iterations up to pd feas solution found (potentially using
   // ipx to refine, in which case the ipx status_ipm is converted to hipo
   // status).
@@ -428,6 +431,13 @@ class Solver {
   void printOutput(bool reset = false) const;
   void printDiagnostics() const;
   void printSummary() const;
+
+  // memory held by HiPO, in bytes
+  Int64 heldBytes() const;
+  // memory held by HiPO outside the linear solver, in bytes
+  Int64 baseMemoryBytes() const;
+  void updatePeakMemory();
+  void setBaseMemory();
 
   void resetOptions();
   void reset();

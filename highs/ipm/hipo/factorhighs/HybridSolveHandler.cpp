@@ -3,50 +3,27 @@
 #include "CallAndTimeBlas.h"
 #include "DataCollector.h"
 #include "FactorHighsSettings.h"
-#include "FormatHandler.h"
 #include "Swaps.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 
 namespace hipo {
 
-HybridSolveHandler::HybridSolveHandler(
-    const Symbolic& S, const std::vector<std::vector<double>>& sn_columns,
-    const std::vector<std::vector<Int>>& swaps,
-    const std::vector<std::vector<char>>& any_swap,
-    const std::vector<std::vector<double>>& pivot_2x2, DataCollector& data,
-    const FHoptions& options)
-    : SolveHandler(S, sn_columns, data, options),
-      swaps_{swaps},
-      any_swaps_{any_swap},
-      pivot_2x2_{pivot_2x2} {
-  childrenLinkedList(S_.schedule().task_parent, first_child_, next_child_);
-
-  bool need_parallel_work =
-      options_.parallel_backward || options_.parallel_forward;
-  bool need_serial_work =
-      !options_.parallel_backward || !options_.parallel_forward;
-
-  // allocate workspace for gemv
-  if (need_parallel_work) {
-    parallel_gemv_workspace_.resize(S_.schedule().count());
-    for (Int task = 0; task < S_.schedule().count(); ++task) {
-      Int64 largest_front = 0;
-      for (Int sn : S_.schedule().sn_per_task[task]) {
-        largest_front = std::max(largest_front, S_.ptr(sn + 1) - S_.ptr(sn));
-      }
-      parallel_gemv_workspace_[task].resize(largest_front);
-    }
-  }
-  if (need_serial_work) {
-    serial_gemv_workspace_.resize(S_.largestFront());
-  }
+Int64 HybridSolveHandler::heldBytes() const {
+  return vectorBytes(task_rows_) + vectorBytes(task_vals_);
 }
 
-void HybridSolveHandler::processForwardSn(Int sn, double* x,
-                                          std::vector<double>& work, Int task,
-                                          Int end_col_in_task) const {
+HybridSolveHandler::HybridSolveHandler(
+    const Symbolic& S, const FactorStorage& factor, const FactorPivots& pivots,
+    DataCollector& data, const FHoptions& options, ScratchArena& scratch)
+    : SolveHandler(S, factor, data, options),
+      swaps_{pivots.swaps},
+      any_swaps_{pivots.any_swaps},
+      pivot_2x2_{pivots.pivot_2x2},
+      scratch_{scratch} {}
+
+void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
+                                          Int task, Int end_col_in_task) const {
   // Blas calls: dtrsv, dgemv
-  // supernode columns in format FH
 
   HIPO_CLOCK_CREATE;
   const Int nb = options_.nb;
@@ -71,8 +48,8 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x,
   // number of blocks of columns
   const Int n_blocks = (sn_size - 1) / nb + 1;
 
-  // index to access snColumns[sn]
-  Int64 SnCol_ind{};
+  // index to access factor_[sn]
+  Int64 factor_ind{};
 
   if (sn_size < nb) {
     // Fast solve
@@ -85,9 +62,9 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x,
 
     if (options_.pivoting) {
       HIPO_CLOCK_START(2);
-      any_swaps_in_block = any_swaps_[sn][0];
+      any_swaps_in_block = any_swaps_[sn_start];
       if (any_swaps_in_block) {
-        current_swaps = swaps_[sn].data();
+        current_swaps = &swaps_[sn_start];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[x_start], current_swaps, jb);
       }
@@ -97,7 +74,7 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x,
     HIPO_CLOCK_START(2);
     for (Int row = 0; row < jb; ++row) {
       for (Int col = 0; col < row; ++col) {
-        x[x_start + row] -= sn_columns_[sn][col + jb * row] * x[x_start + col];
+        x[x_start + row] -= factor_[sn][col + jb * row] * x[x_start + col];
       }
     }
 
@@ -108,19 +85,19 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x,
         if (row_to_write < end_col_in_task) {
           for (Int col = 0; col < jb; ++col) {
             x[S_.rows(start_row + row)] -=
-                sn_columns_[sn][col + jb * row] * x[x_start + col];
+                factor_[sn][col + jb * row] * x[x_start + col];
           }
         } else {
           task_rows_[task].push_back(S_.rows(start_row + row));
           task_vals_[task].push_back(0.0);
           for (Int col = 0; col < jb; ++col)
             task_vals_[task].back() +=
-                sn_columns_[sn][col + jb * row] * x[x_start + col];
+                factor_[sn][col + jb * row] * x[x_start + col];
         }
       } else {
         for (Int col = 0; col < jb; ++col) {
           x[S_.rows(start_row + row)] -=
-              sn_columns_[sn][col + jb * row] * x[x_start + col];
+              factor_[sn][col + jb * row] * x[x_start + col];
         }
       }
     }
@@ -150,9 +127,9 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x,
 
       if (options_.pivoting) {
         HIPO_CLOCK_START(2);
-        any_swaps_in_block = any_swaps_[sn][j];
+        any_swaps_in_block = any_swaps_[sn_start + j];
         if (any_swaps_in_block) {
-          current_swaps = &swaps_[sn][nb * j];
+          current_swaps = &swaps_[sn_start + nb * j];
           // apply swaps to portion of rhs that is affected
           permuteWithSwaps(&x[x_start], current_swaps, jb);
         }
@@ -160,18 +137,18 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x,
       }
 
       HIPO_CLOCK_START(2);
-      callAndTime_dtrsv('U', 'T', 'U', jb, &sn_columns_[sn][SnCol_ind], jb,
+      callAndTime_dtrsv('U', 'T', 'U', jb, &factor_[sn][factor_ind], jb,
                         &x[x_start], 1, data_);
 
-      SnCol_ind += diag_entries;
+      factor_ind += diag_entries;
 
       // temporary space for gemv
       const Int gemv_size = ldSn - nb * j - jb;
       if (gemv_size > 0) {
-        callAndTime_dgemv('T', jb, gemv_size, 1.0, &sn_columns_[sn][SnCol_ind],
-                          jb, &x[x_start], 1, 0.0, work.data(), 1, data_);
+        callAndTime_dgemv('T', jb, gemv_size, 1.0, &factor_[sn][factor_ind], jb,
+                          &x[x_start], 1, 0.0, work, 1, data_);
 
-        SnCol_ind += jb * gemv_size;
+        factor_ind += jb * gemv_size;
         HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_dense);
 
         HIPO_CLOCK_START(2);
@@ -207,10 +184,10 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x,
 void HybridSolveHandler::processForwardTask(Int task, double* x) const {
   // wait for children to complete
   highs::parallel::TaskGroup tg;
-  Int child = first_child_[task];
+  Int child = S_.schedule().first_child[task];
   while (child != -1) {
     tg.spawn([=, &x]() { processForwardTask(child, x); });
-    child = next_child_[child];
+    child = S_.schedule().next_child[child];
   }
   tg.taskWait();
 
@@ -221,7 +198,7 @@ void HybridSolveHandler::processForwardTask(Int task, double* x) const {
   Int end_col_in_task = S_.snStart(lead_sn + 1);
 
   // assembel contributions of children
-  child = first_child_[task];
+  child = S_.schedule().first_child[task];
   while (child != -1) {
     for (Int i = 0; i < static_cast<Int>(task_rows_[child].size()); ++i) {
       if (task_rows_[child][i] < end_col_in_task)
@@ -231,12 +208,13 @@ void HybridSolveHandler::processForwardTask(Int task, double* x) const {
         task_vals_[task].push_back(task_vals_[child][i]);
       }
     }
-    child = next_child_[child];
+    child = S_.schedule().next_child[child];
   }
 
+  // taken after waiting for the children
+  ScratchBuffer<double> work(scratch_, S_.largestFront());
   for (Int sn : S_.schedule().sn_per_task[task]) {
-    processForwardSn(sn, x, parallel_gemv_workspace_[task], task,
-                     end_col_in_task);
+    processForwardSn(sn, x, work.data(), task, end_col_in_task);
   }
 }
 
@@ -257,16 +235,16 @@ void HybridSolveHandler::forwardSolve(double* x) const {
     tg.taskWait();
 
   } else {
+    ScratchBuffer<double> work(scratch_, S_.largestFront());
     for (Int sn = 0; sn < S_.sn(); ++sn) {
-      processForwardSn(sn, x, serial_gemv_workspace_);
+      processForwardSn(sn, x, work.data());
     }
   }
 }
 
 void HybridSolveHandler::processBackwardSn(Int sn, double* x,
-                                           std::vector<double>& work) const {
+                                           double* work) const {
   // Blas calls: dtrsv, dgemv
-  // supernode columns in format FH
 
   HIPO_CLOCK_CREATE;
   const Int nb = options_.nb;
@@ -286,9 +264,8 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
   // number of blocks of columns
   const Int n_blocks = (sn_size - 1) / nb + 1;
 
-  // index to access snColumns[sn]
-  // initialised with the total number of entries of snColumns[sn]
-  Int64 SnCol_ind = sn_columns_[sn].size() - extra_space_frontal;
+  // index to access factor_[sn], initialised with the end of its frontal matrix
+  Int64 factor_ind = factor_.size(sn);
 
   if (sn_size < nb) {
     // Fast solve
@@ -301,9 +278,9 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
 
     if (options_.pivoting) {
       HIPO_CLOCK_START(2);
-      any_swaps_in_block = any_swaps_[sn][0];
+      any_swaps_in_block = any_swaps_[sn_start];
       if (any_swaps_in_block) {
-        current_swaps = swaps_[sn].data();
+        current_swaps = &swaps_[sn_start];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[x_start], current_swaps, jb);
       }
@@ -314,13 +291,13 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
     for (Int row = ldSn - 1; row >= jb; --row) {
       for (Int col = jb - 1; col >= 0; --col) {
         x[x_start + col] -=
-            sn_columns_[sn][col + row * jb] * x[S_.rows(start_row + row)];
+            factor_[sn][col + row * jb] * x[S_.rows(start_row + row)];
       }
     }
 
     for (Int row = jb - 1; row >= 0; --row) {
       for (Int col = row - 1; col >= 0; --col) {
-        x[x_start + col] -= sn_columns_[sn][col + row * jb] * x[x_start + row];
+        x[x_start + col] -= factor_[sn][col + row * jb] * x[x_start + row];
       }
     }
     HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_dense);
@@ -349,9 +326,9 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
 
       if (options_.pivoting) {
         HIPO_CLOCK_START(2);
-        any_swaps_in_block = any_swaps_[sn][j];
+        any_swaps_in_block = any_swaps_[sn_start + j];
         if (any_swaps_in_block) {
-          current_swaps = &swaps_[sn][nb * j];
+          current_swaps = &swaps_[sn_start + nb * j];
           // apply swaps to portion of rhs that is affected
           permuteWithSwaps(&x[x_start], current_swaps, jb);
         }
@@ -370,15 +347,15 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
         HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_sparse);
 
         HIPO_CLOCK_START(2);
-        SnCol_ind -= jb * gemv_size;
-        callAndTime_dgemv('N', jb, gemv_size, -1.0, &sn_columns_[sn][SnCol_ind],
-                          jb, work.data(), 1, 1.0, &x[x_start], 1, data_);
+        factor_ind -= jb * gemv_size;
+        callAndTime_dgemv('N', jb, gemv_size, -1.0, &factor_[sn][factor_ind],
+                          jb, work, 1, 1.0, &x[x_start], 1, data_);
         HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_dense);
       }
 
       HIPO_CLOCK_START(2);
-      SnCol_ind -= diag_entries;
-      callAndTime_dtrsv('U', 'N', 'U', jb, &sn_columns_[sn][SnCol_ind], jb,
+      factor_ind -= diag_entries;
+      callAndTime_dtrsv('U', 'N', 'U', jb, &factor_[sn][factor_ind], jb,
                         &x[x_start], 1, data_);
       HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_dense);
 
@@ -393,18 +370,22 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
 }
 
 void HybridSolveHandler::processBackwardTask(Int task, double* x) const {
-  for (auto rit = S_.schedule().sn_per_task[task].rbegin();
-       rit != S_.schedule().sn_per_task[task].rend(); ++rit) {
-    const Int sn = *rit;
-    processBackwardSn(sn, x, parallel_gemv_workspace_[task]);
+  {
+    // released before waiting for the children
+    ScratchBuffer<double> work(scratch_, S_.largestFront());
+    for (auto rit = S_.schedule().sn_per_task[task].rbegin();
+         rit != S_.schedule().sn_per_task[task].rend(); ++rit) {
+      const Int sn = *rit;
+      processBackwardSn(sn, x, work.data());
+    }
   }
 
   // wait for children to complete
   highs::parallel::TaskGroup tg;
-  Int child = first_child_[task];
+  Int child = S_.schedule().first_child[task];
   while (child != -1) {
     tg.spawn([=, &x]() { processBackwardTask(child, x); });
-    child = next_child_[child];
+    child = S_.schedule().next_child[child];
   }
   tg.taskWait();
 }
@@ -424,15 +405,14 @@ void HybridSolveHandler::backwardSolve(double* x) const {
     tg.taskWait();
 
   } else {
+    ScratchBuffer<double> work(scratch_, S_.largestFront());
     for (Int sn = S_.sn() - 1; sn >= 0; --sn) {
-      processBackwardSn(sn, x, serial_gemv_workspace_);
+      processBackwardSn(sn, x, work.data());
     }
   }
 }
 
 void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
-  // supernode columns in format FH
-
   HIPO_CLOCK_CREATE;
   const Int nb = options_.nb;
 
@@ -461,9 +441,9 @@ void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
 
     if (options_.pivoting) {
       HIPO_CLOCK_START(2);
-      any_swaps_in_block = any_swaps_[sn][j];
+      any_swaps_in_block = any_swaps_[sn_start + j];
       if (any_swaps_in_block) {
-        current_swaps = &swaps_[sn][nb * j];
+        current_swaps = &swaps_[sn_start + nb * j];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[sn_start + nb * j], current_swaps, jb);
       }
@@ -472,7 +452,7 @@ void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
 
     HIPO_CLOCK_START(2);
 
-    const double* current_2x2 = &pivot_2x2_[sn][nb * j];
+    const double* current_2x2 = &pivot_2x2_[sn_start + nb * j];
     Int step = 1;
 
     // go through columns of block
@@ -480,16 +460,15 @@ void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
       if (current_2x2[col] == 0.0) {
         // 1x1 pivots
         step = 1;
-        const double inv_d = sn_columns_[sn][diag_start + col + jb * col];
+        const double inv_d = factor_[sn][diag_start + col + jb * col];
         x[sn_start + nb * j + col] *= inv_d;
       } else {
         // 2x2 pivots
         step = 2;
 
         // inverse of 2x2 pivot
-        const double i_d1 = sn_columns_[sn][diag_start + col + jb * col];
-        const double i_d2 =
-            sn_columns_[sn][diag_start + col + 1 + jb * (col + 1)];
+        const double i_d1 = factor_[sn][diag_start + col + jb * col];
+        const double i_d2 = factor_[sn][diag_start + col + 1 + jb * (col + 1)];
         const double i_off = current_2x2[col];
 
         double x1 = x[sn_start + nb * j + col];
@@ -563,7 +542,7 @@ void HybridSolveHandler::inertia(Int& pos, Int& neg, Int& zero,
     for (Int j = 0; j < n_blocks; ++j) {
       // number of columns in the block
       const Int jb = std::min(nb, sn_size - nb * j);
-      const double* current_2x2 = &pivot_2x2_[sn][nb * j];
+      const double* current_2x2 = &pivot_2x2_[S_.snStart(sn) + nb * j];
       Int step = 1;
 
       // go through columns of block
@@ -571,7 +550,7 @@ void HybridSolveHandler::inertia(Int& pos, Int& neg, Int& zero,
         if (current_2x2[col] == 0.0) {
           // 1x1 pivots
           step = 1;
-          const double inv_d = sn_columns_[sn][diag_start + col + jb * col];
+          const double inv_d = factor_[sn][diag_start + col + jb * col];
           const double pivot = 1.0 / inv_d;
 
           if (pivot > tol)
@@ -586,9 +565,9 @@ void HybridSolveHandler::inertia(Int& pos, Int& neg, Int& zero,
           step = 2;
 
           // inverse of 2x2 pivot
-          const double i_d1 = sn_columns_[sn][diag_start + col + jb * col];
+          const double i_d1 = factor_[sn][diag_start + col + jb * col];
           const double i_d2 =
-              sn_columns_[sn][diag_start + col + 1 + jb * (col + 1)];
+              factor_[sn][diag_start + col + 1 + jb * (col + 1)];
           const double i_off = current_2x2[col];
 
           // determinant and trace of inverse

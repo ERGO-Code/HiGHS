@@ -4,10 +4,28 @@
 
 #include "Parameters.h"
 #include "ipm/IpxWrapper.h"
+#include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/factorhighs/FactorHighsSettings.h"
 #include "model/HighsHessianUtils.h"
 
 namespace hipo {
+
+static Int64 residualsBytes(const Residuals& r) {
+  return vectorBytes(r.r1) + vectorBytes(r.r2) + vectorBytes(r.r3) +
+         vectorBytes(r.r4) + vectorBytes(r.r5) + vectorBytes(r.r6);
+}
+
+Int64 Iterate::heldBytes() const {
+  return vectorBytes(x) + vectorBytes(xl) + vectorBytes(xu) + vectorBytes(y) +
+         vectorBytes(zl) + vectorBytes(zu) + residualsBytes(res) +
+         residualsBytes(ires) + residualsBytes(iabs) + vectorBytes(delta.x) +
+         vectorBytes(delta.y) + vectorBytes(delta.xl) + vectorBytes(delta.xu) +
+         vectorBytes(delta.zl) + vectorBytes(delta.zu) + vectorBytes(scaling) +
+         vectorBytes(Rp) + vectorBytes(Rd) + vectorBytes(best_x) +
+         vectorBytes(best_xl) + vectorBytes(best_xu) + vectorBytes(best_y) +
+         vectorBytes(best_zl) + vectorBytes(best_zu) +
+         vectorBytes(history.records);
+}
 
 NewtonDir::NewtonDir(Int m, Int n)
     : x(n, 0.0), y(m, 0.0), xl(n, 0.0), xu(n, 0.0), zl(n, 0.0), zu(n, 0.0) {}

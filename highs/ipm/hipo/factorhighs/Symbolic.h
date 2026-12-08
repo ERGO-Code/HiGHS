@@ -20,14 +20,17 @@ struct TreeSchedule {
   // task elimination tree, giving the tree of dependencies among tasks
   std::vector<Int> task_parent;
 
+  // linked lists of children in the task tree: first and next child of a task,
+  // -1 if none
+  std::vector<Int> first_child;
+  std::vector<Int> next_child;
+
   void clear();
   Int count() const { return task_parent.size(); }
 };
 
 // Symbolic factorisation object
 class Symbolic {
-  bool empty_ = true;
-
   // Statistics about symbolic factorisation
   Int n_{};
   Int64 nz_{};
@@ -38,7 +41,7 @@ class Symbolic {
   double critops_{};
   Int64 artificial_nz_{};
   double artificial_ops_{};
-  double serial_storage_{};
+  double memory_estimate_{};
   Int largest_front_{};
   Int largest_sn_{};
   Int sn_size_1_{};
@@ -114,40 +117,69 @@ class Symbolic {
 
   TreeSchedule schedule_solve_;
 
+  // Parity of the depth of each supernode in the elimination tree
+  // depth_parity_[sn] = 1 means that the depth is odd
+  // depth_parity_[sn] = 0 means that the depth is even
+  std::vector<HighsBool> depth_parity_{};
+
+  // Linked lists of children in the supernodal elimination tree, in forward and
+  // reverse order, used by every factorisation.
+  std::vector<Int> first_child_{};
+  std::vector<Int> next_child_{};
+  std::vector<Int> first_child_reverse_{};
+  std::vector<Int> next_child_reverse_{};
+
+  // Identifies the analyse that filled this object: distinct for every analyse
+  // in the process, 0 if there was none (the object is empty). Objects built
+  // from the symbolic factorisation can be reused while it does not change.
+  Int64 id_{};
+
   friend class Analyse;
 
  public:
   // provide const access to symbolic factorisation
-  bool empty() const { return empty_; }
-  Int64 nz() const;
-  double flops() const;
-  double spops() const;
-  double critops() const;
-  Int size() const;
-  Int sn() const;
-  double fillin() const;
-  Int rows(Int64 i) const;
-  Int64 ptr(Int i) const;
-  Int snStart(Int i) const;
-  Int snParent(Int i) const;
-  Int relindCols(Int i) const;
-  Int relindClique(Int i, Int j) const;
-  Int consecutiveSums(Int i, Int j) const;
-  Int64 cliqueBlockStart(Int sn, Int bl) const;
-  Int64 cliqueSize(Int sn) const;
-  Int64 maxStackSize() const;
-  Int largestFront() const;
-  Int depth() const;
-  double solveTreeSpeedup() const;
-  double storage() const;
-  const std::vector<Int64>& ptr() const;
-  const std::vector<Int>& iperm() const;
-  const std::vector<Int>& snParent() const;
-  const std::vector<Int>& snStart() const;
-  const std::vector<Int>& pivotSign() const;
-  const TreeSchedule& schedule() const;
+  bool empty() const { return id_ == 0; }
+  Int64 id() const { return id_; }
+  Int64 nz() const { return nz_; }
+  Int matrixNz() const { return relind_cols_.size(); }
+  double flops() const { return flops_; }
+  double spops() const { return spops_; }
+  double critops() const { return critops_; }
+  Int size() const { return n_; }
+  Int sn() const { return sn_; }
+  double fillin() const { return fillin_; }
+  Int rows(Int64 i) const { return rows_[i]; }
+  Int64 ptr(Int i) const { return ptr_[i]; }
+  Int snStart(Int i) const { return sn_start_[i]; }
+  Int snParent(Int i) const { return sn_parent_[i]; }
+  Int relindCols(Int i) const { return relind_cols_[i]; }
+  Int relindClique(Int i, Int j) const { return relind_clique_[i][j]; }
+  Int consecutiveSums(Int i, Int j) const { return consecutive_sums_[i][j]; }
+  Int64 cliqueBlockStart(Int sn, Int bl) const {
+    return clique_block_start_[sn][bl];
+  }
+  Int64 cliqueSize(Int sn) const { return clique_block_start_[sn].back(); }
+  Int64 maxStackSize() const { return max_stack_size_; }
+  Int largestFront() const { return largest_front_; }
+  Int depth() const { return tree_depth_; }
+  double solveTreeSpeedup() const { return ops_solve_ / critops_solve_; }
+  double memoryEstimate() const { return memory_estimate_; }
+  const std::vector<Int64>& ptr() const { return ptr_; }
+  const std::vector<Int>& iperm() const { return iperm_; }
+  const std::vector<Int>& snParent() const { return sn_parent_; }
+  const std::vector<Int>& snStart() const { return sn_start_; }
+  Int firstChild(Int sn) const { return first_child_[sn]; }
+  Int nextChild(Int sn) const { return next_child_[sn]; }
+  Int firstChildReverse(Int sn) const { return first_child_reverse_[sn]; }
+  Int nextChildReverse(Int sn) const { return next_child_reverse_[sn]; }
+  const std::vector<Int>& pivotSign() const { return pivot_sign_; }
+  const TreeSchedule& schedule() const { return schedule_solve_; }
+  HighsBool depthParity(Int sn) const { return depth_parity_[sn]; }
 
   void print(const Logger& logger, bool verbose = false) const;
+
+  // memory held, in bytes
+  Int64 heldBytes() const;
 };
 
 // Explanation of relative indices:

@@ -3,10 +3,24 @@
 #include "Parameters.h"
 #include "Status.h"
 #include "ipm/IpxWrapper.h"
+#include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/auxiliary/Logger.h"
 #include "model/HighsHessianUtils.h"
 
 namespace hipo {
+
+Int64 Model::heldBytes() const {
+  return vectorBytes(rhs_orig_) + vectorBytes(constraints_orig_) +
+         vectorBytes(c_) + vectorBytes(b_) + vectorBytes(lower_) +
+         vectorBytes(upper_) + vectorBytes(A_.start_) + vectorBytes(A_.p_end_) +
+         vectorBytes(A_.index_) + vectorBytes(A_.value_) +
+         vectorBytes(Q_.start_) + vectorBytes(Q_.index_) +
+         vectorBytes(Q_.value_) + vectorBytes(constraints_) +
+         vectorBytes(colscale_) + vectorBytes(rowscale_) +
+         vectorBytes(one_norm_rows_) + vectorBytes(one_norm_cols_) +
+         vectorBytes(one_norm_Q_) + vectorBytes(free_variables_) +
+         vectorBytes(best_lower_) + vectorBytes(best_upper_);
+}
 
 Int Model::init(const HighsLp& lp, const HighsHessian& Q) {
   fillInIpxData(lp, n_, m_, offset_, c_, lower_, upper_, A_.start_, A_.index_,
