@@ -2,7 +2,6 @@
 #define FACTORHIGHS_SCRATCH_ARENA_H
 
 #include <atomic>
-#include <memory>
 #include <new>
 #include <type_traits>
 #include <vector>
@@ -23,12 +22,9 @@
 namespace hipo {
 
 class ScratchArena {
-  // Memory as allocated, and base, its first kAlignment boundary; capacity and
-  // used are in bytes from base.
+  // Memory of a chunk, and the bytes in use from its start
   struct Chunk {
-    std::unique_ptr<unsigned char[]> data{};
-    unsigned char* base = nullptr;
-    Int64 capacity = 0;
+    AlignedBuffer<unsigned char> buffer{};
     Int64 used = 0;
   };
   struct Stack {
