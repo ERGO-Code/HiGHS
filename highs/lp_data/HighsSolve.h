@@ -24,10 +24,12 @@ HighsStatus solveQp(HighsQpSolverObject& solver_object,
 
 HighsStatus solveUnconstrainedLp(HighsLpSolverObject& solver_object);
 HighsStatus solveUnconstrainedMip(HighsMipSolverObject& solver_object);
-HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options, const HighsLp& lp,
-				      HighsModelStatus& model_status,
-				      HighsInfo& info, HighsSolution& solution,
-				      HighsBasis& basis);
+HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
+                                      const HighsLp& lp,
+                                      HighsModelStatus& model_status,
+                                      HighsInfo& info, HighsSolution& solution,
+                                      HighsBasis& basis,
+				      HighsTimer& timer);
 void assessExcessiveObjectiveBoundScaling(const HighsOptions& options,
                                           const HighsModel& model,
                                           HighsUserScaleData& user_scale_data);

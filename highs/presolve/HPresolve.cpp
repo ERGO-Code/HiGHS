@@ -4715,7 +4715,7 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
   // unconstrained, and should be solved as a special case
   //
   // unless it has no rows
-  assert(model->numNz());//  || model->num_row_ == 0);
+  assert(model->numNz());  //  || model->num_row_ == 0);
   auto reportReductions = [&]() {
     if (options->presolve != kHighsOffString &&
         reductionLimit < kHighsSize_tInf) {

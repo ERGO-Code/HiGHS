@@ -330,7 +330,7 @@ HighsStatus assessSemiVariables(HighsLp& lp, const HighsOptions& options,
   made_semi_variable_mods = false;
   // Unconstrained problems with semi-variables are solved directly
   const bool unconstrained = lp.numNz() == 0;
-  if (unconstrained) return  HighsStatus::kOk;
+  if (unconstrained) return HighsStatus::kOk;
 
   HighsStatus return_status = HighsStatus::kOk;
   if (!lp.integrality_.size()) return return_status;
@@ -407,13 +407,13 @@ HighsStatus assessSemiVariables(HighsLp& lp, const HighsOptions& options,
     }
   }
   if (num_inconsistent_semi) {
-    highsLogUser(
-        options.log_options, HighsLogType::kWarning,
-        "%" HIGHSINT_FORMAT
-        " semi-continuous/integer variable%s %s inconsistent bounds "
-        "so are fixed at zero\n",
-        num_inconsistent_semi, highsIntToPlural(num_inconsistent_semi).c_str(),
-	highsIntToHave(num_inconsistent_semi).c_str());
+    highsLogUser(options.log_options, HighsLogType::kWarning,
+                 "%" HIGHSINT_FORMAT
+                 " semi-continuous/integer variable%s %s inconsistent bounds "
+                 "so are fixed at zero\n",
+                 num_inconsistent_semi,
+                 highsIntToPlural(num_inconsistent_semi).c_str(),
+                 highsIntToHave(num_inconsistent_semi).c_str());
     return_status = HighsStatus::kWarning;
   }
   if (num_non_semi) {
@@ -421,7 +421,8 @@ HighsStatus assessSemiVariables(HighsLp& lp, const HighsOptions& options,
                  "%" HIGHSINT_FORMAT
                  " semi-continuous/integer variable%s %s zero lower bound "
                  "so are continuous/integer\n",
-                 num_non_semi, highsIntToPlural(num_non_semi).c_str(), highsIntToHave(num_non_semi).c_str());
+                 num_non_semi, highsIntToPlural(num_non_semi).c_str(),
+                 highsIntToHave(num_non_semi).c_str());
     return_status = HighsStatus::kWarning;
   }
   if (!num_non_continuous_variables) {
@@ -436,8 +437,10 @@ HighsStatus assessSemiVariables(HighsLp& lp, const HighsOptions& options,
                  "%" HIGHSINT_FORMAT
                  " semi-continuous/integer variable%s %s upper bound "
                  "exceeding %g that can be tightened to %g > %g*lower)\n",
-                 num_tightened_upper, highsIntToPlural(num_tightened_upper).c_str(), highsIntToHave(num_tightened_upper).c_str(), kMaxSemiVariableUpper,
-                 kMaxSemiVariableUpper, kLowerBoundMu);
+                 num_tightened_upper,
+                 highsIntToPlural(num_tightened_upper).c_str(),
+                 highsIntToHave(num_tightened_upper).c_str(),
+                 kMaxSemiVariableUpper, kMaxSemiVariableUpper, kLowerBoundMu);
     return_status = HighsStatus::kWarning;
     if (has_illegal_bounds) {
       // Don't apply upper bound tightenings if there are illegal bounds
@@ -496,7 +499,8 @@ HighsStatus assessSemiVariables(HighsLp& lp, const HighsOptions& options,
         options.log_options, HighsLogType::kError,
         "%" HIGHSINT_FORMAT
         " semi-continuous/integer variable%s %s negative lower bound\n",
-        num_illegal_lower, highsIntToPlural(num_illegal_lower).c_str(), highsIntToHave(num_illegal_lower).c_str());
+        num_illegal_lower, highsIntToPlural(num_illegal_lower).c_str(),
+        highsIntToHave(num_illegal_lower).c_str());
     return_status = HighsStatus::kError;
   }
   if (num_illegal_upper) {
@@ -505,7 +509,8 @@ HighsStatus assessSemiVariables(HighsLp& lp, const HighsOptions& options,
         "%" HIGHSINT_FORMAT
         " semi-continuous/integer variable%s %s upper bound "
         "exceeding %g that cannot be modified due to large lower bound\n",
-        num_illegal_upper, highsIntToPlural(num_illegal_upper).c_str(), highsIntToHave(num_illegal_upper).c_str(),kMaxSemiVariableUpper);
+        num_illegal_upper, highsIntToPlural(num_illegal_upper).c_str(),
+        highsIntToHave(num_illegal_upper).c_str(), kMaxSemiVariableUpper);
     return_status = HighsStatus::kError;
   }
   made_semi_variable_mods =
