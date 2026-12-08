@@ -723,7 +723,7 @@ void FactorHighsSolver::setParallelBeforeSymbolic() {
                           parallel_order_NE_default);
 
   const bool parallel_order_AS_default = true;
-  options_.chooseParallel(ParallelTechnique::kOrderNE,
+  options_.chooseParallel(ParallelTechnique::kOrderAS,
                           parallel_order_AS_default);
 
   const double A_nz_per_col = (double)model_.A().numNz() / model_.A().num_col_;
