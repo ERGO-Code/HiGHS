@@ -724,8 +724,8 @@ TEST_CASE("IP-infeasible-unbounded", "[highs_test_mip_solver]") {
   lp.num_row_ = 0;
   lp.col_cost_ = {-1, 0};
   lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
-   // Add a trivially feasible row so that MIP is not solved as
-   // unconstrained, hence the
+  // Add a trivially feasible row so that MIP is not solved as
+  // unconstrained, hence the
   // presolve on/off difference is exposed
   lp.num_row_ = 1;
   lp.row_lower_ = {0};
@@ -733,7 +733,7 @@ TEST_CASE("IP-infeasible-unbounded", "[highs_test_mip_solver]") {
   lp.a_matrix_.start_ = {0, 1, 2};
   lp.a_matrix_.index_ = {0, 0};
   lp.a_matrix_.value_ = {1, 1};
- 
+
   highs.setOptionValue("presolve", kHighsOffString);
   for (HighsInt k = 0; k < 2; k++) {
     for (HighsInt l = 0; l < 2; l++) {

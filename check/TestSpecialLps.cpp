@@ -670,24 +670,27 @@ void unconstrained(Highs& h) {
       }
       h.changeColsIntegrality(0, lp.num_col_ - 1, integrality.data());
     }
-    if (dev_run) highsPrintStringAsHeading(semi_string + model_str +
-                              " optimal as minimization");
+    if (dev_run)
+      highsPrintStringAsHeading(semi_string + model_str +
+                                " optimal as minimization");
     h.clearSolver();
     REQUIRE(h.run() == HighsStatus::kOk);
     logSolution();
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
     REQUIRE(h.getObjectiveValue() == mimimzation_optimal_objective_value);
 
-    if (dev_run) highsPrintStringAsHeading(semi_string + model_str +
-                              " unbounded as maximization");
+    if (dev_run)
+      highsPrintStringAsHeading(semi_string + model_str +
+                                " unbounded as maximization");
     h.clearSolver();
     REQUIRE(h.changeObjectiveSense(ObjSense::kMaximize) == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
     logSolution();
     REQUIRE(h.getModelStatus() == HighsModelStatus::kUnbounded);
 
-    if (dev_run) highsPrintStringAsHeading(semi_string + model_str +
-                              " optimal as maximization");
+    if (dev_run)
+      highsPrintStringAsHeading(semi_string + model_str +
+                                " optimal as maximization");
     h.clearSolver();
     REQUIRE(h.changeColCost(0, -1) == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
@@ -695,8 +698,9 @@ void unconstrained(Highs& h) {
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
     REQUIRE(h.getObjectiveValue() == maximzation_optimal_objective_value);
 
-    if (dev_run) highsPrintStringAsHeading(semi_string + model_str +
-                              " infeasible as maximization");
+    if (dev_run)
+      highsPrintStringAsHeading(semi_string + model_str +
+                                " infeasible as maximization");
     h.clearSolver();
     REQUIRE(h.changeColBounds(0, 4, 1) == HighsStatus::kOk);
     REQUIRE(h.setBasis() == HighsStatus::kOk);
@@ -715,18 +719,18 @@ void unconstrained(Highs& h) {
   lp.row_lower_ = {-1};
   lp.row_upper_ = {1};
   lp.a_matrix_.start_ = {0, 0, 0};
-   REQUIRE(h.passModel(lp) == HighsStatus::kOk);
-  
-   if (dev_run) highsPrintStringAsHeading("Feasible as LP");
+  REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+
+  if (dev_run) highsPrintStringAsHeading("Feasible as LP");
   REQUIRE(h.run() == HighsStatus::kOk);
-    logSolution();
+  logSolution();
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
   REQUIRE(h.getObjectiveValue() == -1.25);
 
-  
   if (dev_run) highsPrintStringAsHeading("Feasible as MIP");
   h.clearSolver();
-  REQUIRE(h.changeColIntegrality(1, HighsVarType::kInteger) == HighsStatus::kOk);
+  REQUIRE(h.changeColIntegrality(1, HighsVarType::kInteger) ==
+          HighsStatus::kOk);
   REQUIRE(h.run() == HighsStatus::kOk);
   logSolution();
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
@@ -868,8 +872,10 @@ TEST_CASE("issue-3893", "[highs_test_special_lps]") {
     h.clear();
     h.setOptionValue("output_flag", dev_run);
     // Set up the LP in the issue
-    if (dev_run) highsPrintStringAsHeading(
-        model_str + " with one column and one (infeasible) empty row" + k_str);
+    if (dev_run)
+      highsPrintStringAsHeading(
+          model_str + " with one column and one (infeasible) empty row" +
+          k_str);
     // Only a MIP on the first pass
     h.addVar(0.0, 1.0);
     if (mip_test) h.changeColIntegrality(0, HighsVarType::kInteger);
@@ -878,22 +884,25 @@ TEST_CASE("issue-3893", "[highs_test_special_lps]") {
     REQUIRE(h.run() == HighsStatus::kOk);
     REQUIRE(h.getModelStatus() == HighsModelStatus::kInfeasible);
 
-    if (dev_run) highsPrintStringAsHeading(
-        model_str + " with one column and one (feasible) empty row" + k_str);
+    if (dev_run)
+      highsPrintStringAsHeading(
+          model_str + " with one column and one (feasible) empty row" + k_str);
     REQUIRE(h.changeRowBounds(0, -1, 1) == HighsStatus::kOk);
     h.clearSolver();
     REQUIRE(h.run() == HighsStatus::kOk);
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
 
-    if (dev_run) highsPrintStringAsHeading(
-        model_str + " with no column and one (feasible) empty row" + k_str);
+    if (dev_run)
+      highsPrintStringAsHeading(
+          model_str + " with no column and one (feasible) empty row" + k_str);
     REQUIRE(h.deleteCols(0, 0) == HighsStatus::kOk);
     h.clearSolver();
     REQUIRE(h.run() == HighsStatus::kOk);
     REQUIRE(h.getModelStatus() == HighsModelStatus::kModelEmpty);
 
-    if (dev_run) highsPrintStringAsHeading(model_str + " with one column and no row" +
-                              k_str);
+    if (dev_run)
+      highsPrintStringAsHeading(model_str + " with one column and no row" +
+                                k_str);
     REQUIRE(h.deleteRows(0, 0) == HighsStatus::kOk);
     h.addVar(0.0, 1.0);
     if (mip_test) h.changeColIntegrality(0, HighsVarType::kInteger);

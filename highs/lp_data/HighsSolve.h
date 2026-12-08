@@ -28,8 +28,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
                                       const HighsLp& lp,
                                       HighsModelStatus& model_status,
                                       HighsInfo& info, HighsSolution& solution,
-                                      HighsBasis& basis,
-				      HighsTimer& timer);
+                                      HighsBasis& basis, HighsTimer& timer);
 void assessExcessiveObjectiveBoundScaling(const HighsOptions& options,
                                           const HighsModel& model,
                                           HighsUserScaleData& user_scale_data);

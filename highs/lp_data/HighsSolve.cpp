@@ -313,8 +313,8 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
 HighsStatus solveUnconstrainedLp(HighsLpSolverObject& solver_object) {
   return (solveUnconstrainedHighsLp(
       solver_object.options_, solver_object.lp_, solver_object.model_status_,
-      solver_object.highs_info_, solver_object.solution_,
-      solver_object.basis_, solver_object.timer_));
+      solver_object.highs_info_, solver_object.solution_, solver_object.basis_,
+      solver_object.timer_));
 }
 
 // Solves an unconstrained MIP without scaling, setting HighsSolution
@@ -323,7 +323,8 @@ HighsStatus solveUnconstrainedMip(HighsMipSolverObject& solver_object) {
   HighsBasis basis;
   return (solveUnconstrainedHighsLp(
       solver_object.options_, solver_object.lp_, solver_object.model_status_,
-      solver_object.highs_info_, solver_object.solution_, basis, solver_object.timer_));
+      solver_object.highs_info_, solver_object.solution_, basis,
+      solver_object.timer_));
 }
 
 // Solves an unconstrained HighsLp instance without scaling, setting
@@ -332,8 +333,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
                                       const HighsLp& lp,
                                       HighsModelStatus& model_status,
                                       HighsInfo& info, HighsSolution& solution,
-                                      HighsBasis& basis,
-				      HighsTimer& timer) {
+                                      HighsBasis& basis, HighsTimer& timer) {
   // Aliase to model status and solution parameters
   resetModelStatusAndHighsInfo(model_status, info);
 
@@ -623,40 +623,39 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     // Log the result as if obtained using the MIP solver
     const HighsLogOptions& log_options = options.log_options;
     const std::string solution_status =
-      info.primal_solution_status == kSolutionStatusFeasible ?
-      "feasible" : "infeasible";
+        info.primal_solution_status == kSolutionStatusFeasible ? "feasible"
+                                                               : "infeasible";
     highsLogUser(log_options, HighsLogType::kInfo, "\nSolving report\n");
     if (lp.model_name_.length())
-      highsLogUser(log_options, HighsLogType::kInfo,
-		   "  Model             %s\n",
-		   lp.model_name_.c_str());
-    highsLogUser(log_options, HighsLogType::kInfo,
-		 "  Status            %s\n",
-		 utilModelStatusToString(model_status).c_str());
+      highsLogUser(log_options, HighsLogType::kInfo, "  Model             %s\n",
+                   lp.model_name_.c_str());
+    highsLogUser(log_options, HighsLogType::kInfo, "  Status            %s\n",
+                 utilModelStatusToString(model_status).c_str());
     highsLogUser(log_options, HighsLogType::kInfo,
                  "  Primal bound      %.12g\n"
                  "  Dual bound        %.12g\n"
                  "  Gap               %g\n",
-                 info.objective_function_value, info.mip_dual_bound, info.mip_gap);
-    highsLogUser(log_options, HighsLogType::kInfo,
-		 "  P-D integral      %.2f\n",
-		 info.primal_dual_integral);
-    highsLogUser(log_options, HighsLogType::kInfo,
-		 "  Solution status   %s\n", solution_status.c_str());
+                 info.objective_function_value, info.mip_dual_bound,
+                 info.mip_gap);
+    highsLogUser(log_options, HighsLogType::kInfo, "  P-D integral      %.2f\n",
+                 info.primal_dual_integral);
+    highsLogUser(log_options, HighsLogType::kInfo, "  Solution status   %s\n",
+                 solution_status.c_str());
     highsLogUser(log_options, HighsLogType::kInfo,
                  "                    %.12g (objective)\n",
                  info.objective_function_value);
     if (info.max_primal_infeasibility)
-      highsLogUser(log_options, HighsLogType::kInfo,
-                   "                    %.12g (variable/constraint bound violation)\n",
-                   info.max_primal_infeasibility);
+      highsLogUser(
+          log_options, HighsLogType::kInfo,
+          "                    %.12g (variable/constraint bound violation)\n",
+          info.max_primal_infeasibility);
     if (info.max_integrality_violation)
       highsLogUser(log_options, HighsLogType::kInfo,
                    "                    %.12g (integrality violation)\n",
                    info.max_integrality_violation);
     total += timer.read();
-    highsLogUser(log_options, HighsLogType::kInfo,
-                 "  Timing            %.2f\n", total);
+    highsLogUser(log_options, HighsLogType::kInfo, "  Timing            %.2f\n",
+                 total);
   }
   return HighsStatus::kOk;
 }
