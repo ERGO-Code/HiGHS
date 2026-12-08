@@ -13,7 +13,7 @@
 // - 0: no timing
 // - 1: timing of analyse, factorise and solve, by category
 // - 2: also timing of each BLAS call (considerably slower)
-#define HIPO_TIMING_LEVEL 1
+#define HIPO_TIMING_LEVEL 0
 
 // ===========================================================================
 // PARAMETERS

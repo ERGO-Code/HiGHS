@@ -1,5 +1,6 @@
 #include "Model.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "Parameters.h"
@@ -63,27 +64,64 @@ Int Model::init(const HighsLp& lp, const HighsHessian& Q) {
 
 void Model::nzBounds() {
   // compute lower and upper bounds for the number of nonzeros in normal
-  // equations.
-  std::vector<HighsBool> mark(m_, false);
-  NE_nz_lb_ = A_.num_row_;
-  NE_nz_ub_ = A_.num_row_;
-  for (Int col = 0; col < A_.num_col_; ++col) {
-    Int64 used = 0;
-    Int64 unused = 0;
+  // equations, lower triangle with diagonal.
+  const Int m = A_.num_row_;
+  const Int n = A_.num_col_;
+
+  // Lower bound from one pass over the columns in the given order: a pair is
+  // certainly new if at least one of its rows has not been seen before.
+  auto pass_lb = [&](const std::vector<Int>& order) {
+    std::vector<HighsBool> mark(m, false);
+    Int64 lb = m;
+    for (const Int col : order) {
+      Int64 used = 0;
+      Int64 unused = 0;
+      for (Int el = A_.start_[col]; el < A_.start_[col + 1]; ++el) {
+        const Int row = A_.index_[el];
+        if (mark[row])
+          ++used;
+        else {
+          mark[row] = true;
+          ++unused;
+        }
+      }
+      lb += unused * (unused - 1) / 2 + used * unused;
+    }
+    return lb;
+  };
+
+  std::vector<Int> order(n);
+  for (Int col = 0; col < n; ++col) order[col] = col;
+  const Int64 lb_pass = pass_lb(order);
+
+  // same pass with the densest columns first
+  std::sort(order.begin(), order.end(), [&](Int a, Int b) {
+    return A_.start_[a + 1] - A_.start_[a] > A_.start_[b + 1] - A_.start_[b];
+  });
+  const Int64 lb_sorted = pass_lb(order);
+
+  // Per row: row i has between max_c (k_c-1) and min(m-1, sum_c (k_c-1))
+  // neighbours, over the columns c containing i.
+  std::vector<Int64> row_max(m, 0);
+  std::vector<Int64> row_sum(m, 0);
+  for (Int col = 0; col < n; ++col) {
+    const Int64 k = A_.start_[col + 1] - A_.start_[col];
     for (Int el = A_.start_[col]; el < A_.start_[col + 1]; ++el) {
       const Int row = A_.index_[el];
-      if (mark[row])
-        ++used;
-      else {
-        mark[row] = true;
-        ++unused;
-      }
+      row_max[row] = std::max(row_max[row], k - 1);
+      row_sum[row] += k - 1;
     }
-
-    NE_nz_ub_ += (used + unused) * (used + unused - 1) / 2;
-    NE_nz_lb_ += unused * (unused - 1) / 2 + used * unused;
   }
-  NE_nz_ub_ = std::min(NE_nz_ub_, (Int64)A_.num_row_ * (A_.num_row_ + 1) / 2);
+  Int64 sum_max = 0;
+  Int64 sum_capped = 0;
+  for (Int row = 0; row < m; ++row) {
+    sum_max += row_max[row];
+    sum_capped += std::min(row_sum[row], (Int64)m - 1);
+  }
+  const Int64 lb_row = m + (sum_max + 1) / 2;
+
+  NE_nz_lb_ = std::max({lb_pass, lb_sorted, lb_row});
+  NE_nz_ub_ = m + sum_capped / 2;
 
   AS_nz_ = A_.numNz() + A_.num_row_ + (qp() ? Q_.numNz() : A_.num_col_);
 }
