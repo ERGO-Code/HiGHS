@@ -630,47 +630,66 @@ void unconstrained(Highs& h) {
   lp.a_matrix_.start_ = {0, 0, 0};
   lp.a_matrix_.format_ = MatrixFormat::kColwise;
   std::vector<HighsVarType> integrality;
+
+  auto logSolution = [&]() {
+    printf("Costs: ");
+    for (HighsInt iCol = 0; iCol < h.getLp().num_col_; iCol++)
+      printf("%g%s", h.getLp().col_cost_[iCol], iCol < h.getLp().num_col_-1 ? ", " : "");
+    printf("\n");
+    h.writeSolution("", 1);
+  };
+
   for (HighsInt k = 0; k < 4; k++) {
     const bool mip_test = k < 3;
     const std::string model_str = mip_test ? "MIP" : "LP";
     std::string semi_string = "";
     REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    double mimimzation_optimal_objective_value = 1;
+    double maximzation_optimal_objective_value = -6;
     if (mip_test) {
       if (k == 0) {
 	integrality.assign(lp.num_col_, HighsVarType::kInteger);
       } else if (k == 1) {
 	integrality.assign(lp.num_col_, HighsVarType::kSemiContinuous);
-	semi_string = " semi-continuous";
+	semi_string = "Semi-continuous ";
+	 mimimzation_optimal_objective_value = -3;
+	 maximzation_optimal_objective_value = 0;
       } else {
 	integrality.assign(lp.num_col_, HighsVarType::kSemiInteger);
-	semi_string = " semi-integer";
+	semi_string = "Semi-integer ";
+	 mimimzation_optimal_objective_value = -3;
+	 maximzation_optimal_objective_value = 0;
       }
       h.changeColsIntegrality(0, lp.num_col_-1, integrality.data());
     }
-    highsPrintStringAsHeading(model_str + " optimal as minimization");
+    highsPrintStringAsHeading(semi_string + model_str + " optimal as minimization");
     h.clearSolver();
     REQUIRE(h.run() == HighsStatus::kOk);
+    logSolution();
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
-    REQUIRE(h.getObjectiveValue() == 1);
+    REQUIRE(h.getObjectiveValue() == mimimzation_optimal_objective_value);
 
-    highsPrintStringAsHeading(model_str + " unbounded as maximization");
+    highsPrintStringAsHeading(semi_string + model_str + " unbounded as maximization");
     h.clearSolver();
     REQUIRE(h.changeObjectiveSense(ObjSense::kMaximize) == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
+    logSolution();
     REQUIRE(h.getModelStatus() == HighsModelStatus::kUnbounded);
   
-    highsPrintStringAsHeading(model_str + " optimal as maximization");
+    highsPrintStringAsHeading(semi_string + model_str + " optimal as maximization");
     h.clearSolver();
     REQUIRE(h.changeColCost(0, -1) == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
+    logSolution();
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
-    REQUIRE(h.getObjectiveValue() == -6);
+    REQUIRE(h.getObjectiveValue() == maximzation_optimal_objective_value);
 
-    highsPrintStringAsHeading(model_str + " infeasible as maximization");
+    highsPrintStringAsHeading(semi_string + model_str + " infeasible as maximization");
     h.clearSolver();
     REQUIRE(h.changeColBounds(0, 4, 1) == HighsStatus::kOk);
     REQUIRE(h.setBasis() == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
+    logSolution();
     REQUIRE(h.getModelStatus() == HighsModelStatus::kInfeasible);
   }
   h.resetThreadScheduler(true);
