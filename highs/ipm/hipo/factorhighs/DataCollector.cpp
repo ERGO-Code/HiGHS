@@ -3,6 +3,7 @@
 #include <cassert>
 #include <chrono>
 #include <string>
+#include <vector>
 
 #include "FactorHighsSettings.h"
 #include "ipm/hipo/auxiliary/Logger.h"
@@ -72,123 +73,113 @@ void DataCollector::endScope() {
 #endif
 }
 
-void DataCollector::printTimes(const Logger& logger) const {
 #if HIPO_TIMING_LEVEL >= 1
 
+struct Line {
+  TimeItems item;
+  const char* name;
+};
+
+// thread time of the orderings and of the symbolic analyses, which may run
+// concurrently
+const std::vector<Line> kAnalyseLines = {
+    {kTimeAnalyseAmd, "Ordering AMD"},
+    {kTimeAnalyseMetis, "Ordering METIS"},
+    {kTimeAnalyseRcm, "Ordering RCM"},
+    {kTimeAnalyseSetup, "Setup"},
+    {kTimeAnalyseTree, "Tree"},
+    {kTimeAnalyseCount, "Counts"},
+    {kTimeAnalyseSn, "Supernodes"},
+    {kTimeAnalyseReorder, "Reorder"},
+    {kTimeAnalysePattern, "Sn sparsity pattern"},
+    {kTimeAnalyseRelInd, "Relative indices"},
+    {kTimeAnalyseOther, "Other"},
+};
+
+const std::vector<Line> kFactoriseLines = {
+    {kTimeFactorisePrepare, "Prepare"},
+    {kTimeFactoriseAssembleOriginal, "Assemble original"},
+    {kTimeFactoriseAssembleChildrenFrontal, "Assemble children in F"},
+    {kTimeFactoriseAssembleChildrenClique, "Assemble children in C"},
+    {kTimeFactoriseDiagonal, "Diagonal blocks"},
+    {kTimeFactoriseRowSolve, "Solve rows"},
+    {kTimeFactoriseUpdateFrontal, "Update frontal"},
+    {kTimeFactoriseUpdateSchur, "Update Schur"},
+    {kTimeFactoriseOther, "Other work"},
+    {kTimeFactoriseWaitTree, "Wait for tree tasks"},
+    {kTimeFactoriseWaitNode, "Wait for front tasks"},
+};
+
+const std::vector<Line> kSolveLines = {
+    {kTimeSolvePermute, "Permute"},
+    {kTimeSolveDense, "Dense"},
+    {kTimeSolveSparse, "Sparse"},
+    {kTimeSolveSwap, "Swaps"},
+    {kTimeSolveOther, "Other work"},
+    {kTimeSolveWaitTree, "Wait for tree tasks"},
+};
+
+#if HIPO_TIMING_LEVEL >= 2
+const std::vector<Line> kBlasLines = {
+    {kTimeBlas_gemv, "gemv"},
+    {kTimeBlas_trsv, "trsv"},
+    {kTimeBlas_trsm, "trsm"},
+    {kTimeBlas_gemm, "gemm"},
+};
+#endif
+
+void printPhase(std::stringstream& log_stream, const char* name,
+                const std::vector<Line>& lines,
+                const std::vector<double>& times, Int threads,
+                Int wall_item = -1, const std::vector<Int>* calls = nullptr) {
+  double counted = 0.0;
+  for (const Line& line : lines) counted += times[line.item];
+  const bool wall = wall_item >= 0;
+  const double total = wall ? threads * times[wall_item] : counted;
+
+  log_stream << "----------------------------------------------------\n";
+  log_stream << textline(name) << "    " << fix(total, 8, 4);
+  if (wall) log_stream << " (" << threads << " threads)";
+  log_stream << '\n';
+
+  auto print_line = [&](const char* line_name, double time) {
+    log_stream << "    " << textline(line_name) << fix(time, 8, 4) << " ("
+               << fix(time / total * 100, 4, 1) << "%)";
+  };
+  for (const Line& line : lines) {
+    print_line(line.name, times[line.item]);
+    if (calls)
+      log_stream << " in " << integer((*calls)[line.item - kTimeBlasStart], 10)
+                 << " calls";
+    log_stream << '\n';
+  }
+  if (wall) {
+    print_line("Idle", total - counted);
+    log_stream << '\n';
+  }
+}
+
+#endif
+
+void DataCollector::printTimes(const Logger& logger) const {
+#if HIPO_TIMING_LEVEL >= 1
   std::vector<double> times(kTimeSize, 0.0);
   std::vector<Int> blas_calls(kBlasItems, 0);
   for (const Slot& slot : slots_) {
     for (Int i = 0; i < kTimeSize; ++i) times[i] += slot.times[i];
     for (Int i = 0; i < kBlasItems; ++i) blas_calls[i] += slot.blas_calls[i];
   }
+  const Int threads = slots_.size();
 
   std::stringstream log_stream;
-
-  // a phase: its total, then its lines with their share of the total, with
-  // all the times in one column
-  struct Line {
-    TimeItems item;
-    const char* name;
-  };
-  auto print_total = [&](const char* name, double total,
-                         const std::string& note = "") {
-    log_stream << "----------------------------------------------------\n";
-    log_stream << textline(name) << "    " << fix(total, 8, 4) << note << '\n';
-  };
-  auto print_line = [&](const char* name, double time, double total,
-                        const std::string& note = "") {
-    log_stream << "    " << textline(name) << fix(time, 8, 4) << " ("
-               << fix(time / total * 100, 4, 1) << "%)" << note << '\n';
-  };
-
-  {
-    // thread time of the orderings and of the symbolic analyses, which may run
-    // concurrently
-    const Line lines[] = {
-        {kTimeAnalyseAmd, "Ordering AMD"},
-        {kTimeAnalyseMetis, "Ordering METIS"},
-        {kTimeAnalyseRcm, "Ordering RCM"},
-        {kTimeAnalyseSetup, "Setup"},
-        {kTimeAnalyseTree, "Tree"},
-        {kTimeAnalyseCount, "Counts"},
-        {kTimeAnalyseSn, "Supernodes"},
-        {kTimeAnalyseReorder, "Reorder"},
-        {kTimeAnalysePattern, "Sn sparsity pattern"},
-        {kTimeAnalyseRelInd, "Relative indices"},
-        {kTimeAnalyseOther, "Other"},
-    };
-    double total = 0.0;
-    for (const Line& line : lines) total += times[line.item];
-    print_total("Analyse thread time", total);
-    for (const Line& line : lines)
-      print_line(line.name, times[line.item], total);
-  }
-
-  {
-    // thread time by category, as a share of threads x wall time; the time of
-    // the threads in no category is idle
-    const Line lines[] = {
-        {kTimeFactorisePrepare, "Prepare"},
-        {kTimeFactoriseAssembleOriginal, "Assemble original"},
-        {kTimeFactoriseAssembleChildrenFrontal, "Assemble children in F"},
-        {kTimeFactoriseAssembleChildrenClique, "Assemble children in C"},
-        {kTimeFactoriseDiagonal, "Diagonal blocks"},
-        {kTimeFactoriseRowSolve, "Solve rows"},
-        {kTimeFactoriseUpdateFrontal, "Update frontal"},
-        {kTimeFactoriseUpdateSchur, "Update Schur"},
-        {kTimeFactoriseOther, "Other work"},
-        {kTimeFactoriseWaitTree, "Wait for tree tasks"},
-        {kTimeFactoriseWaitNode, "Wait for front tasks"},
-    };
-    const double total = slots_.size() * times[kTimeFactoriseWall];
-    print_total("Factorise thread time", total,
-                " (" + std::to_string(slots_.size()) + " threads)");
-    double counted = 0.0;
-    for (const Line& line : lines) {
-      counted += times[line.item];
-      print_line(line.name, times[line.item], total);
-    }
-    print_line("Idle", total - counted, total);
-  }
-
-  {
-    // as for the factorisation
-    const Line lines[] = {
-        {kTimeSolvePermute, "Permute"},
-        {kTimeSolveDense, "Dense"},
-        {kTimeSolveSparse, "Sparse"},
-        {kTimeSolveSwap, "Swaps"},
-        {kTimeSolveOther, "Other work"},
-        {kTimeSolveWaitTree, "Wait for tree tasks"},
-    };
-    const double total = slots_.size() * times[kTimeSolveWall];
-    print_total("Solve thread time", total,
-                " (" + std::to_string(slots_.size()) + " threads)");
-    double counted = 0.0;
-    for (const Line& line : lines) {
-      counted += times[line.item];
-      print_line(line.name, times[line.item], total);
-    }
-    print_line("Idle", total - counted, total);
-  }
-
+  printPhase(log_stream, "Analyse thread time", kAnalyseLines, times, threads);
+  printPhase(log_stream, "Factorise thread time", kFactoriseLines, times,
+             threads, kTimeFactoriseWall);
+  printPhase(log_stream, "Solve thread time", kSolveLines, times, threads,
+             kTimeSolveWall);
 #if HIPO_TIMING_LEVEL >= 2
-  {
-    const Line lines[] = {
-        {kTimeBlas_gemv, "gemv"},
-        {kTimeBlas_trsv, "trsv"},
-        {kTimeBlas_trsm, "trsm"},
-        {kTimeBlas_gemm, "gemm"},
-    };
-    double total = 0.0;
-    for (const Line& line : lines) total += times[line.item];
-    print_total("BLAS thread time", total);
-    for (const Line& line : lines) {
-      const Int calls = blas_calls[line.item - kTimeBlasStart];
-      print_line(line.name, times[line.item], total,
-                 " in " + integer(calls, 10) + " calls");
-    }
-  }
+  printPhase(log_stream, "BLAS thread time", kBlasLines, times, threads, -1,
+             &blas_calls);
 #endif
   log_stream << "----------------------------------------------------\n";
 
