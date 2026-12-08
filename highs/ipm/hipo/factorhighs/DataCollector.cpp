@@ -95,9 +95,10 @@ void DataCollector::printTimes(const Logger& logger) const {
     log_stream << "----------------------------------------------------\n";
     log_stream << textline(name) << "    " << fix(total, 8, 4) << note << '\n';
   };
-  auto print_line = [&](const char* name, double time, double total) {
+  auto print_line = [&](const char* name, double time, double total,
+                        const std::string& note = "") {
     log_stream << "    " << textline(name) << fix(time, 8, 4) << " ("
-               << fix(time / total * 100, 4, 1) << "%)\n";
+               << fix(time / total * 100, 4, 1) << "%)" << note << '\n';
   };
 
   {
@@ -151,50 +152,45 @@ void DataCollector::printTimes(const Logger& logger) const {
   }
 
   {
-    // dense, sparse and swap are parts of Solve
+    // as for the factorisation
     const Line lines[] = {
-        {kTimeSolvePrepare, "Prepare"},
-        {kTimeSolveSolve, "Solve"},
-        {kTimeSolveSolve_dense, "  dense"},
-        {kTimeSolveSolve_sparse, "  sparse"},
-        {kTimeSolveSolve_swap, "  swap"},
+        {kTimeSolvePermute, "Permute"},
+        {kTimeSolveDense, "Dense"},
+        {kTimeSolveSparse, "Sparse"},
+        {kTimeSolveSwap, "Swaps"},
+        {kTimeSolveOther, "Other work"},
+        {kTimeSolveWaitTree, "Wait for tree tasks"},
     };
-    const double total = times[kTimeSolvePrepare] + times[kTimeSolveSolve];
-    print_total("Solve thread time", total);
-    for (const Line& line : lines)
+    const double total = slots_.size() * times[kTimeSolveWall];
+    print_total("Solve thread time", total,
+                " (" + std::to_string(slots_.size()) + " threads)");
+    double counted = 0.0;
+    for (const Line& line : lines) {
+      counted += times[line.item];
       print_line(line.name, times[line.item], total);
+    }
+    print_line("Idle", total - counted, total);
   }
-  log_stream << "----------------------------------------------------\n";
 
 #if HIPO_TIMING_LEVEL >= 2
-
-  double total_blas_time = times[kTimeBlas_gemv] + times[kTimeBlas_trsv] +
-                           times[kTimeBlas_trsm] + times[kTimeBlas_gemm];
-
-  log_stream << "BLAS time               \t" << fix(total_blas_time, 8, 4)
-             << '\n';
-  log_stream << "\tgemv:           \t" << fix(times[kTimeBlas_gemv], 8, 4)
-             << " (" << fix(times[kTimeBlas_gemv] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls[kTimeBlas_gemv - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\ttrsv:           \t" << fix(times[kTimeBlas_trsv], 8, 4)
-             << " (" << fix(times[kTimeBlas_trsv] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls[kTimeBlas_trsv - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\ttrsm:           \t" << fix(times[kTimeBlas_trsm], 8, 4)
-             << " (" << fix(times[kTimeBlas_trsm] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls[kTimeBlas_trsm - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\tgemm:           \t" << fix(times[kTimeBlas_gemm], 8, 4)
-             << " (" << fix(times[kTimeBlas_gemm] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls[kTimeBlas_gemm - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "----------------------------------------------------\n";
+  {
+    const Line lines[] = {
+        {kTimeBlas_gemv, "gemv"},
+        {kTimeBlas_trsv, "trsv"},
+        {kTimeBlas_trsm, "trsm"},
+        {kTimeBlas_gemm, "gemm"},
+    };
+    double total = 0.0;
+    for (const Line& line : lines) total += times[line.item];
+    print_total("BLAS thread time", total);
+    for (const Line& line : lines) {
+      const Int calls = blas_calls[line.item - kTimeBlasStart];
+      print_line(line.name, times[line.item], total,
+                 " in " + integer(calls, 10) + " calls");
+    }
+  }
 #endif
+  log_stream << "----------------------------------------------------\n";
 
   logger.print("%s", log_stream.str().c_str());
 #endif
