@@ -433,7 +433,7 @@ void Factorise::processTreeParallel() {
 Int Factorise::run() {
   if (invalid_input_) return kRetInvalidInput;
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_1;
   HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
 
   // The outputs reuse the memory of the previous factorisation. The values are
@@ -480,7 +480,7 @@ Int Factorise::run() {
 
   if (Int status = num_.prepare()) return status;
 
-  HIPO_CLOCK_STOP(1, data_, kTimeFactorise);
+  HIPO_CLOCK_STOP(1, data_, kTimeFactoriseWall);
 
   return kRetOk;
 }

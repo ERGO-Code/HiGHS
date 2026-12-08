@@ -12,7 +12,7 @@ namespace hipo {
 
 // DataCollector collects times and numbers of BLAS calls during analyse,
 // factorise and solve, for debugging. They are collected only if
-// HIPO_TIMING_LEVEL > 0 at compile time; otherwise the functions are empty and
+// HIPO_TIMING_LEVEL >= 1 at compile time; otherwise the functions are empty and
 // there is no performance hit. Each thread sums into its own slot, without
 // locks; the slots are added up when printing.
 
@@ -28,7 +28,7 @@ class DataCollector {
   struct Slot {
     double times[kTimeSize]{};
     Int blas_calls[kBlasItems]{};
-#if HIPO_TIMING_LEVEL >= 2
+#if HIPO_TIMING_LEVEL >= 1
     TimeItems scopes[kMaxScopes];
     Int depth = 0;
     double last = 0.0;
@@ -59,7 +59,7 @@ class DataCollector {
   void printTimes(const Logger& logger) const;
 };
 
-#if HIPO_TIMING_LEVEL >= 2
+#if HIPO_TIMING_LEVEL >= 1
 class TimeScope {
   DataCollector& data_;
 
@@ -74,13 +74,13 @@ class TimeScope {
 #endif
 
 // Time scopes, for the thread time of the factorisation by category. Below
-// TIMING_LEVEL 2 they expand to nothing.
+// TIMING_LEVEL 1 they expand to nothing.
 // - HIPO_TIME_SCOPE(data, item) opens a scope until the end of the block.
 // - HIPO_TIME_BEGIN(data, item) and HIPO_TIME_END(data) open and close one,
 //   where a block does not fit; every path must close it.
 #define HIPO_TIME_CONCAT_(a, b) a##b
 #define HIPO_TIME_CONCAT(a, b) HIPO_TIME_CONCAT_(a, b)
-#if HIPO_TIMING_LEVEL >= 2
+#if HIPO_TIMING_LEVEL >= 1
 #define HIPO_TIME_SCOPE(data, item) \
   hipo::TimeScope HIPO_TIME_CONCAT(hipo_time_scope_, __LINE__)((data), (item))
 #define HIPO_TIME_BEGIN(data, item) (data).beginScope(item)

@@ -70,30 +70,29 @@ Int Numeric::solve(double* x) const {
   // scratch_ is set whenever SH_ is; it must have a stack for each thread
   if (!SH_ || !scratch_->matchesThreads()) return kRetGeneric;
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_1;
 
   const std::vector<Int>& iperm = S_->iperm();
   const Int n = iperm.size();
   ScratchBuffer<double> y(*scratch_, n);
 
   // permute rhs
-  HIPO_CLOCK_START(2);
+  HIPO_CLOCK_START(1);
   for (Int i = 0; i < n; ++i) y[iperm[i]] = x[i];
-  HIPO_CLOCK_STOP(2, *data_, kTimeSolvePrepare);
+  HIPO_CLOCK_STOP(1, *data_, kTimeSolvePrepare);
 
   // solve
-  HIPO_CLOCK_START(2);
+  HIPO_CLOCK_START(1);
   SH_->forwardSolve(y.data());
   SH_->diagSolve(y.data());
   SH_->backwardSolve(y.data());
-  HIPO_CLOCK_STOP(2, *data_, kTimeSolveSolve);
+  HIPO_CLOCK_STOP(1, *data_, kTimeSolveSolve);
 
   // unpermute solution
-  HIPO_CLOCK_START(2);
+  HIPO_CLOCK_START(1);
   for (Int i = 0; i < n; ++i) x[i] = y[iperm[i]];
-  HIPO_CLOCK_STOP(2, *data_, kTimeSolvePrepare);
+  HIPO_CLOCK_STOP(1, *data_, kTimeSolvePrepare);
 
-  HIPO_CLOCK_STOP(1, *data_, kTimeSolve);
   return kRetOk;
 }
 

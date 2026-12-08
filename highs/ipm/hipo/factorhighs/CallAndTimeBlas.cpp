@@ -20,18 +20,18 @@ namespace hipo {
 void callAndTime_dgemv(char trans, Int m, Int n, double alpha, const double* A,
                        Int lda, const double* x, Int incx, double beta,
                        double* y, Int incy, DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
+  HIPO_CLOCK_CREATE_2;
   HighsExtras::blas::dgemv(CblasColMajor, TRANS(trans), m, n, alpha, A, lda, x,
                            incx, beta, y, incy);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_gemv);
+  HIPO_CLOCK_STOP(2, data, kTimeBlas_gemv);
 }
 
 void callAndTime_dtrsv(char uplo, char trans, char diag, Int n, const double* A,
                        Int lda, double* x, Int incx, DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
+  HIPO_CLOCK_CREATE_2;
   HighsExtras::blas::dtrsv(CblasColMajor, UPLO(uplo), TRANS(trans), DIAG(diag),
                            n, A, lda, x, incx);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_trsv);
+  HIPO_CLOCK_STOP(2, data, kTimeBlas_trsv);
 }
 
 // level 3
@@ -40,19 +40,19 @@ void callAndTime_dgemm(char transa, char transb, Int m, Int n, Int k,
                        double alpha, const double* A, Int lda, const double* B,
                        Int ldb, double beta, double* C, Int ldc,
                        DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
+  HIPO_CLOCK_CREATE_2;
   HighsExtras::blas::dgemm(CblasColMajor, TRANS(transa), TRANS(transb), m, n, k,
                            alpha, A, lda, B, ldb, beta, C, ldc);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_gemm);
+  HIPO_CLOCK_STOP(2, data, kTimeBlas_gemm);
 }
 
 void callAndTime_dtrsm(char side, char uplo, char trans, char diag, Int m,
                        Int n, double alpha, const double* A, Int lda, double* B,
                        Int ldb, DataCollector& data) {
-  HIPO_CLOCK_CREATE_3;
+  HIPO_CLOCK_CREATE_2;
   HighsExtras::blas::dtrsm(CblasColMajor, SIDE(side), UPLO(uplo), TRANS(trans),
                            DIAG(diag), m, n, alpha, A, lda, B, ldb);
-  HIPO_CLOCK_STOP(3, data, kTimeBlas_trsm);
+  HIPO_CLOCK_STOP(2, data, kTimeBlas_trsm);
 }
 
 }  // namespace hipo

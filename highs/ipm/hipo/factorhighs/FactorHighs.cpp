@@ -27,7 +27,9 @@ void FHsolver::setRegularisationEntries(const double* reg, Int n) {
 
 Int FHsolver::analyse(Symbolic& S, Int n, Int nz, const Int* rows,
                       const Int* ptr, const Int* signs, const Int* perm) {
+  HIPO_TIME_BEGIN(data_, kTimeAnalyseSetup);
   Analyse an_obj(n, nz, rows, ptr, signs, options_, *logger_, data_, perm);
+  HIPO_TIME_END(data_);
   return an_obj.run(S);
 }
 
@@ -105,7 +107,7 @@ void FHsolver::setLogger(const Logger* logger, bool to_console) {
   else
     logger_ = to_console ? &Logger::console() : &Logger::silent();
 
-#if HIPO_TIMING_LEVEL > 0
+#if HIPO_TIMING_LEVEL >= 1
   logger_->printw("Running in debug mode: COLLECTING EXPENSIVE TIMING DATA\n");
 #endif
 }
@@ -152,6 +154,7 @@ static Int getFull(Int n, Int nz, const Int* rows, const Int* ptr,
 
 Int FHsolver::reorderMetis(Int n, Int nz, const Int* rows, const Int* ptr,
                            Int* perm, bool full_matrix_0, Int seed) const {
+  HIPO_TIME_SCOPE(data_, kTimeAnalyseMetis);
   const Int *full_ptr, *full_rows;
   std::vector<Int> full_ptr_v, full_rows_v;
   if (full_matrix_0) {
@@ -188,6 +191,7 @@ Int FHsolver::reorderMetis(Int n, Int nz, const Int* rows, const Int* ptr,
 
 Int FHsolver::reorderAmd(Int n, Int nz, const Int* rows, const Int* ptr,
                          Int* perm, bool full_matrix_0) const {
+  HIPO_TIME_SCOPE(data_, kTimeAnalyseAmd);
   const Int *full_ptr, *full_rows;
   std::vector<Int> full_ptr_v, full_rows_v;
   if (full_matrix_0) {
@@ -220,6 +224,7 @@ Int FHsolver::reorderAmd(Int n, Int nz, const Int* rows, const Int* ptr,
 
 Int FHsolver::reorderRcm(Int n, Int nz, const Int* rows, const Int* ptr,
                          Int* perm, bool full_matrix_0) const {
+  HIPO_TIME_SCOPE(data_, kTimeAnalyseRcm);
   const Int *full_ptr, *full_rows;
   std::vector<Int> full_ptr_v, full_rows_v;
   if (full_matrix_0) {

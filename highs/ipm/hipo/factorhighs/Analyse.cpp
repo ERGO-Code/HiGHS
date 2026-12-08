@@ -1530,36 +1530,38 @@ Int Analyse::run(Symbolic& S) {
   if (!ready_) return kRetGeneric;
   if (n_ == 0) return kRetOk;
 
-  HIPO_CLOCK_CREATE;
+  // time outside the inner scopes goes to Other
+  HIPO_TIME_SCOPE(data_, kTimeAnalyseOther);
 
-  HIPO_CLOCK_START(2);
-  permute(iperm_);
-  eTree();
-  postorder();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseTree);
-
-  HIPO_CLOCK_START(2);
-  colCount();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseCount);
-
-  HIPO_CLOCK_START(2);
-  fundamentalSupernodes();
-  relaxSupernodes();
-  afterRelaxSn();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseSn);
-
-  HIPO_CLOCK_START(2);
-  reorderChildren();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseReorder);
-
-  HIPO_CLOCK_START(2);
-  snPattern();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalysePattern);
-
-  HIPO_CLOCK_START(2);
-  relativeIndCols();
-  relativeIndClique();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseRelInd);
+  {
+    HIPO_TIME_SCOPE(data_, kTimeAnalyseTree);
+    permute(iperm_);
+    eTree();
+    postorder();
+  }
+  {
+    HIPO_TIME_SCOPE(data_, kTimeAnalyseCount);
+    colCount();
+  }
+  {
+    HIPO_TIME_SCOPE(data_, kTimeAnalyseSn);
+    fundamentalSupernodes();
+    relaxSupernodes();
+    afterRelaxSn();
+  }
+  {
+    HIPO_TIME_SCOPE(data_, kTimeAnalyseReorder);
+    reorderChildren();
+  }
+  {
+    HIPO_TIME_SCOPE(data_, kTimeAnalysePattern);
+    snPattern();
+  }
+  {
+    HIPO_TIME_SCOPE(data_, kTimeAnalyseRelInd);
+    relativeIndCols();
+    relativeIndClique();
+  }
 
   computeCriticalPath();
   computeStackSize();
@@ -1631,8 +1633,6 @@ Int Analyse::run(Symbolic& S) {
   reverseLinkedList(S.first_child_reverse_, S.next_child_reverse_);
 
   S.id_ = newSymbolicId();
-
-  HIPO_CLOCK_STOP(1, data_, kTimeAnalyse);
 
   return kRetOk;
 }

@@ -93,9 +93,8 @@ are read from the input.
 namespace hipo {
 
 class FHsolver {
-  // Never nullptr. Not owned by FHsolver.
   const Logger* logger_ = &Logger::silent();
-  DataCollector data_;
+  mutable DataCollector data_;
   Numeric N_;
 
  public:

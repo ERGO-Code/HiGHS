@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <string>
 
 #include "FactorHighsSettings.h"
 #include "ipm/hipo/auxiliary/Logger.h"
@@ -10,7 +11,7 @@
 namespace hipo {
 
 void DataCollector::init() {
-#if HIPO_TIMING_LEVEL > 0
+#if HIPO_TIMING_LEVEL >= 1
   // Without a task executor, everything runs on the calling thread.
   HighsSplitDeque* deque = HighsTaskExecutor::getThisWorkerDeque();
   const Int threads = deque ? deque->getNumWorkers() : 1;
@@ -26,17 +27,17 @@ DataCollector::Slot& DataCollector::thisSlot() {
 }
 
 void DataCollector::sumTime(TimeItems i, double t) {
-#if HIPO_TIMING_LEVEL > 0
+#if HIPO_TIMING_LEVEL >= 1
   Slot& slot = thisSlot();
   slot.times[i] += t;
-#if HIPO_TIMING_LEVEL >= 3
+#if HIPO_TIMING_LEVEL >= 2
   if (i >= kTimeBlasStart && i <= kTimeBlasEnd)
     ++slot.blas_calls[i - kTimeBlasStart];
 #endif
 #endif
 }
 
-#if HIPO_TIMING_LEVEL >= 2
+#if HIPO_TIMING_LEVEL >= 1
 static double secondsNow() {
   return std::chrono::duration<double>(
              std::chrono::steady_clock::now().time_since_epoch())
@@ -45,7 +46,7 @@ static double secondsNow() {
 #endif
 
 void DataCollector::beginScope(TimeItems i) {
-#if HIPO_TIMING_LEVEL >= 2
+#if HIPO_TIMING_LEVEL >= 1
   Slot& slot = thisSlot();
   const double t = secondsNow();
   if (slot.depth > 0 && slot.depth <= kMaxScopes)
@@ -60,7 +61,7 @@ void DataCollector::beginScope(TimeItems i) {
 }
 
 void DataCollector::endScope() {
-#if HIPO_TIMING_LEVEL >= 2
+#if HIPO_TIMING_LEVEL >= 1
   Slot& slot = thisSlot();
   const double t = secondsNow();
   assert(slot.depth > 0);
@@ -83,52 +84,48 @@ void DataCollector::printTimes(const Logger& logger) const {
 
   std::stringstream log_stream;
 
-  log_stream << "----------------------------------------------------\n";
-  log_stream << "Analyse time            \t" << fix(times[kTimeAnalyse], 8, 4)
-             << '\n';
+  // a phase: its total, then its lines with their share of the total, with
+  // all the times in one column
+  struct Line {
+    TimeItems item;
+    const char* name;
+  };
+  auto print_total = [&](const char* name, double total,
+                         const std::string& note = "") {
+    log_stream << "----------------------------------------------------\n";
+    log_stream << textline(name) << "    " << fix(total, 8, 4) << note << '\n';
+  };
+  auto print_line = [&](const char* name, double time, double total) {
+    log_stream << "    " << textline(name) << fix(time, 8, 4) << " ("
+               << fix(time / total * 100, 4, 1) << "%)\n";
+  };
 
-#if HIPO_TIMING_LEVEL >= 2
+  {
+    // thread time of the orderings and of the symbolic analyses, which may run
+    // concurrently
+    const Line lines[] = {
+        {kTimeAnalyseAmd, "Ordering AMD"},
+        {kTimeAnalyseMetis, "Ordering METIS"},
+        {kTimeAnalyseRcm, "Ordering RCM"},
+        {kTimeAnalyseSetup, "Setup"},
+        {kTimeAnalyseTree, "Tree"},
+        {kTimeAnalyseCount, "Counts"},
+        {kTimeAnalyseSn, "Supernodes"},
+        {kTimeAnalyseReorder, "Reorder"},
+        {kTimeAnalysePattern, "Sn sparsity pattern"},
+        {kTimeAnalyseRelInd, "Relative indices"},
+        {kTimeAnalyseOther, "Other"},
+    };
+    double total = 0.0;
+    for (const Line& line : lines) total += times[line.item];
+    print_total("Analyse thread time", total);
+    for (const Line& line : lines)
+      print_line(line.name, times[line.item], total);
+  }
 
-  log_stream << "\tTree:                   "
-             << fix(times[kTimeAnalyseTree], 8, 4) << " ("
-             << fix(times[kTimeAnalyseTree] / times[kTimeAnalyse] * 100, 4, 1)
-             << "%)\n";
-  log_stream << "\tCounts:                 "
-             << fix(times[kTimeAnalyseCount], 8, 4) << " ("
-             << fix(times[kTimeAnalyseCount] / times[kTimeAnalyse] * 100, 4, 1)
-             << "%)\n";
-  log_stream << "\tSupernodes:             " << fix(times[kTimeAnalyseSn], 8, 4)
-             << " ("
-             << fix(times[kTimeAnalyseSn] / times[kTimeAnalyse] * 100, 4, 1)
-             << "%)\n";
-  log_stream << "\tReorder:                "
-             << fix(times[kTimeAnalyseReorder], 8, 4) << " ("
-             << fix(times[kTimeAnalyseReorder] / times[kTimeAnalyse] * 100, 4,
-                    1)
-             << "%)\n";
-  log_stream << "\tSn sparsity pattern:    "
-             << fix(times[kTimeAnalysePattern], 8, 4) << " ("
-             << fix(times[kTimeAnalysePattern] / times[kTimeAnalyse] * 100, 4,
-                    1)
-             << "%)\n";
-  log_stream << "\tRelative indices:       "
-             << fix(times[kTimeAnalyseRelInd], 8, 4) << " ("
-             << fix(times[kTimeAnalyseRelInd] / times[kTimeAnalyse] * 100, 4, 1)
-             << "%)\n";
-#endif
-
-  log_stream << "----------------------------------------------------\n";
-  log_stream << "Factorise time          \t" << fix(times[kTimeFactorise], 8, 4)
-             << "\n";
-
-#if HIPO_TIMING_LEVEL >= 2
   {
     // thread time by category, as a share of threads x wall time; the time of
     // the threads in no category is idle
-    struct Line {
-      TimeItems item;
-      const char* name;
-    };
     const Line lines[] = {
         {kTimeFactorisePrepare, "Prepare"},
         {kTimeFactoriseAssembleOriginal, "Assemble original"},
@@ -142,44 +139,34 @@ void DataCollector::printTimes(const Logger& logger) const {
         {kTimeFactoriseWaitTree, "Wait for tree tasks"},
         {kTimeFactoriseWaitNode, "Wait for front tasks"},
     };
-    const double threads = slots_.size();
-    const double total = threads * times[kTimeFactorise];
-    log_stream << "\tThreads " << integer(slots_.size(), 0) << ", thread time "
-               << fix(total, 0, 4) << '\n';
+    const double total = slots_.size() * times[kTimeFactoriseWall];
+    print_total("Factorise thread time", total,
+                " (" + std::to_string(slots_.size()) + " threads)");
     double counted = 0.0;
     for (const Line& line : lines) {
       counted += times[line.item];
-      log_stream << "\t" << textline(line.name) << fix(times[line.item], 8, 4)
-                 << " (" << fix(times[line.item] / total * 100, 4, 1) << "%)\n";
+      print_line(line.name, times[line.item], total);
     }
-    log_stream << "\t" << textline("Idle") << fix(total - counted, 8, 4) << " ("
-               << fix((total - counted) / total * 100, 4, 1) << "%)\n";
+    print_line("Idle", total - counted, total);
   }
-#endif
 
+  {
+    // dense, sparse and swap are parts of Solve
+    const Line lines[] = {
+        {kTimeSolvePrepare, "Prepare"},
+        {kTimeSolveSolve, "Solve"},
+        {kTimeSolveSolve_dense, "  dense"},
+        {kTimeSolveSolve_sparse, "  sparse"},
+        {kTimeSolveSolve_swap, "  swap"},
+    };
+    const double total = times[kTimeSolvePrepare] + times[kTimeSolveSolve];
+    print_total("Solve thread time", total);
+    for (const Line& line : lines)
+      print_line(line.name, times[line.item], total);
+  }
   log_stream << "----------------------------------------------------\n";
-  log_stream << "Solve time              \t" << fix(times[kTimeSolve], 8, 4)
-             << "\n";
 
 #if HIPO_TIMING_LEVEL >= 2
-  log_stream << "\tPrepare solve:          "
-             << fix(times[kTimeSolvePrepare], 8, 4) << " ("
-             << fix(times[kTimeSolvePrepare] / times[kTimeSolve] * 100, 4, 1)
-             << "%)\n";
-  log_stream << "\tSolve:                  "
-             << fix(times[kTimeSolveSolve], 8, 4) << " ("
-             << fix(times[kTimeSolveSolve] / times[kTimeSolve] * 100, 4, 1)
-             << "%)\n";
-  log_stream << "\t\tdense:          "
-             << fix(times[kTimeSolveSolve_dense], 8, 4) << "\n";
-  log_stream << "\t\tsparse:         "
-             << fix(times[kTimeSolveSolve_sparse], 8, 4) << "\n";
-  log_stream << "\t\tswap:           " << fix(times[kTimeSolveSolve_swap], 8, 4)
-             << "\n";
-#endif
-  log_stream << "----------------------------------------------------\n";
-
-#if HIPO_TIMING_LEVEL >= 3
 
   double total_blas_time = times[kTimeBlas_gemv] + times[kTimeBlas_trsv] +
                            times[kTimeBlas_trsm] + times[kTimeBlas_gemm];
