@@ -109,6 +109,8 @@ if(BUILD_SHARED_EXTRAS_LIB)
       set(highs_extras_rpath "@loader_path")
     else()
       set(highs_extras_rpath "$ORIGIN")
+      # Don't export the symbols of static libraries linked in, e.g. OpenBLAS
+      target_link_options(highs_extras PRIVATE "LINKER:--exclude-libs,ALL")
     endif()
 
     set_target_properties(highs_extras PROPERTIES

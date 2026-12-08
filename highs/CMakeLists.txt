@@ -190,6 +190,10 @@ else()
     # PUBLIC: propagate link dependency in the highs library, so that 
     # consumers don't need to explicitly link against highs_extras
     target_link_libraries(highs PUBLIC highs_extras)
+    if(UNIX AND NOT APPLE)
+      # Don't export the symbols of static libraries linked in, e.g. OpenBLAS
+      target_link_options(highs PRIVATE "LINKER:--exclude-libs,ALL")
+    endif()
   endif()
 
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})

@@ -370,6 +370,9 @@ function(highs_configure_blas)
 
         # Exclude components not used by HiGHS
         set(ONLY_CBLAS ON CACHE BOOL "" FORCE)
+        # Since 0.3.31 cblas_?gemm on ARM64/POWER/RISCV64 forwards to the Fortran
+        # ?gemv_, which ONLY_CBLAS leaves out unless NOFORTRAN skips f_check
+        set(NOFORTRAN ON CACHE BOOL "" FORCE)
         set(NO_LAPACK ON CACHE BOOL "" FORCE)
         set(NO_LAPACKE ON CACHE BOOL "" FORCE)
         set(NO_COMPLEX ON CACHE BOOL "" FORCE)
