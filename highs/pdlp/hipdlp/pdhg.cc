@@ -836,9 +836,12 @@ bool PDLPSolver::runConvergenceCheck(size_t iter, std::vector<double>& output_x,
     current_converged = checkConvergenceGpu(
         iter, d_x_current_, d_y_current_, d_ax_current_, d_aty_current_,
         current_results, "[L-GPU]", d_dSlackPos_, d_dSlackNeg_, false);
-    average_converged = checkConvergenceGpu(
-        iter, d_x_avg_, d_y_avg_, d_ax_avg_, d_aty_avg_, average_results,
-        "[A-GPU]", d_dSlackPosAvg_, d_dSlackNegAvg_, false);
+    // As on the CPU, Halpern keeps no average iterate. Its sums are never
+    // reset, so checking them would read uninitialised device memory.
+    if (!params_.use_halpern_restart)
+      average_converged = checkConvergenceGpu(
+          iter, d_x_avg_, d_y_avg_, d_ax_avg_, d_aty_avg_, average_results,
+          "[A-GPU]", d_dSlackPosAvg_, d_dSlackNegAvg_, false);
   }
 
 #else
@@ -868,12 +871,15 @@ bool PDLPSolver::runConvergenceCheck(size_t iter, std::vector<double>& output_x,
 
     // Copy result to output vectors
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
-    double* src_x = prefer_avg ? d_x_avg_
-                               : (params_.use_halpern_restart ? d_pdhg_primal_
-                                                              : d_x_current_);
-    double* src_y = prefer_avg ? d_y_avg_
-                               : (params_.use_halpern_restart ? d_pdhg_dual_
-                                                              : d_y_current_);
+    // The Halpern PDHG iterate only exists once an iteration has run, as in
+    // the convergence check above. Before that, the solution is the current
+    // iterate.
+    const bool use_pdhg =
+        params_.use_halpern_restart && d_pdhg_primal_ != nullptr && iter > 0;
+    double* src_x =
+        prefer_avg ? d_x_avg_ : (use_pdhg ? d_pdhg_primal_ : d_x_current_);
+    double* src_y =
+        prefer_avg ? d_y_avg_ : (use_pdhg ? d_pdhg_dual_ : d_y_current_);
     double* src_sp = prefer_avg ? d_dSlackPosAvg_ : d_dSlackPos_;
     double* src_sn = prefer_avg ? d_dSlackNegAvg_ : d_dSlackNeg_;
 
@@ -2733,6 +2739,15 @@ void PDLPSolver::linalgGpuAx(const double* d_x_in, double* d_ax_out) {
   double alpha = 1.0;
   double beta = 0.0;
 
+  // Without nonzeros the product is zero. rocSPARSE rejects an SpMV on an
+  // empty matrix (e.g. once all the free rows are removed), so set it here.
+  if (a_nnz_ == 0) {
+    if (a_num_rows_ > 0)
+      GPU_CHECK(gpuMemsetAsync(d_ax_out, 0, a_num_rows_ * sizeof(double),
+                               gpu_stream_));
+    return;
+  }
+
   // The buffer is sized and allocated once in setupGpu(): allocating here
   // would be illegal inside the graph capture of the main loop.
   GPU_SPARSE_CHECK(gpuSparseSetDnVecValues(vec_x_desc_, (void*)d_x_in));
@@ -2747,6 +2762,14 @@ void PDLPSolver::linalgGpuATy(const double* d_y_in, double* d_aty_out) {
   // aTy = 1.0 * A^T * y + 0.0 * aty
   double alpha = 1.0;
   double beta = 0.0;
+
+  // Same as linalgGpuAx for an empty matrix.
+  if (a_nnz_ == 0) {
+    if (a_num_cols_ > 0)
+      GPU_CHECK(gpuMemsetAsync(d_aty_out, 0, a_num_cols_ * sizeof(double),
+                               gpu_stream_));
+    return;
+  }
 
   // Same as linalgGpuAx: the buffer comes from setupGpu().
   GPU_SPARSE_CHECK(gpuSparseSetDnVecValues(vec_y_desc_, (void*)d_y_in));
