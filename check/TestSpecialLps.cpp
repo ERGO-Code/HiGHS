@@ -646,6 +646,8 @@ void unconstrained(Highs& h) {
     REQUIRE(h.passModel(lp) == HighsStatus::kOk);
     double mimimzation_optimal_objective_value = 1;
     double maximzation_optimal_objective_value = -6;
+    HighsModelStatus maximization_infeasible_model_status = HighsModelStatus::kInfeasible;
+    
     if (mip_test) {
       if (k == 0) {
 	integrality.assign(lp.num_col_, HighsVarType::kInteger);
@@ -654,11 +656,14 @@ void unconstrained(Highs& h) {
 	semi_string = "Semi-continuous ";
 	 mimimzation_optimal_objective_value = -3;
 	 maximzation_optimal_objective_value = 0;
+	 // Semi-variables can be zero, making the problem feasible
+	 maximization_infeasible_model_status = HighsModelStatus::kOptimal;
       } else {
 	integrality.assign(lp.num_col_, HighsVarType::kSemiInteger);
 	semi_string = "Semi-integer ";
 	 mimimzation_optimal_objective_value = -3;
 	 maximzation_optimal_objective_value = 0;
+	 maximization_infeasible_model_status = HighsModelStatus::kOptimal;
       }
       h.changeColsIntegrality(0, lp.num_col_-1, integrality.data());
     }
@@ -690,7 +695,7 @@ void unconstrained(Highs& h) {
     REQUIRE(h.setBasis() == HighsStatus::kOk);
     REQUIRE(h.run() == HighsStatus::kOk);
     logSolution();
-    REQUIRE(h.getModelStatus() == HighsModelStatus::kInfeasible);
+    REQUIRE(h.getModelStatus() == maximization_infeasible_model_status);
   }
   h.resetThreadScheduler(true);
 }
