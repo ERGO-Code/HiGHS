@@ -742,8 +742,13 @@ void HighsImplications::rebuild(HighsInt ncols,
           HighsInt newImplCol = orig2reducedcol[implCol];
           if (newImplCol == -1 ||
               !mipsolver.mipdata_->postSolveStack.isColLinearlyTransformable(
-                  newImplCol))
+                  newImplCol)) {
             return;
+          }
+          if (mipsolver.isColIntegral(newImplCol)) {
+            impl.lb = std::ceil(impl.lb - mipsolver.mipdata_->feastol);
+            impl.ub = std::floor(impl.ub + mipsolver.mipdata_->feastol);
+          }
           addImplication(ImplIdx{newi, val}, newImplCol, impl);
         });
       }
