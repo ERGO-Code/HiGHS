@@ -261,11 +261,16 @@ TEST_CASE("semi-variable-file", "[highs_test_semi_variables]") {
 TEST_CASE("semi-variable-inconsistent-bounds", "[highs_test_semi_variables]") {
   HighsLp lp;
   lp.num_col_ = 1;
-  lp.num_row_ = 0;
+  lp.num_row_ = 1;
   lp.col_cost_ = {1};
   lp.col_lower_ = {1};
   lp.col_upper_ = {-1};
-  lp.a_matrix_.start_ = {0, 0};
+  lp.row_lower_ = {-1};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.start_ = {0, 1};
+  lp.a_matrix_.index_ = {0};
+  lp.a_matrix_.value_ = {1};
+  
   lp.integrality_ = {semi_continuous};
   Highs highs;
   //  highs.setOptionValue("output_flag", dev_run);
