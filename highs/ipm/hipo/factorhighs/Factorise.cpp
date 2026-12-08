@@ -375,8 +375,7 @@ void Factorise::processGroup(Int group) {
 
 bool Factorise::exceedsMemoryLimit(Int64 extra_bytes) const {
   if (FH_opt_.memory_limit >= kHighsInf) return false;
-  return FH_opt_.base_memory + num_.heldBytes() + memory_.heldBytes() +
-             extra_bytes >
+  return num_.heldBytes() + memory_.heldBytes() + extra_bytes >
          FH_opt_.memory_limit;
 }
 

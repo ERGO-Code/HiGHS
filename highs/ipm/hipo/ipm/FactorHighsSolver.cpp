@@ -17,20 +17,19 @@ namespace hipo {
 FactorHighsSolver::FactorHighsSolver(KktMatrix& kkt, Options& options,
                                      const Model& model,
                                      const SolverControls& controls, Info& info,
-                                     IterationHistory& history,
-                                     const Logger& logger,
+                                     Iterate& it, const Logger& logger,
                                      const Control& control)
     : FH_{},
       kkt_{kkt},
       controls_{controls},
       info_{info},
-      history_{history},
+      history_{it.history},
+      it_{it},
       logger_{logger},
       model_{model},
       options_{options},
       control_{control} {
   FH_.setBlockSize(options.block_size);
-  FH_.setMemoryLimit(options.memory_limit);
   FH_.setLogger(&logger);
   // Stop the ordering and factorisation if the time limit is reached. Only the
   // time limit is checked, since the callback may run on a worker thread and
@@ -103,6 +102,9 @@ Int FactorHighsSolver::analyseNE(Symbolic& S) {
 
 Int FactorHighsSolver::factorise(const Int* rows, const Int* ptr,
                                  const double* vals) {
+  // the factorisation may use what the rest of HiPO leaves of the limit
+  FH_.setMemoryLimit(options_.memory_limit - baseBytes());
+
   Int status = FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), rows, ptr, vals);
 
   // If the factorisation ran out of memory with parallel tree, retry with
@@ -261,7 +263,7 @@ void FactorHighsSolver::checkMemory() {
   // use, so stop now if even that, with the rest of the memory of HiPO, is
   // above the limit set by the user
   const double estimate = kkt_.S.memoryEstimate();
-  const double base = base_memory_;
+  const double base = baseBytes();
   if (base + estimate > options_.memory_limit) {
     logger_.printw(
         "HiPO requires an estimated %.1f GB, above the memory limit of %.1f "
@@ -295,7 +297,6 @@ void FactorHighsSolver::checkMemory() {
   // to make the limit cover all of HiPO, as the one set by the user. It is
   // stored in the options, so that a later multifrontal solver uses it too.
   options_.memory_limit = std::min(options_.memory_limit, base + available);
-  FH_.setMemoryLimit(options_.memory_limit);
 }
 
 Int FactorHighsSolver::chooseNla() {
@@ -793,10 +794,8 @@ void FactorHighsSolver::getReg(std::vector<double>& Rp,
   }
 }
 
-void FactorHighsSolver::setBaseMemory(Int64 bytes) {
-  // the rest of HiPO, and as_buffer_
-  base_memory_ = bytes + vectorBytes(as_buffer_);
-  FH_.setBaseMemory(base_memory_);
+Int64 FactorHighsSolver::baseBytes() const {
+  return baseMemoryBytes(model_, &it_, &kkt_) + vectorBytes(as_buffer_);
 }
 
 Int64 FactorHighsSolver::heldBytes() const {

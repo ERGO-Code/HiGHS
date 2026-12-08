@@ -535,7 +535,6 @@ void Solver::solve2x2(NewtonDir& delta, const Residuals& rhs) {
     std::vector<double> res8 = it_->residual8(rhs, res7);
 
     if (!LS_->valid_) {
-      setBaseMemory();
       info_.error = LS_->factorNE(theta_inv);
       if (info_.error) {
         logger_.printInfo("Error while factorising normal equations\n");
@@ -569,7 +568,6 @@ void Solver::solve2x2(NewtonDir& delta, const Residuals& rhs) {
   // AUGMENTED SYSTEM
   else {
     if (!LS_->valid_) {
-      setBaseMemory();
       info_.error = LS_->factorAS(theta_inv);
       if (info_.error) {
         logger_.printInfo("Error while factorising augmented system\n");
@@ -908,7 +906,6 @@ isFailure Solver::startingPoint() {
     // temp_m
 
     // factorise A*A^T
-    setBaseMemory();
     info_.error = LS_->factorNE(empty_scaling);
     if (info_.error) {
       logger_.printInfo("Error while factorising normal equations\n");
@@ -926,7 +923,6 @@ isFailure Solver::startingPoint() {
     // [ -I  A^T] [...] = [ -x]
     // [  A   0 ] [ dx] = [ b ]
 
-    setBaseMemory();
     info_.error = LS_->factorAS(empty_scaling);
     if (info_.error) {
       logger_.printInfo("Error while factorising augmented system\n");
@@ -1878,7 +1874,7 @@ void Solver::resetToBestIter(Int iter, bool print) {
 
 isFailure Solver::initialiseLinearSolver() {
   LS_.reset(new FactorHighsSolver(*kkt_, options_, model_, controls_, info_,
-                                  it_->history, logger_, control_));
+                                  *it_, logger_, control_));
   info_.error = LS_->setup();
   if (info_.error) return true;
 
@@ -1904,7 +1900,6 @@ isFailure Solver::initialiseLinearSolver() {
     do_switch = should_switch_to_uplooking;
 
   // Up-looking may later switch to multifrontal, so check for that too
-  setBaseMemory();
   LS_->checkMemory();
 
   if (do_switch) {
@@ -1922,28 +1917,25 @@ isSuccess Solver::switchToMultifrontal() {
     return false;
 
   LS_.reset(new FactorHighsSolver(*kkt_, options_, model_, controls_, info_,
-                                  it_->history, logger_, control_));
+                                  *it_, logger_, control_));
   LS_->clear();
   it_->diagnostics.clear(iter_);
   info_.error = kOk;
   return true;
 }
 
-Int64 Solver::baseMemoryBytes() const {
-  Int64 bytes = model_.heldBytes();
-  if (it_) bytes += it_->heldBytes();
-  if (kkt_) bytes += kkt_->heldBytes();
+Int64 baseMemoryBytes(const Model& model, const Iterate* it,
+                      const KktMatrix* kkt) {
+  Int64 bytes = model.heldBytes();
+  if (it) bytes += it->heldBytes();
+  if (kkt) bytes += kkt->heldBytes();
   return bytes;
 }
 
 Int64 Solver::heldBytes() const {
-  Int64 bytes = baseMemoryBytes();
+  Int64 bytes = baseMemoryBytes(model_, it_.get(), kkt_.get());
   if (LS_) bytes += LS_->heldBytes();
   return bytes;
-}
-
-void Solver::setBaseMemory() {
-  if (LS_) LS_->setBaseMemory(baseMemoryBytes());
 }
 
 void Solver::updatePeakMemory() {
