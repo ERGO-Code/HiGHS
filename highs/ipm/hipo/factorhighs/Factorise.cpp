@@ -106,9 +106,9 @@ double* Factorise::getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
   if (clique_on_stack) {
     bool reallocation = false;
     clique_ptr =
-        stack->setup(S_.cliqueSize(sn), S_.depthParity(sn), reallocation);
+        stack->setup(S_.cliqueEntries(sn), S_.depthParity(sn), reallocation);
     if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
-    zeroFill(clique_ptr, S_.cliqueSize(sn), parallel, data_);
+    zeroFill(clique_ptr, S_.cliqueEntries(sn), parallel, data_);
   } else if (head_of_subtree) {
     assert(group >= 0);
     // first head of the group allocates buffer for the cliques of the whole
@@ -129,8 +129,8 @@ double* Factorise::getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
     }
     clique_ptr = cliques_.data(sn);
   } else {
-    clique_ptr = cliques_.takeSingle(sn, S_.cliqueSize(sn));
-    zeroFill(clique_ptr, S_.cliqueSize(sn), parallel, data_);
+    clique_ptr = cliques_.takeSingle(sn, S_.cliqueEntries(sn));
+    zeroFill(clique_ptr, S_.cliqueEntries(sn), parallel, data_);
   }
 
   return clique_ptr;
@@ -218,7 +218,7 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   // exceed the memory limit. Not checked in a group, whose stack and buffer
   // are already allocated.
   const Int64 clique_bytes =
-      single_node ? S_.cliqueSize(sn) * (Int64)sizeof(double) : 0;
+      single_node ? S_.cliqueEntries(sn) * (Int64)sizeof(double) : 0;
   if (group == -1 && exceedsMemoryLimit(clique_bytes)) {
     out_of_memory_.store(true, std::memory_order_relaxed);
     flag_stop_.store(true, std::memory_order_relaxed);
@@ -454,7 +454,7 @@ Int Factorise::run() {
   factor_.setLayout(S_.sn(), [&](Int sn) {
     const Int sn_size = S_.snStart(sn + 1) - S_.snStart(sn);
     const Int ldf = (Int)(S_.ptr(sn + 1) - S_.ptr(sn));
-    return HybridHybridFormatHandler::frontalSize(ldf, sn_size, FH_opt_.nb);
+    return HybridHybridFormatHandler::frontalEntries(ldf, sn_size, FH_opt_.nb);
   });
 
   if (FH_opt_.parallel_tree) {

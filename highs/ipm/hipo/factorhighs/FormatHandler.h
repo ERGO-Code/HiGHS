@@ -31,7 +31,7 @@ struct FactoriseOutputs {
 //                storing the Schur complement in clique.
 // and, as a static function, since Factorise lays out the factor before any
 // handler exists:
-// - frontalSize: the number of entries of the frontal matrix of a supernode.
+// - frontalEntries: the number of entries of the frontal matrix of a supernode.
 
 class FormatHandler {
  protected:

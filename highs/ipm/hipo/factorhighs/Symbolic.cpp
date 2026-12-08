@@ -20,7 +20,6 @@ Int64 Symbolic::heldBytes() const {
          vectorBytes(sn_parent_) + vectorBytes(sn_start_) +
          vectorBytes(relind_cols_) + vectorBytes(relind_clique_) +
          vectorBytes(consecutive_sums_) + vectorBytes(pivot_sign_) +
-         vectorBytes(clique_block_start_) +
          vectorBytes(solve_schedule_.sn_per_task) +
          vectorBytes(solve_schedule_.task_parent) +
          vectorBytes(solve_schedule_.first_child) +

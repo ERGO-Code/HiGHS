@@ -52,7 +52,7 @@ class HybridHybridFormatHandler final : public FormatHandler {
  public:
   // number of entries of the frontal matrix of a supernode with sn_size
   // columns and ldf rows, stored in blocks of nb columns
-  static Int64 frontalSize(Int ldf, Int sn_size, Int nb);
+  static Int64 frontalEntries(Int ldf, Int sn_size, Int nb);
 
   HybridHybridFormatHandler(const Symbolic& S, Int sn, DataCollector& data,
                             double* frontal, double* clique_ptr,

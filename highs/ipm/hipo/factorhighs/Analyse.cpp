@@ -927,20 +927,8 @@ void Analyse::computeStorage(Int fr, Int sz, Int64& fr_entries,
   // compute storage required by frontal and clique, based on the format used
 
   const Int cl = fr - sz;
-  const Int nb = FH_opt_.nb;
-
-  Int n_blocks = (sz - 1) / nb + 1;
-  std::vector<Int64> temp;
-  fr_entries = getDiagStart(fr, sz, nb, n_blocks, temp);
-
-  // clique is stored as a collection of rectangles
-  n_blocks = (cl - 1) / nb + 1;
-  Int64 schur_size{};
-  for (Int j = 0; j < n_blocks; ++j) {
-    const Int jb = std::min(nb, cl - j * nb);
-    schur_size += (Int64)(cl - j * nb) * jb;
-  }
-  cl_entries = schur_size;
+  fr_entries = blockedEntries(fr, sz, FH_opt_.nb);
+  cl_entries = blockedEntries(cl, cl, FH_opt_.nb);
 }
 
 void Analyse::computeCriticalPath() {
@@ -1183,24 +1171,6 @@ void Analyse::reorderChildren() {
   // Update perm and iperm
   permuteVector(perm_, new_perm);
   inversePerm(perm_, iperm_);
-}
-
-void Analyse::computeBlockStart() {
-  const Int nb = FH_opt_.nb;
-
-  clique_block_start_.resize(sn_count_);
-  // compute starting position of each block of columns in the clique, for
-  // each supernode
-  for (Int sn = 0; sn < sn_count_; ++sn) {
-    const Int sn_size = sn_start_[sn + 1] - sn_start_[sn];
-    const Int ldf = ptr_sn_[sn + 1] - ptr_sn_[sn];
-    const Int ldc = ldf - sn_size;
-    const Int n_blocks = (ldc - 1) / nb + 1;
-
-    Int64 schur_size =
-        getDiagStart(ldc, ldc, nb, n_blocks, clique_block_start_[sn]);
-    clique_block_start_[sn].push_back(schur_size);
-  }
 }
 
 Int Analyse::checkOverflow() const {
@@ -1502,9 +1472,12 @@ void Analyse::computeFactoriseSchedule() {
   const Int64 align = kCacheAlignBytes / sizeof(double);
   split.group_clique_start.assign(split.subtrees() + 1, 0);
   for (Int k = 0; k < split.subtrees(); ++k) {
-    const Int64 size = clique_block_start_[split.group_heads[k]].back();
+    const Int head = split.group_heads[k];
+    const Int ldc = (Int)(ptr_sn_[head + 1] - ptr_sn_[head]) -
+                    (sn_start_[head + 1] - sn_start_[head]);
+    const Int64 entries = blockedEntries(ldc, ldc, FH_opt_.nb);
     split.group_clique_start[k + 1] =
-        split.group_clique_start[k] + (size + align - 1) / align * align;
+        split.group_clique_start[k] + (entries + align - 1) / align * align;
   }
 
   // Chains: a single node with exactly one single child continues its chain
@@ -1588,7 +1561,6 @@ Int Analyse::run(Symbolic& S) {
   relativeIndClique();
   HIPO_CLOCK_STOP(2, data_, kTimeAnalyseRelInd);
 
-  computeBlockStart();
   computeCriticalPath();
   computeStackSize();
   computeFactoriseSchedule();
@@ -1647,7 +1619,7 @@ Int Analyse::run(Symbolic& S) {
   S.relind_cols_ = std::move(relind_cols_);
   S.relind_clique_ = std::move(relind_clique_);
   S.consecutive_sums_ = std::move(consecutive_sums_);
-  S.clique_block_start_ = std::move(clique_block_start_);
+  S.block_size_ = FH_opt_.nb;
   S.solve_schedule_ = std::move(solve_schedule_);
   S.factorise_schedule_ = std::move(factorise_schedule_);
   S.depth_parity_ = std::move(depth_parity_);

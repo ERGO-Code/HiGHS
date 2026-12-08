@@ -91,7 +91,6 @@ class Analyse {
   FactoriseSchedule factorise_schedule_;
   SolveSchedule solve_schedule_;
 
-  std::vector<std::vector<Int64>> clique_block_start_{};
 
   const FHoptions& FH_opt_;
   const Logger& logger_;
@@ -116,7 +115,6 @@ class Analyse {
                       Int64& cl_entries) const;
   void computeCriticalPath();
   void computeCriticalPathSolve();
-  void computeBlockStart();
   void computeStackSize();
   void computeSolveSchedule();
   void computeFactoriseSchedule();

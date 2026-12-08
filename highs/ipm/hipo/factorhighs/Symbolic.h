@@ -3,6 +3,7 @@
 
 #include <vector>
 
+#include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/auxiliary/IntConfig.h"
 #include "ipm/hipo/auxiliary/Logger.h"
 
@@ -150,8 +151,8 @@ class Symbolic {
   // should have.
   std::vector<Int> pivot_sign_{};
 
-  // Starting position of diagonal blocks for hybrid formats
-  std::vector<std::vector<Int64>> clique_block_start_{};
+  // Number of columns of the blocks of the frontal matrices and cliques
+  Int block_size_{};
 
   Int64 max_stack_size_{};
   Int tree_depth_{};
@@ -197,10 +198,15 @@ class Symbolic {
   Int relindCols(Int i) const { return relind_cols_[i]; }
   Int relindClique(Int i, Int j) const { return relind_clique_[i][j]; }
   Int consecutiveSums(Int i, Int j) const { return consecutive_sums_[i][j]; }
-  Int64 cliqueBlockStart(Int sn, Int bl) const {
-    return clique_block_start_[sn][bl];
+  Int cliqueSize(Int sn) const {
+    return (Int)(ptr_[sn + 1] - ptr_[sn]) - (sn_start_[sn + 1] - sn_start_[sn]);
   }
-  Int64 cliqueSize(Int sn) const { return clique_block_start_[sn].back(); }
+  Int64 cliqueBlockStart(Int sn, Int bl) const {
+    return diagStart(cliqueSize(sn), block_size_, bl);
+  }
+  Int64 cliqueEntries(Int sn) const {
+    return blockedEntries(cliqueSize(sn), cliqueSize(sn), block_size_);
+  }
   Int64 maxStackSize() const { return max_stack_size_; }
   Int largestFront() const { return largest_front_; }
   double solveTreeSpeedup() const { return ops_solve_ / critops_solve_; }

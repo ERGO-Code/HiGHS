@@ -23,18 +23,14 @@ HybridHybridFormatHandler::HybridHybridFormatHandler(
   initFrontal();
 }
 
-Int64 HybridHybridFormatHandler::frontalSize(Int ldf, Int sn_size, Int nb) {
-  // the last block of columns has last_jb columns
-  const Int n_blocks = (sn_size - 1) / nb + 1;
-  const Int last_jb = sn_size - (n_blocks - 1) * nb;
-  return diagStart(ldf, nb, n_blocks - 1) +
-         (Int64)(ldf - (n_blocks - 1) * nb) * last_jb;
+Int64 HybridHybridFormatHandler::frontalEntries(Int ldf, Int sn_size, Int nb) {
+  return blockedEntries(ldf, sn_size, nb);
 }
 
 void HybridHybridFormatHandler::initFrontal() {
   // frontal_ points to the storage of the supernode within the factor, which
   // Factorise allocates; here it is only initialised.
-  zeroFill(frontal_, frontalSize(ldf_, sn_size_, nb_), parallel_, data_);
+  zeroFill(frontal_, frontalEntries(ldf_, sn_size_, nb_), parallel_, data_);
 }
 
 void HybridHybridFormatHandler::assembleOriginal(const Int* ptr, const Int* src,
