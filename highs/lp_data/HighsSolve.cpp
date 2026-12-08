@@ -573,7 +573,6 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
   basis.useful = is_lp;
   info.basis_validity = is_lp ? kBasisValidityValid : kBasisValidityInvalid;
 
-  setSolutionStatus(info);
   if (info.num_primal_infeasibilities) {
     // Primal infeasible
     model_status = HighsModelStatus::kInfeasible;
@@ -604,14 +603,9 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
       info.primal_dual_integral = 0;
     }
   }
-  info.primal_solution_status = info.num_primal_infeasibilities ?
-    kSolutionStatusInfeasible :
-    kSolutionStatusFeasible;
-  info.dual_solution_status = info.num_dual_infeasibilities ?
-    kSolutionStatusInfeasible :
-    kSolutionStatusFeasible;
 
   if (!is_lp) {
+    // Correct info.(num/max/sum)_dual_infeasibilities
     info.num_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
     info.max_dual_infeasibility = kHighsIllegalInfeasibilityCount;
     info.sum_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
@@ -619,6 +613,11 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     info.max_semi_infeasibility = 0;
     info.sum_semi_infeasibilities = 0;
   }
+  // setSolutionStatus deduces info.primal_solution_status and
+  // info.dual_solution_status from info.num_primal_infeasibilities
+  // and info.num_dual_infeasibilities
+  setSolutionStatus(info);
+
   info.valid = true;
   if (!is_lp) {
     // Log the result as if obtained using the MIP solver
