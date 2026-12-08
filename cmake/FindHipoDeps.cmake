@@ -424,6 +424,23 @@ function(highs_configure_blas)
                 # generic ARMv8 kernels at run time
                 message(STATUS "GCC ${CMAKE_C_COMPILER_VERSION} < 10.4: building OpenBLAS DYNAMIC_ARCH without the SVE cores.")
                 set(DYNAMIC_LIST "CORTEXA53;CORTEXA57;THUNDERX;THUNDERX2T99;TSV110;EMAG8180;NEOVERSEN1;THUNDERX3T110" CACHE STRING "" FORCE)
+            elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$"
+                   AND NOT APPLE
+                   AND CMAKE_C_COMPILER_ID STREQUAL "Clang"
+                   AND CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 17)
+                # OpenBLAS adds the SME cores (ARMV9SME, VORTEXM4) from Clang 17,
+                # but their kernels call __arm_tpidr2_save, which only libgcc >= 14
+                # or compiler-rt provide: not e.g. Ubuntu 24.04's Clang 18 with
+                # GCC 13, where highs_extras then fails to link or load. Leave
+                # them out: those CPUs then fall back to generic ARMv8 kernels
+                include(CheckCSourceCompiles)
+                check_c_source_compiles(
+                    "void __arm_tpidr2_save(void);\nint main(void) { __arm_tpidr2_save(); return 0; }"
+                    HIGHS_HAVE_ARM_SME_RUNTIME)
+                if(NOT HIGHS_HAVE_ARM_SME_RUNTIME)
+                    message(STATUS "No __arm_tpidr2_save in the C runtime: building OpenBLAS DYNAMIC_ARCH without the SME cores.")
+                    set(DYNAMIC_LIST "CORTEXA53;CORTEXA57;THUNDERX;THUNDERX2T99;TSV110;EMAG8180;NEOVERSEN1;THUNDERX3T110;NEOVERSEV1;NEOVERSEN2;ARMV8SVE;A64FX" CACHE STRING "" FORCE)
+                endif()
             endif()
         endif()
 
