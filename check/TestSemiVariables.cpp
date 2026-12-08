@@ -186,7 +186,8 @@ TEST_CASE("semi-variable-upper-bound", "[highs_test_semi_variables]") {
   REQUIRE(highs.changeColBounds(0, lower, upper) == HighsStatus::kOk);
   // Remove the initial row - necessary to ensure that the MIP was not
   // solved successfully using the unconstrained MIP solver
-  REQUIRE(highs.deleteRows(0, 0) == HighsStatus::kOk);
+  const HighsInt row0 = 0;
+  REQUIRE(highs.deleteRows(row0, row0) == HighsStatus::kOk);
   double coeff = 1e6;
   std::vector<HighsInt> index = {0, 1};
   std::vector<double> value = {-1, coeff};

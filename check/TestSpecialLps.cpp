@@ -892,10 +892,12 @@ TEST_CASE("issue-3893", "[highs_test_special_lps]") {
     REQUIRE(h.run() == HighsStatus::kOk);
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
 
+    const HighsInt col0 = 0;
+    const HighsInt row0 = 0;
     if (dev_run)
       highsPrintStringAsHeading(
           model_str + " with no column and one (feasible) empty row" + k_str);
-    REQUIRE(h.deleteCols(0, 0) == HighsStatus::kOk);
+    REQUIRE(h.deleteCols(col0, col0) == HighsStatus::kOk);
     h.clearSolver();
     REQUIRE(h.run() == HighsStatus::kOk);
     REQUIRE(h.getModelStatus() == HighsModelStatus::kModelEmpty);
@@ -903,7 +905,7 @@ TEST_CASE("issue-3893", "[highs_test_special_lps]") {
     if (dev_run)
       highsPrintStringAsHeading(model_str + " with one column and no row" +
                                 k_str);
-    REQUIRE(h.deleteRows(0, 0) == HighsStatus::kOk);
+    REQUIRE(h.deleteRows(row0, row0) == HighsStatus::kOk);
     h.addVar(0.0, 1.0);
     if (mip_test) h.changeColIntegrality(0, HighsVarType::kInteger);
     h.clearSolver();
