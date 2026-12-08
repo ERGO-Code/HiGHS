@@ -4321,7 +4321,9 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       HPRESOLVE_TIMED_CHECKED_CALL(kPresolveClockFastLoop,
                                    fastPresolveLoop(postsolve_stack));
 
-      if (mipsolver != nullptr && numCliquesBeforeProbing == -1) {
+      if (mipsolver != nullptr &&
+          this->allow_rule_[kPresolveRuleDominatedCol] &&
+          numCliquesBeforeProbing == -1) {
         numCliquesBeforeProbing = mipsolver->mipdata_->cliquetable.numCliques();
         storeCurrentProblemSize();
         HPRESOLVE_CHECKED_CALL(dominatedColumns(postsolve_stack));
@@ -4376,6 +4378,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       }
 
       if (mipsolver != nullptr &&
+          this->allow_rule_[kPresolveRuleDominatedCol] &&
           mipsolver->mipdata_->cliquetable.numCliques() >
               numCliquesBeforeProbing &&
           !domcolAfterProbingCalled) {
