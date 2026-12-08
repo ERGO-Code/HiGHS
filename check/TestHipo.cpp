@@ -465,3 +465,17 @@ TEST_CASE("test-hipo-serial-blas", "[highs_hipo]") {
   HighsExtras::blas::openblas_set_num_threads(initial_threads);
   highs.resetThreadScheduler(true);
 }
+
+TEST_CASE("test-hipo-memory-limit", "[highs_hipo]") {
+  // With a memory limit of zero, HiPO stops before factorising
+  const std::string filename =
+      std::string(HIGHS_DIR) + "/check/instances/afiro.mps";
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.setOptionValue("hipo_memory_limit", 0.0);
+  highs.setOptionValue("solver", kHipoString);
+  highs.readModel(filename);
+
+  REQUIRE(highs.run() == HighsStatus::kError);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kMemoryLimit);
+}
