@@ -144,13 +144,18 @@ TEST_CASE("semi-variable-lower-bound", "[highs_test_semi_variables]") {
 
 TEST_CASE("semi-variable-upper-bound", "[highs_test_semi_variables]") {
   Highs highs;
-  if (!dev_run) highs.setOptionValue("output_flag", false);
+  highs.setOptionValue("output_flag", dev_run);
   HighsLp lp;
   lp.num_col_ = 2;
-  lp.num_row_ = 0;
+  lp.num_row_ = 1;
   lp.col_cost_ = {1, 2};
   lp.col_lower_ = {1, 0};
   lp.col_upper_ = {inf, 1};
+  lp.row_lower_ = {-kHighsInf};
+  lp.row_upper_ = {1};
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {-1, 1};
   lp.sense_ = ObjSense::kMaximize;
   lp.integrality_ = {HighsVarType::kSemiContinuous, HighsVarType::kContinuous};
 
@@ -179,6 +184,9 @@ TEST_CASE("semi-variable-upper-bound", "[highs_test_semi_variables]") {
     printf("\nModifying the bounds on semi-continuous variable to [%g, %g]\n",
            lower, upper);
   REQUIRE(highs.changeColBounds(0, lower, upper) == HighsStatus::kOk);
+  // Remove the initial row - necessary to ensure that the MIP was not
+  // solved successfully using the unconstrained MIP solver
+  REQUIRE(highs.deleteRows(0, 0) == HighsStatus::kOk);
   double coeff = 1e6;
   std::vector<HighsInt> index = {0, 1};
   std::vector<double> value = {-1, coeff};
@@ -260,7 +268,7 @@ TEST_CASE("semi-variable-inconsistent-bounds", "[highs_test_semi_variables]") {
   lp.a_matrix_.start_ = {0, 0};
   lp.integrality_ = {semi_continuous};
   Highs highs;
-  highs.setOptionValue("output_flag", dev_run);
+  //  highs.setOptionValue("output_flag", dev_run);
   highs.passModel(lp);
   highs.run();
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);

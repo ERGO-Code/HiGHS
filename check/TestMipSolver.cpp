@@ -325,7 +325,7 @@ TEST_CASE("MIP-maximize", "[highs_test_mip_solver]") {
 
 TEST_CASE("MIP-unbounded", "[highs_test_mip_solver]") {
   Highs highs;
-  if (!dev_run) highs.setOptionValue("output_flag", false);
+  // highs.setOptionValue("output_flag", dev_run);
   HighsLp lp;
   HighsStatus return_status;
   HighsModelStatus model_status;
@@ -709,7 +709,7 @@ TEST_CASE("MIP-get-saved-solutions-presolve", "[highs_test_mip_solver]") {
 
 TEST_CASE("IP-infeasible-unbounded", "[highs_test_mip_solver]") {
   Highs highs;
-  highs.setOptionValue("output_flag", dev_run);
+  //  highs.setOptionValue("output_flag", dev_run);
   double delta = 0.2;
   HighsLp lp;
   lp.num_col_ = 2;
