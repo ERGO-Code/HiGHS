@@ -20,6 +20,7 @@ FactorHighsSolver::FactorHighsSolver(KktMatrix& kkt, Options& options,
                                      Iterate& it, const Logger& logger,
                                      const Control& control)
     : FH_{},
+      FH_analyse_NE_{},
       kkt_{kkt},
       controls_{controls},
       info_{info},
@@ -40,6 +41,16 @@ FactorHighsSolver::FactorHighsSolver(KktMatrix& kkt, Options& options,
             ->control_.timeLimitReached();
       },
       this);
+
+  // This is used only to analyse NE, because it needs a different callback to
+  // stop the orderings
+  FH_analyse_NE_.setBlockSize(options.block_size);
+  FH_analyse_NE_.setLogger(&logger);
+  FH_analyse_NE_.setStopCallback(
+      [](void* data) -> int {
+        return static_cast<FactorHighsSolver*>(data)->orderingStopped(true);
+      },
+      this);
 }
 
 void FactorHighsSolver::printAnalyseFailure(const char* message) const {
@@ -47,6 +58,18 @@ void FactorHighsSolver::printAnalyseFailure(const char* message) const {
     logger_.printw("%s", message);
   else
     logger_.printe("%s", message);
+}
+
+bool FactorHighsSolver::NEoverLimit() const {
+  // NE cannot be chosen if its matrix has at least as many nonzeros as the
+  // limit set by AS. Only the analyse of NE calls this, after the NE structure
+  // is built.
+  return kkt_.NE_ready &&
+         kkt_.ptrNE.back() >= kkt_.NE_nz_limit.load(std::memory_order_relaxed);
+}
+
+bool FactorHighsSolver::orderingStopped(bool NE) const {
+  return control_.timeLimitReached() || (NE && NEoverLimit());
 }
 
 void FactorHighsSolver::clear() { valid_ = false; }
@@ -306,6 +329,7 @@ Int FactorHighsSolver::chooseNla() {
   bool failure_AS = false;
   bool overflow_NE = false;
   bool overflow_AS = false;
+  bool interrupted_NE = false;
 
   const bool AS_possible = true;
   const bool NE_possible = !model_.nonSeparableQp();
@@ -321,28 +345,37 @@ Int FactorHighsSolver::chooseNla() {
   bool allow_skip_AS = true;
   bool allow_skip_NE = true;
 
-  auto run_structure_NE = [&]() {
+  auto run_analyse_NE = [&]() {
     if (!NE_possible || (skip_NE && allow_skip_NE)) {
       failure_NE = true;
       logger_.printInfo("NE skipped\n");
-    } else {
-      Int status = kkt_.buildNEstructure();
-      if (status) {
-        failure_NE = true;
-        if (status == kErrorOverflow) {
-          logger_.printInfo("Integer overflow forming NE matrix\n");
-          overflow_NE = true;
-        }
-        return;
-      }
+      return;
     }
-  };
 
-  auto run_analyse_NE = [&]() {
-    if (failure_NE) return;
-    Int NE_status = analyseNE(symb_NE);
-    if (NE_status) failure_NE = true;
-    if (NE_status == kErrorOverflow) overflow_NE = true;
+    Int status = kkt_.buildNEstructure();
+    if (status) {
+      failure_NE = true;
+      // The build also stops when the nonzeros reach the limit set by AS,
+      // with the same status as an overflow
+      const bool limit_set =
+          kkt_.NE_nz_limit.load(std::memory_order_relaxed) < kHighsIInf;
+      if (status == kErrorOverflow && limit_set) {
+        interrupted_NE = true;
+      } else if (status == kErrorOverflow) {
+        logger_.printInfo("Integer overflow forming NE matrix\n");
+        overflow_NE = true;
+      }
+      return;
+    }
+
+    status = analyseNE(symb_NE);
+    if (status) {
+      failure_NE = true;
+      if (NEoverLimit())
+        interrupted_NE = true;
+      else if (status == kErrorOverflow)
+        overflow_NE = true;
+    }
   };
 
   auto run_analyse_AS = [&]() {
@@ -359,39 +392,47 @@ Int FactorHighsSolver::chooseNla() {
       }
 
       // If NE has more nonzeros than the factor of AS, then it's likely that AS
-      // will be preferred, so stop computation of NE.
+      // will be preferred, so NE is stopped and not used.
       Int64 NE_nz_limit = symb_AS.nz() * kSystemSymbNzMult;
       if (failure_AS || NE_nz_limit > kHighsIInf) NE_nz_limit = kHighsIInf;
       kkt_.NE_nz_limit.store(NE_nz_limit, std::memory_order_relaxed);
     }
   };
 
-  // In parallel, run AS analyse and build NE structure. NE analyse runs only
-  // after AS analyse is finished, so that it can be skipped based on the number
-  // of nz of NE matrix and AS factor.
+  // In parallel, run the analyse of AS and of NE. When AS finishes, it sets a
+  // limit on the nonzeros of the NE matrix, which stops the NE structure and
+  // orderings if NE is above it.
   if (options_.getParallel(ParallelTechnique::kAnalyse)) {
     highs::parallel::TaskGroup tg;
     tg.spawn([&]() { run_analyse_AS(); });
-    tg.spawn([&]() { run_structure_NE(); });
+    tg.spawn([&]() { run_analyse_NE(); });
     tg.taskWait();
   } else {
     run_analyse_AS();
-    run_structure_NE();
+    run_analyse_NE();
   }
 
   // if NE was skipped but AS failed, use NE
   if (skip_NE && failure_AS) {
     allow_skip_NE = false;
-    run_structure_NE();
+    failure_NE = false;
+    run_analyse_NE();
   }
-
-  run_analyse_NE();
 
   // if AS was skipped but NE failed, use AS
   if (skip_AS && failure_NE) {
     allow_skip_AS = false;
+    failure_AS = false;
     run_analyse_AS();
   }
+
+  // NE may finish before AS sets the limit; it is not used if it is above the
+  // limit anyway, so that the choice does not depend on timing
+  if (!failure_NE && NEoverLimit()) {
+    failure_NE = true;
+    interrupted_NE = true;
+  }
+  if (interrupted_NE) logger_.printInfo("NE interrupted\n");
 
   Int status = kOk;
 
@@ -474,12 +515,12 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
 
   std::vector<HighsBool> failure(k, false);
 
-  if (nla == "NE") {
-    if (ptr.back() >= kkt_.NE_nz_limit.load(std::memory_order_relaxed)) {
-      logger_.printInfo("NE interrupted\n");
-      return kErrorAnalyse;
-    }
-  }
+  // NE is analysed by its own solver, with its own stop callback
+  const bool NE = nla == "NE";
+  FHsolver& FH = NE ? FH_analyse_NE_ : FH_;
+
+  // already above the limit set by AS
+  if (NE && NEoverLimit()) return kErrorAnalyse;
 
   // compute full-format matrix without diagonal entries
   std::vector<Int> full_ptr, full_rows;
@@ -501,21 +542,21 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
 
     if (n > 0) {
       if (orderings_to_try[i] == kHipoMetisString) {
-        Int status = FH_.reorderMetis(n, rows.size(), full_rows.data(),
-                                      full_ptr.data(), permutations[i].data(),
-                                      true, options_.random_seed);
+        Int status =
+            FH.reorderMetis(n, rows.size(), full_rows.data(), full_ptr.data(),
+                            permutations[i].data(), true, options_.random_seed);
         if (status) failure[i] = true;
 
       } else if (orderings_to_try[i] == kHipoAmdString) {
         Int status =
-            FH_.reorderAmd(n, rows.size(), full_rows.data(), full_ptr.data(),
-                           permutations[i].data(), true);
+            FH.reorderAmd(n, rows.size(), full_rows.data(), full_ptr.data(),
+                          permutations[i].data(), true);
         if (status) failure[i] = true;
 
       } else if (orderings_to_try[i] == kHipoRcmString) {
         Int status =
-            FH_.reorderRcm(n, rows.size(), full_rows.data(), full_ptr.data(),
-                           permutations[i].data(), true);
+            FH.reorderRcm(n, rows.size(), full_rows.data(), full_ptr.data(),
+                          permutations[i].data(), true);
         if (status) failure[i] = true;
 
       } else {
@@ -527,14 +568,16 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
                       nla.c_str());
 
     if (failure[i]) {
-      logger_.printInfo("Error with %s for %s\n", orderings_to_try[i].c_str(),
-                        nla.c_str());
+      // stopped by the time limit or, for NE, by the limit set by AS
+      logger_.printInfo("%s %s for %s\n",
+                        orderingStopped(NE) ? "Stopped" : "Error with",
+                        orderings_to_try[i].c_str(), nla.c_str());
       return;
     }
 
     failure[i] =
-        FH_.analyse(symbolics[i], ptr.size() - 1, rows.size(), rows.data(),
-                    ptr.data(), signs.data(), permutations[i].data());
+        FH.analyse(symbolics[i], ptr.size() - 1, rows.size(), rows.data(),
+                   ptr.data(), signs.data(), permutations[i].data());
 
     if (failure[i] && logger_.debug(2)) {
       logger_.print("Failed symbolic:");

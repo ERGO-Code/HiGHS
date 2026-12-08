@@ -18,6 +18,8 @@ namespace hipo {
 
 class FactorHighsSolver : public LinearSolver {
   FHsolver FH_;
+  FHsolver FH_analyse_NE_;
+
   KktMatrix& kkt_;
   const SolverControls& controls_;
   Info& info_;
@@ -44,6 +46,8 @@ class FactorHighsSolver : public LinearSolver {
   Int analyseAS(Symbolic& S);
   Int analyseNE(Symbolic& S);
   void printAnalyseFailure(const char* message) const;
+  bool NEoverLimit() const;
+  bool orderingStopped(bool NE) const;
   Int factorise(const Int* rows, const Int* ptr, const double* vals);
   Int64 baseBytes() const;
 
