@@ -1302,15 +1302,16 @@ void Analyse::computeStackSize() {
   // - stack of cliques;
   // - pattern of the permuted matrix: column pointers and src;
   // - static regularisation, in two orders;
-  // - scratch memory: the largest copy of a block column in the dense kernels,
-  //   or a vector of size n in the solves, and, on top of it, the smaller
-  //   buffers of the kernels and the gemv workspace of the solves.
+  // - scratch memory: two copies of the largest block column in the dense
+  //   kernels (one without node parallelism), or a vector of size n in the
+  //   solves, and, on top of it, the smaller buffers of the kernels and the
+  //   gemv workspace of the solves.
   const double factor_bytes = total_frontal_aligned * sizeof(double) +
                               (2.0 * sn_count_ + 1) * sizeof(Int64);
   const double stack_bytes = max_stack_size_ * sizeof(double);
   const double matrix_bytes = (n_ + 1.0 + nz_) * sizeof(Int);
   const double reg_bytes = 2.0 * n_ * sizeof(double);
-  const double scratch_bytes = (std::max(largest_block_column, (Int64)n_) +
+  const double scratch_bytes = (std::max(2 * largest_block_column, (Int64)n_) +
                                 largest_front + 4.0 * FH_opt_.nb) *
                                sizeof(double);
   memory_estimate_ =
