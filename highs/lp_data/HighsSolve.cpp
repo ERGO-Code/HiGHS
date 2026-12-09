@@ -1225,8 +1225,8 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
 }
 
 HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
-				  const HighsLp& lp,
-				  const HighsOptions& options) {
+                                  const HighsLp& lp,
+                                  const HighsOptions& options) {
   const bool have_primal_solution =
       presolve.data_.recovered_solution_.value_valid;
   // Need at least a primal solution
@@ -1265,5 +1265,4 @@ HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
       HighsPostsolveStatus::kSolutionRecovered;
   presolve.postsolve_status_ = postsolve_status;
   return postsolve_status;
-
 }

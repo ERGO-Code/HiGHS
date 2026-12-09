@@ -25,7 +25,7 @@ HighsStatus solveLpIpx(HighsLpSolverObject& solver_object) {
                     solver_object.lp_, solver_object.basis_,
                     solver_object.solution_, solver_object.model_status_,
                     solver_object.highs_info_, solver_object.callback_,
-		    solver_object.kkt_check_);
+                    solver_object.kkt_check_);
 }
 
 HighsStatus solveLpIpx(const HighsOptions& options, HighsTimer& timer,
@@ -419,7 +419,7 @@ HighsStatus solveLpHipo(HighsLpSolverObject& solver_object) {
                    solver_object.lp_, HighsHessian{}, solver_object.basis_,
                    solver_object.solution_, solver_object.model_status_,
                    solver_object.highs_info_, solver_object.callback_,
-		    solver_object.kkt_check_);
+                   solver_object.kkt_check_);
 }
 
 HighsStatus solveQpHipo(HighsQpSolverObject& solver_object) {
@@ -427,8 +427,7 @@ HighsStatus solveQpHipo(HighsQpSolverObject& solver_object) {
                    solver_object.model_.lp_, solver_object.model_.hessian_,
                    solver_object.basis_, solver_object.solution_,
                    solver_object.model_status_, solver_object.highs_info_,
-                   solver_object.callback_,
-		    solver_object.kkt_check_);
+                   solver_object.callback_, solver_object.kkt_check_);
 }
 
 static HighsInt prepareOpenBLAS(const HighsOptions& options) {

@@ -1759,8 +1759,7 @@ class Highs {
   void lpSetReducedToEmptySolution();
   bool lpSolveReduced(OptimizeModelContext& context,
                       const HighsPresolveStatus presolve_status, HighsLp& lp,
-                      const HighsLp& original_lp,
-                      PresolveComponent& presolve);
+                      const HighsLp& original_lp, PresolveComponent& presolve);
   bool lpPostsolve(OptimizeModelContext& context, PresolveComponent& presolve,
                    const HighsPresolveStatus presolve_status, HighsLp& lp);
   bool lpCleanupOriginal(OptimizeModelContext& context, HighsLp& incumbent_lp);
