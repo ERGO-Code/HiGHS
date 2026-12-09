@@ -1820,19 +1820,10 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   } else {
     const double max_violation = stagnation ? kKktStagnationRelativeViolation
                                             : kKktMaxAllowedRelativeViolation;
-    HighsModelStatus test_model_status = model_status;
-    HighsInfo test_info;
-    lpNoBasisKktCheck(model_status, test_info, lp, highs_solution, Hoptions_,
-                      "During HiPO solve", max_violation);
-    HighsKktCheck* kkt_check = control_.kktCheck();
-    assert(kkt_check);
-
-    const bool ok = kkt_check->ok(test_model_status, lp, highs_solution, "During HiPO solve", max_violation, false);
-
-    assert(kkt_check->infoOk(test_info));
-    assert(test_model_status == model_status);
-    assert((test_model_status == HighsModelStatus::kOptimal) == ok);
-    
+    const bool ok = control_.kktCheck()->ok(model_status, lp,
+					    highs_solution,
+					    "During HiPO solve",
+					    max_violation, false/*silent*/);
     success = model_status == HighsModelStatus::kOptimal;
   }
 
