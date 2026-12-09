@@ -29,6 +29,7 @@ void Solver::chooseAllowedParallelism(const HighsOptions& Hoptions) {
   options_.setParallel(ParallelTechnique::kAnalyse, ParallelType::kOn);
   options_.setParallel(ParallelTechnique::kOrderNE, ParallelType::kOn);
   options_.setParallel(ParallelTechnique::kOrderAS, ParallelType::kOn);
+  options_.setParallel(ParallelTechnique::kMetis, ParallelType::kOn);
   if (Hoptions.parallel == kHighsOffString) {
     options_.setParallel(ParallelTechnique::kTree, ParallelType::kOff);
     options_.setParallel(ParallelTechnique::kNode, ParallelType::kOff);
