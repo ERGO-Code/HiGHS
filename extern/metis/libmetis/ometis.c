@@ -163,6 +163,30 @@ int Highs_METIS_NodeND(idx_t *nvtxs, const idx_t *xadj, const idx_t *adjncy, idx
 
 
 /*************************************************************************/
+/*! Returns the random number generator state for a subgraph, from the seed
+    and the subgraph's position in the ordering. Subgraphs of the nested
+    dissection occupy nested ranges of positions, so (lastvtx, nvtxs) is
+    unique, and the ordering does not depend on the order in which the
+    subgraphs are processed. */
+/*************************************************************************/
+static unsigned SubgraphSeed(idx_t seed, idx_t lastvtx, idx_t nvtxs)
+{
+  uint64_t z = (uint64_t)(seed == -1 ? 4321 : seed);
+
+  /* hash seed and position, so that nearby subgraphs get unrelated states */
+  z ^= (uint64_t)lastvtx * 0x9E3779B97F4A7C15ULL;
+  z ^= (uint64_t)nvtxs * 0xC2B2AE3D27D4EB4FULL;
+
+  /* splitmix64 finaliser */
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+  z ^= z >> 31;
+
+  return (unsigned)z;
+}
+
+
+/*************************************************************************/
 /*! Returns nonzero if the ordering should stop. Once the callback has 
     requested termination, the result is remembered in ctrl->stopped. */
 /*************************************************************************/
@@ -198,6 +222,8 @@ void MlevelNestedDissection(ctrl_t *ctrl, graph_t *graph, idx_t *order,
   }
 
   nvtxs = graph->nvtxs;
+
+  ctrl->rng_state = SubgraphSeed(ctrl->seed, lastvtx, nvtxs);
 
   MlevelNodeBisectionMultiple(ctrl, graph);
 
@@ -264,6 +290,8 @@ void MlevelNestedDissectionCC(ctrl_t *ctrl, graph_t *graph, idx_t *order,
   }
 
   nvtxs = graph->nvtxs;
+
+  ctrl->rng_state = SubgraphSeed(ctrl->seed, lastvtx, nvtxs);
 
   MlevelNodeBisectionMultiple(ctrl, graph);
 
