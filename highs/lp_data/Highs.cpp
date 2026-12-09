@@ -1927,10 +1927,7 @@ bool Highs::lpPresolve(OptimizeModelContext& context,
   presolve.info_.presolve_time = lp_state.presolve_time;
   this->run_data_.presolve_time = lp_state.presolve_time;
 
-  // Log the presolve reductions
   HighsLp& reduced_lp = presolve.getReducedProblem();
-  reportPresolveReductions(options_.log_options, presolve_status, *lp,
-                           reduced_lp);
   this->run_data_.presolved_model_num_col = reduced_lp.num_col_;
   this->run_data_.presolved_model_num_row = reduced_lp.num_row_;
   this->run_data_.presolved_model_num_nz = reduced_lp.a_matrix_.numNz();
