@@ -1579,7 +1579,8 @@ Int Analyse::run(Symbolic& S) {
   computeCriticalPathSolve();
   computeDepthParity();
 
-  // move relevant stuff into S
+  // move relevant stuff into S; until it is complete, S matches no factor
+  S.id_ = 0;
   S.n_ = n_;
   S.sn_ = sn_count_;
   S.nz_ = nz_factor_;
@@ -1606,6 +1607,9 @@ Int Analyse::run(Symbolic& S) {
       sn_size.empty() ? 0 : *std::max_element(sn_size.begin(), sn_size.end());
 
   // build statistics about supernodes size
+  S.sn_size_1_ = 0;
+  S.sn_size_10_ = 0;
+  S.sn_size_100_ = 0;
   for (Int i : sn_size) {
     if (i == 1) S.sn_size_1_++;
     if (i <= 10) S.sn_size_10_++;

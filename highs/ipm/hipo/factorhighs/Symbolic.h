@@ -189,6 +189,7 @@ class Symbolic {
   double spops() const { return spops_; }
   double critops() const { return critops_; }
   Int size() const { return n_; }
+  Int blockSize() const { return block_size_; }
   Int sn() const { return sn_; }
   double fillin() const { return fillin_; }
   Int rows(Int64 i) const { return rows_[i]; }

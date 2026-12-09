@@ -33,10 +33,13 @@ class Numeric {
   std::vector<char> any_swaps_{};
 
   std::vector<double> pivot_2x2_{};
-  const Symbolic* S_;
+  const Symbolic* S_ = nullptr;
   DataCollector* data_ = nullptr;
-  const FHoptions* options_;
+  FHoptions options_{};
   std::unique_ptr<SolveHandler> SH_;
+
+  // set only after a successful factorisation
+  bool valid_ = false;
 
   // What SH_ was built from; it is reused by later factorisations while none of
   // these changes.
@@ -57,8 +60,12 @@ class Numeric {
 
   void computeAnySwaps();
 
+  // factor valid and computed with the current version of the symbolic object
+  bool ready() const;
+
  public:
   Int prepare();
+  void invalidate() { valid_ = false; }
 
   Int solve(double* x) const;
   Int solve(double* x, Int k) const;

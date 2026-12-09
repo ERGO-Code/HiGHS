@@ -36,6 +36,7 @@ Int FHsolver::analyse(Symbolic& S, Int n, Int nz, const Int* rows,
 
 Int FHsolver::factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
                         const Int* ptr, const double* vals) {
+  N_.invalidate();
   const std::vector<double>& static_reg = memory_.static_reg;
   if (!static_reg.empty() && static_cast<Int>(static_reg.size()) != n)
     return kRetInvalidInput;

@@ -43,10 +43,19 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
 
   n_ = n;
 
-  if (n_ != S_.size()) {
+  // a symbolic object without id is incomplete, after a failed analyse
+  if (n_ != S_.size() || (n_ > 0 && S_.empty())) {
     logger_.printInfo(
         "Matrix provided to Factorise has size incompatible with symbolic "
         "object.\n");
+    invalid_input_ = true;
+    return;
+  }
+
+  if (n_ > 0 && FH_opt_.nb != S_.blockSize()) {
+    logger_.printInfo(
+        "Block size provided to Factorise differs from the one used by "
+        "Analyse.\n");
     invalid_input_ = true;
     return;
   }
@@ -475,10 +484,11 @@ Int Factorise::run() {
   num_.S_ = &S_;
   num_.factor_ = &factor_;
   num_.data_ = &data_;
-  num_.options_ = &FH_opt_;
+  num_.options_ = FH_opt_;
   num_.scratch_ = &scratch_;
 
   if (Int status = num_.prepare()) return status;
+  num_.valid_ = true;
 
   HIPO_CLOCK_STOP(1, data_, kTimeFactoriseWall);
 
