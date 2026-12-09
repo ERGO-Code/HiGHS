@@ -88,10 +88,6 @@ void getVariableKktFailures(const double primal_feasibility_tolerance,
                             double& semi_infeasibility, uint8_t& at_status,
                             uint8_t& mid_status, const HighsInt index = 0);
 
-// Largest violation of the tolerances, relative to the tolerances, for which
-// a solution is still considered optimal by lpKktCheck
-const double kKktMaxAllowedRelativeViolation = 1e2;
-
 void lpNoBasisKktCheck(HighsModelStatus& model_status, HighsInfo& info,
                        const HighsLp& lp, const HighsSolution& solution,
                        const HighsOptions& options, const std::string& message,
@@ -125,12 +121,13 @@ bool getComplementarityViolations(const HighsLp& lp,
                                   double& max_complementarity_violation);
 
 bool computeDualObjectiveValueQuad(const HighsModel& model,
-                               const HighsSolution& solution,
-                               double& dual_objective_value);
+                                   const HighsSolution& solution,
+                                   double& dual_objective_value);
 
-bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient, const HighsLp& lp,
-                               const HighsSolution& solution,
-                               double& dual_objective_value);
+bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
+                                   const HighsLp& lp,
+                                   const HighsSolution& solution,
+                                   double& dual_objective_value);
 
 double computeObjectiveValue(const HighsLp& lp, const HighsSolution& solution);
 

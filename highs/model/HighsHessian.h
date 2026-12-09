@@ -35,7 +35,7 @@ class HighsHessian {
   void product(const std::vector<double>& solution,
                std::vector<double>& product) const;
   void productQuad(const std::vector<double>& solution,
-               std::vector<HighsCDouble>& product) const;
+                   std::vector<HighsCDouble>& product) const;
   void alphaProductPlusY(const double alpha, const std::vector<double>& x,
                          std::vector<double>& y) const;
   double objectiveValue(const std::vector<double>& solution) const;

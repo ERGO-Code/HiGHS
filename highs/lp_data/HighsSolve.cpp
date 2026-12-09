@@ -299,8 +299,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object) {
     if (return_status == HighsStatus::kError) return return_status;
   }
   // Analyse the HiGHS (basic) solution
-  if (debugHighsLpSolution(solver_object) ==
-      HighsDebugStatus::kLogicalError)
+  if (debugHighsLpSolution(solver_object) == HighsDebugStatus::kLogicalError)
     return_status = HighsStatus::kError;
   return return_status;
 }

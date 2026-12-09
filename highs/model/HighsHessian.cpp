@@ -255,7 +255,7 @@ void HighsHessian::product(const std::vector<double>& solution,
 }
 
 void HighsHessian::productQuad(const std::vector<double>& solution,
-                           std::vector<HighsCDouble>& product) const {
+                               std::vector<HighsCDouble>& product) const {
   HighsInt dim = this->dim();
   if (dim <= 0) return;
   product.assign(dim, 0);
@@ -271,9 +271,11 @@ void HighsHessian::productQuad(const std::vector<double>& solution,
     for (HighsInt iEl = this->start_[iCol]; iEl < this->start_[iCol + 1];
          iEl++) {
       const HighsInt iRow = this->index_[iEl];
-      product[iRow] += HighsCDouble(this->value_[iEl]) * HighsCDouble(solution[iCol]);
+      product[iRow] +=
+          HighsCDouble(this->value_[iEl]) * HighsCDouble(solution[iCol]);
       if (triangular && iRow != iCol)
-        product[iCol] += HighsCDouble(this->value_[iEl]) * HighsCDouble(solution[iRow]);
+        product[iCol] +=
+            HighsCDouble(this->value_[iEl]) * HighsCDouble(solution[iRow]);
     }
   }
 }

@@ -797,9 +797,9 @@ TEST_CASE("lp-reformulation", "[highs_lp_solver]") {
   lp.a_matrix_.value_ = {3, -1, 1, -2, 1, 2};
   const std::vector<std::string> solvers{
 #ifdef HIPO
-    kHipoString,
+      kHipoString,
 #endif
-    kHiPdlpString};
+      kHiPdlpString};
   Highs h;
   //  h.setOptionValue("output_flag", dev_run);
   h.passModel(lp);
@@ -809,8 +809,6 @@ TEST_CASE("lp-reformulation", "[highs_lp_solver]") {
     h.setOptionValue(kSolverString, solver);
     h.run();
   }
-  
+
   h.resetThreadScheduler(true);
-
 }
-

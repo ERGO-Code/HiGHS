@@ -13,17 +13,13 @@
 
 #include "lp_data/HighsInfo.h"
 #include "lp_data/HighsLp.h"
-//#include "lp_data/HighsSolution.h"
 #include "presolve/PresolveComponent.h"
 
 class HighsKktCheck {
  public:
-  HighsKktCheck(const HighsOptions& options,
-		const HighsLp* original_lp,
-		const PresolveComponent* presolve) :
-    options_(options),
-    original_lp_(original_lp),
-    presolve_(presolve) {
+  HighsKktCheck(const HighsOptions& options, const HighsLp* original_lp,
+                const PresolveComponent* presolve)
+      : options_(options), original_lp_(original_lp), presolve_(presolve) {
     clear();
   }
   const HighsOptions& options_;
@@ -35,27 +31,31 @@ class HighsKktCheck {
   const HighsInfo& getInfo() const { return info_; }
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
           const HighsSolution& solution, const std::string& message,
-//	  const double max_allowed_tolerance_relative_violation = kKktMaxAllowedRelativeViolation,
+          const double max_allowed_tolerance_relative_violation =
+              kKktMaxAllowedRelativeViolation,
           const bool silent = false);
   bool ok(HighsModelStatus& model_status, const HighsModel& model,
           const HighsSolution& solution, const std::string& message,
-//	  const double max_allowed_tolerance_relative_violation = kKktMaxAllowedRelativeViolation,
+          const double max_allowed_tolerance_relative_violation =
+              kKktMaxAllowedRelativeViolation,
           const bool silent = false);
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
           const HighsSolution& solution, const HighsBasis& basis,
           const std::string& message,
-//	  const double max_allowed_tolerance_relative_violation = kKktMaxAllowedRelativeViolation,
-	  const bool silent = false);
+          const double max_allowed_tolerance_relative_violation =
+              kKktMaxAllowedRelativeViolation,
+          const bool silent = false);
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
           const HighsCDouble* hessian_gradient, const HighsSolution& solution,
           const HighsBasis& basis, const std::string& message,
-//	  const double max_allowed_tolerance_relative_violation,
+          const double max_allowed_tolerance_relative_violation,
           const bool silent);
   bool kktCheck(HighsModelStatus& model_status, HighsInfo& info,
-		const HighsLp& lp, const HighsCDouble* hessian_gradient, const HighsSolution& solution,
-		const HighsBasis& basis, const HighsOptions& options, const std::string& message,
-//		const double max_allowed_tolerance_relative_violation,
-		const bool silent);
+                const HighsLp& lp, const HighsCDouble* hessian_gradient,
+                const HighsSolution& solution, const HighsBasis& basis,
+                const HighsOptions& options, const std::string& message,
+                const double max_allowed_tolerance_relative_violation,
+                const bool silent);
 };
 
 #endif

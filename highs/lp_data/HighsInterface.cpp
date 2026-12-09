@@ -2904,9 +2904,10 @@ void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
   lpKktCheck(this->model_status_, this->info_, lp, this->solution_,
              this->basis_, this->options_, message);
   HighsKktCheck kkt_check(this->options_, nullptr, nullptr);
+  const double max_violation = kKktMaxAllowedRelativeViolation;
   const bool silent = false;
   const bool ok = kkt_check.ok(test_model_status, lp, this->solution_,
-                               this->basis_, message, silent);
+                               this->basis_, message, max_violation, silent);
   HighsInfo test_info = kkt_check.getInfo();
   test_info.simplex_iteration_count = this->info_.simplex_iteration_count;
   test_info.ipm_iteration_count = this->info_.ipm_iteration_count;

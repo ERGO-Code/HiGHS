@@ -180,8 +180,7 @@ void writeModelBoundSolution(
 void writeModelObjective(FILE* file, const HighsLogOptions& log_options,
                          const HighsModel& model,
                          const std::vector<double>& primal_solution) {
-  HighsCDouble objective_value =
-      model.lp_.objectiveValueQuad(primal_solution);
+  HighsCDouble objective_value = model.lp_.objectiveValueQuad(primal_solution);
   objective_value += model.hessian_.objectiveValueQuad(primal_solution);
   writeObjectiveValue(file, log_options, double(objective_value));
 }

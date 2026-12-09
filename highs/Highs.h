@@ -1511,13 +1511,13 @@ class Highs {
   }
 
   HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
-					const std::string& message = "",
+                                        const std::string& message = "",
                                         HighsKktCheck* kkt_check = nullptr);
   HighsQpSolverObject getQpSolverObject(HighsModel& model,
-					const std::string& message = "",
+                                        const std::string& message = "",
                                         HighsKktCheck* kkt_check = nullptr);
   HighsMipSolverObject getMipSolverObject(HighsLp& lp,
-					  const std::string& message = "");
+                                          const std::string& message = "");
 
   // Start of deprecated methods
 
@@ -1759,22 +1759,22 @@ class Highs {
   void lpSetReducedToEmptySolution();
   bool lpSolveReduced(OptimizeModelContext& context,
                       const HighsPresolveStatus presolve_status, HighsLp& lp,
-			  const HighsLp& original_lp,
-			  const PresolveComponent& presolve);
+                      const HighsLp& original_lp,
+                      const PresolveComponent& presolve);
   bool lpPostsolve(OptimizeModelContext& context, PresolveComponent& presolve,
                    const HighsPresolveStatus presolve_status, HighsLp& lp);
   bool lpCleanupOriginal(OptimizeModelContext& context, HighsLp& incumbent_lp);
   void lpFinish(OptimizeModelContext& context, const HighsLp& lp);
   HighsStatus lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
                            const std::string& description, double& time,
-			  const HighsLp* original_lp = nullptr,
-			  const PresolveComponent* presolve = nullptr);
+                           const HighsLp* original_lp = nullptr,
+                           const PresolveComponent* presolve = nullptr);
   HighsStatus lpICrash();
   void lpReportTimes(const LpState& lp_state);
 
   HighsStatus callSolveLp(HighsLp& lp, const std::string& message,
-			  const HighsLp* original_lp = nullptr,
-			  const PresolveComponent* presolve = nullptr);
+                          const HighsLp* original_lp = nullptr,
+                          const PresolveComponent* presolve = nullptr);
   HighsStatus callSolveMip(HighsLp& lp, const std::string& message);
   HighsStatus callSolveQp(HighsModel& model, const std::string& message);
 

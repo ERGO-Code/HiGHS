@@ -1749,7 +1749,9 @@ void Highs::optimizeModelLp(OptimizeModelContext& context) {
   } else {
     HighsLp* lp = &incumbent_lp;
     if (lpPresolve(context, presolve_, lp)) return;
-    if (lpSolveReduced(context, model_presolve_status_, *lp, incumbent_lp, presolve_)) return;
+    if (lpSolveReduced(context, model_presolve_status_, *lp, incumbent_lp,
+                       presolve_))
+      return;
     if (lpPostsolve(context, presolve_, model_presolve_status_, incumbent_lp))
       return;
     if (lpCleanupOriginal(context, incumbent_lp)) return;
@@ -2103,9 +2105,8 @@ void Highs::lpSetReducedToEmptySolution() {
 
 bool Highs::lpSolveReduced(OptimizeModelContext& context,
                            const HighsPresolveStatus presolve_status,
-                           HighsLp& lp,
-			  const HighsLp& original_lp,
-			  const PresolveComponent& presolve) {
+                           HighsLp& lp, const HighsLp& original_lp,
+                           const PresolveComponent& presolve) {
   LpState& lp_state = context.lp_state;
   HighsStatus call_status;
   switch (presolve_status) {
@@ -2125,8 +2126,8 @@ bool Highs::lpSolveReduced(OptimizeModelContext& context,
       HighsUndoStack options_undo;
       options_undo.set(options_.objective_bound, kHighsInf);
       call_status = lpTimedSolve(context, lp, "Solving the presolved LP",
-                                 lp_state.solve_presolved_lp_time,
-				 &original_lp, &presolve);
+                                 lp_state.solve_presolved_lp_time, &original_lp,
+                                 &presolve);
       this->run_data_.solve_time = lp_state.solve_presolved_lp_time;
       if (ekk_instance_.status_.initialised_for_solve) {
         // Record the pivot threshold resulting from solving the presolved LP
@@ -2166,8 +2167,8 @@ bool Highs::lpSolveReduced(OptimizeModelContext& context,
 
 HighsStatus Highs::lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
                                 const std::string& description, double& time,
-				const HighsLp* original_lp,
-				const PresolveComponent* presolve) {
+                                const HighsLp* original_lp,
+                                const PresolveComponent* presolve) {
   const LpState& lp_state = context.lp_state;
   time = -timer_.read(timer_.solve_clock);
   HighsUndoStack options_undo;
@@ -4691,8 +4692,8 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
 
 // The method below runs calls solveLp for the given LP
 HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
-			       const HighsLp* original_lp,
-			       const PresolveComponent* presolve) {
+                               const HighsLp* original_lp,
+                               const PresolveComponent* presolve) {
   HighsStatus return_status = HighsStatus::kOk;
 
   // Check that the model is column-wise
@@ -4704,7 +4705,8 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
   const bool has_presolve = presolve;
   assert(has_original_lp == has_presolve);
   HighsKktCheck kkt_check(this->options_, original_lp, presolve);
-  HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_, message, &kkt_check);
+  HighsLpSolverObject solver_object =
+      this->getLpSolverObject(lp, basis_, message, &kkt_check);
 
   // Solve the LP
   return_status = solveLp(solver_object);
@@ -4830,9 +4832,8 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       const bool is_qp = this->model_.isQp();
       assert(!is_qp);
       const bool get_residuals = true;
-      getKktFailures(this->options_, is_qp, this->model_.lp_,
-                     nullptr, this->solution_, this->info_,
-                     get_residuals);
+      getKktFailures(this->options_, is_qp, this->model_.lp_, nullptr,
+                     this->solution_, this->info_, get_residuals);
       double& max_integrality_violation = this->info_.max_integrality_violation;
       max_integrality_violation = 0;
       for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
@@ -4945,9 +4946,8 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
         const bool is_qp = this->model_.isQp();
         assert(!is_qp);
         const bool get_residuals = true;
-        getKktFailures(this->options_, is_qp, this->model_.lp_,
-                       nullptr, this->solution_, this->info_,
-                       get_residuals);
+        getKktFailures(this->options_, is_qp, this->model_.lp_, nullptr,
+                       this->solution_, this->info_, get_residuals);
         if (return_status == HighsStatus::kError)
           return returnFromPostsolveError();
       } else {
@@ -5541,7 +5541,7 @@ HighsStatus Highs::nullArgumentError(const std::string& method,
 }
 
 HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
-					     const std::string& message,
+                                             const std::string& message,
                                              HighsKktCheck* kkt_check) {
   HighsLpSolverObject solver_object(lp, basis, this->solution_, this->info_,
                                     this->ekk_instance_, this->callback_,
@@ -5554,7 +5554,7 @@ HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
 }
 
 HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model,
-					     const std::string& message,
+                                             const std::string& message,
                                              HighsKktCheck* kkt_check) {
   HighsQpSolverObject solver_object(model, this->basis_, this->solution_,
                                     this->info_, this->callback_,
@@ -5567,7 +5567,7 @@ HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model,
 }
 
 HighsMipSolverObject Highs::getMipSolverObject(HighsLp& lp,
-					     const std::string& message) {
+                                               const std::string& message) {
   HighsMipSolverObject solver_object(lp, solution_,
                                      saved_objective_and_solution_, info_,
                                      callback_, options_, timer_);

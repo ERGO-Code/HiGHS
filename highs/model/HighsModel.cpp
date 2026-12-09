@@ -60,8 +60,9 @@ double HighsModel::objectiveValue(const std::vector<double>& col_value) const {
          this->lp_.objectiveValue(col_value);
 }
 
-void HighsModel::hessianProductQuad(const std::vector<double>& col_value,
-				    std::vector<HighsCDouble>& hessian_gradient) const {
+void HighsModel::hessianProductQuad(
+    const std::vector<double>& col_value,
+    std::vector<HighsCDouble>& hessian_gradient) const {
   this->hessian_.productQuad(col_value, hessian_gradient);
 }
 
