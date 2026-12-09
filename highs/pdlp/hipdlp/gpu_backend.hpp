@@ -6,7 +6,81 @@
 
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
 
-#ifdef USE_HIP
+#ifdef USE_METAL
+// Apple Metal (METAL_GPU=ON). The shim keeps the CUDA call shapes,
+// so each gpu* name is a plain alias; see pdlp/metal/metal_linalg.h.
+#include <cstdio>
+#include <cstdlib>
+
+#include "pdlp/metal/metal_linalg.h"
+
+#define GPU_BACKEND_NAME "Metal"
+
+using gpuStream_t = void*;
+using gpuSparseHandle_t = metalHandle_t;
+using gpuBlasHandle_t = metalHandle_t;
+using gpuSpMatDescr_t = metalSpMat*;
+using gpuDnVecDescr_t = metalDnVec*;
+using gpuError_t = metalError_t;
+using gpuBlasStatus_t = metalError_t;
+using gpuSparseStatus_t = metalError_t;
+using gpuDeviceProp_t = metalDeviceProp;
+using gpuGraph_t = void*;
+using gpuGraphExec_t = void*;
+
+#define gpuSuccess 0
+#define GPU_BLAS_STATUS_SUCCESS 0
+#define GPU_SPARSE_STATUS_SUCCESS 0
+#define gpuMemcpyHostToDevice metalMemcpyHostToDevice
+#define gpuMemcpyDeviceToHost metalMemcpyDeviceToHost
+#define gpuMemcpyDeviceToDevice metalMemcpyDeviceToDevice
+#define GPU_R_64F 0
+#define GPU_INDEX_32I 0
+#define GPU_INDEX_BASE_ZERO 0
+#define GPU_OPERATION_NON_TRANSPOSE 0
+#define GPU_SPMV_ALG_MAIN 0
+#define GPU_SPMV_CSR_ALG2 0
+
+#define gpuMalloc metalMalloc
+#define gpuFree metalFree
+#define gpuMemcpy metalMemcpy
+// The one async copy (step sizes) is ordered by the flush inside metalMemcpy.
+#define gpuMemcpyAsync(dst, src, size, kind, stream) \
+  metalMemcpy(dst, src, size, kind)
+#define gpuMemset metalMemset
+// Ordered like gpuMemcpyAsync: metalMemset flushes first.
+#define gpuMemsetAsync(ptr, val, size, stream) metalMemset(ptr, val, size)
+#define gpuGetDeviceCount metalGetDeviceCount
+#define gpuGetDeviceProperties metalGetDeviceProperties
+#define gpuGetErrorString metalGetErrorString
+#define gpuGetLastError metalGetLastError
+#define gpuDeviceSynchronize metalSynchronize
+#define gpuStreamCreate(s) (*(s) = (void*)1, 0)
+#define gpuStreamDestroy(s) metalSynchronize()
+#define gpuGraphExecDestroy(ge) 0
+
+#define gpuBlasCreate(h) (*(h) = (void*)1, 0)
+#define gpuBlasDestroy(h) 0
+#define gpuBlasSetStream(h, s) 0
+#define gpuBlasDaxpy metalDaxpy
+#define gpuBlasDdot metalDdot
+#define gpuBlasDnrm2 metalDnrm2
+#define gpuBlasDscal metalDscal
+
+#define gpuSparseCreate(h) (*(h) = (void*)1, 0)
+#define gpuSparseDestroy(h) 0
+#define gpuSparseSetStream(h, s) 0
+#define gpuSparseGetErrorString metalGetErrorString
+#define gpuSparseCreateCsr metalCreateCsr
+#define gpuSparseDestroySpMat metalDestroySpMat
+#define gpuSparseCreateDnVec metalCreateDnVec
+#define gpuSparseSetDnVecValues metalSetDnVecValues
+#define gpuSparseDestroyDnVec metalDestroyDnVec
+#define gpuSparseSpMV metalSpMV
+#define gpuSparseSpMV_bufferSize metalSpMVBufferSize
+#define gpuSparseSpMV_preprocess metalSpMVPreprocess
+
+#elif defined(USE_HIP)
 #include <hip/hip_runtime.h>
 #include <hipblas/hipblas.h>
 #include <hipsparse/hipsparse.h>
@@ -189,7 +263,7 @@ using gpuGraphExec_t = cudaGraphExec_t;
 #define gpuGraphLaunch(ge, s) cudaGraphLaunch(ge, s)
 #define gpuGraphExecDestroy(ge) cudaGraphExecDestroy(ge)
 
-#endif  // USE_HIP
+#endif  // USE_METAL / USE_HIP
 
 #define GPU_CHECK(call)                                               \
   do {                                                                \

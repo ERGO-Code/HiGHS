@@ -610,11 +610,22 @@ void PDLPSolver::solve(std::vector<double>& x, std::vector<double>& y) {
 
     // -- Step 1 (Major, isolated for restart-FPE check) --
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
+#ifdef USE_METAL
+    // Metal holds device doubles as double-float, so the step sizes go
+    // through the typed copy one field at a time.
+    GPU_CHECK(gpuMemcpy(d_primal_step_size_, &stepsize_.primal_step,
+                        sizeof(double), gpuMemcpyHostToDevice));
+    GPU_CHECK(gpuMemcpy(d_dual_step_size_, &stepsize_.dual_step, sizeof(double),
+                        gpuMemcpyHostToDevice));
+    GPU_CHECK(gpuMemcpy(d_halpern_iteration_, &halpern_iteration_, sizeof(int),
+                        gpuMemcpyHostToDevice));
+#else
     GpuStepParams h_step_params{stepsize_.primal_step, stepsize_.dual_step,
                                 halpern_iteration_};
     GPU_CHECK(gpuMemcpyAsync(d_step_params_, &h_step_params,
                              sizeof(GpuStepParams), gpuMemcpyHostToDevice,
                              gpu_stream_));
+#endif
     performHalpernPdhgStepGpu(true, 1);
 #else
     performHalpernPdhgStep(true, 1);
@@ -630,7 +641,15 @@ void PDLPSolver::solve(std::vector<double>& x, std::vector<double>& y) {
       do_restart = false;
     }
     // -- Steps 2 to PDHG_CHECK_INTERVAL - 1 (Minor) --
-#if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
+#if defined(USE_METAL)
+    // No graph capture on Metal: the backend batches the interval's
+    // dispatches into its open command buffer.
+    (void)graph_created;
+    for (int i = 2; i <= PDHG_CHECK_INTERVAL - 1; i++) {
+      performHalpernPdhgStepGpu(false, i);
+    }
+    performHalpernPdhgStepGpu(true, PDHG_CHECK_INTERVAL);
+#elif defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
     if (!graph_created) {
       GPU_CHECK(gpuStreamBeginCapture(gpu_stream_, gpuStreamCaptureModeGlobal));
 
@@ -1106,6 +1125,21 @@ void PDLPSolver::prepareNextIteration() {
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
 void PDLPSolver::performHalpernPdhgStepGpu(bool is_major, int k_offset) {
   linalgGpuATy(d_y_current_, d_aty_current_);
+#ifdef USE_METAL
+  // The anchor blend is fused into each half-step (same index, the blend
+  // reads x_current before the step overwrites it), 4 launches a step.
+  metalHalpernPrimal(is_major, d_x_current_, d_pdhg_primal_, d_x_next_,
+                     d_aty_current_, d_col_cost_, d_col_lower_, d_col_upper_,
+                     d_primal_step_size_, d_dSlackPos_, d_x_anchor_,
+                     d_halpern_iteration_, k_offset, params_.halpern_gamma,
+                     a_num_cols_);
+  linalgGpuAx(d_x_next_, d_ax_next_);
+  metalHalpernDual(is_major, d_y_current_, d_pdhg_dual_, d_y_next_, d_ax_next_,
+                   d_row_lower_, d_is_equality_row_, d_dual_step_size_,
+                   d_y_anchor_, d_halpern_iteration_, k_offset,
+                   params_.halpern_gamma, a_num_rows_);
+  return;
+#endif
 
   if (is_major) {
     launchKernelHalpernPrimalMajor_wrapper(
@@ -2677,6 +2711,18 @@ void PDLPSolver::setupGpu() {
 }
 
 void PDLPSolver::cleanupGpu() {
+#ifdef USE_METAL
+  {
+    double gpu_seconds = 0;
+    long command_buffers = 0, dispatches = 0;
+    metalStats(&gpu_seconds, &command_buffers, &dispatches);
+    char line[160];
+    snprintf(line, sizeof(line),
+             "Metal: GPU busy %.4f s over %ld command buffers, %ld dispatches",
+             gpu_seconds, command_buffers, dispatches);
+    logger_.info(line);
+  }
+#endif
   if (gpu_stream_) GPU_CHECK(gpuStreamDestroy(gpu_stream_));
   if (cusparse_handle_) GPU_SPARSE_CHECK(gpuSparseDestroy(cusparse_handle_));
   if (cublas_handle_) GPU_BLAS_CHECK(gpuBlasDestroy(cublas_handle_));

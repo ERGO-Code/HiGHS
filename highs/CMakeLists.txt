@@ -194,6 +194,19 @@ else()
 
   target_sources(highs PRIVATE ${sources} ${headers} ${win_version_file})
 
+  # Optional Apple Metal backend for HiPDLP (METAL_GPU, see the top-level
+  # CMakeLists.txt). HiPDLP's GPU code path is shared with CUDA/HIP
+  # (HIPDLP_GPU); USE_METAL picks the shim in pdlp/metal/ inside
+  # pdlp/hipdlp/gpu_backend.hpp.
+  if (METALDLP_GPU)
+    enable_language(OBJCXX)
+    target_sources(highs PRIVATE pdlp/metal/metal_linalg.mm)
+    set_source_files_properties(pdlp/metal/metal_linalg.mm PROPERTIES
+      COMPILE_OPTIONS "-fobjc-arc")
+    target_compile_definitions(highs PRIVATE HIPDLP_GPU USE_METAL)
+    target_link_libraries(highs PRIVATE "-framework Metal" "-framework Foundation")
+  endif()
+
   # Optional GPU (CUDA or HIP)
   if (CUPDLP_GPU OR HIPDLP_GPU)
 

@@ -26,8 +26,18 @@ TEST_CASE("hi-pdlp", "[hipdlp]") {
   h.setOptionValue("solver", kHiPdlpString);
   h.setOptionValue("kkt_tolerance", kkt_tolerance);
   HighsStatus run_status = h.run();
+#ifdef METALDLP_GPU
+  // A Metal build on a Mac whose Metal finds no GPU (a VM, some CI runners)
+  // reports "no device" and returns an error by design; only a solve that
+  // ran is checked.
+  if (run_status != HighsStatus::kError) {
+    REQUIRE(run_status == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+  }
+#else
   REQUIRE(run_status == HighsStatus::kOk);
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+#endif
 
   const bool cupdlp_test = true;
   if (cupdlp_test) {
