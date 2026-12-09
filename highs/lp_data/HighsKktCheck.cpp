@@ -11,6 +11,7 @@
 #include "lp_data/HighsKktCheck.h"
 
 #include "lp_data/HighsSolution.h"
+#include "lp_data/HighsSolve.h"
 
 // KKT check for LP primal-dual solution (where the dual solution may
 // be invalid)
@@ -63,7 +64,27 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
   const bool ok = this->kktCheck(
       model_status, info, lp, hessian_gradient, solution, basis, options,
       message, max_allowed_tolerance_relative_violation, silent);
-  return ok;
+
+  if (!this->original_lp_) return ok;
+
+  assert(!basis.valid);
+
+  // Perform primal-dual postsolve
+  HighsPostsolveStatus postsolve_status = HighsPostsolveStatus::kSolutionRecovered;//runPostsolve(*presolve_, *original_lp_, options);
+  if (postsolve_status == HighsPostsolveStatus::kSolutionRecovered) {
+    HighsSolution original_lp_solution;
+    original_lp_solution.clear();
+    original_lp_solution = this->presolve_->data_.recovered_solution_;
+    original_lp_solution.value_valid = true;
+    original_lp_solution.dual_valid = true;
+    HighsInfo original_lp_info;
+    HighsModelStatus original_lp_model_status = model_status;
+    const bool original_lp_ok = this->kktCheck(
+      original_lp_model_status, original_lp_info, *original_lp_, hessian_gradient, original_lp_solution, basis, options,
+      message, max_allowed_tolerance_relative_violation, silent);
+  }
+    assert(123 == 789);
+    return false;
 }
 
 bool HighsKktCheck::kktCheck(

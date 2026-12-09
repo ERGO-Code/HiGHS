@@ -1223,3 +1223,47 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   }
   return return_status;
 }
+
+HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
+				  const HighsLp& lp,
+				  const HighsOptions& options) {
+  const bool have_primal_solution =
+      presolve.data_.recovered_solution_.value_valid;
+  // Need at least a primal solution
+  if (!have_primal_solution)
+    return HighsPostsolveStatus::kNoPrimalSolutionError;
+  const bool have_dual_solution = presolve.data_.recovered_solution_.dual_valid;
+  const HighsInt report_3040_col = -578;
+  const bool have_basis = presolve.data_.recovered_basis_.valid;
+  presolve.data_.postSolveStack.undo(
+      options, presolve.data_.recovered_solution_,
+      presolve.data_.recovered_basis_, 0, report_3040_col);
+  if (have_basis && !isBasisConsistent(lp, presolve.data_.recovered_basis_)) {
+    // Recovered basis was assumed to be consistent, but #3323
+    // exposes that in exceptional circumstances it may not be,
+    // so check here and return solver error if it is
+    // inconsistent
+    highsLogUser(options.log_options, HighsLogType::kError,
+                 "Highs::runPostsolve: Error in basis after postsolve\n");
+    return HighsPostsolveStatus::kBasisError;
+  }
+  // Compute the row activities
+  assert(lp.a_matrix_.isColwise());
+  calculateRowValuesQuad(lp, presolve.data_.recovered_solution_);
+
+  if (have_dual_solution && lp.sense_ == ObjSense::kMaximize) {
+    // Negate the dual values since lp is a maximization
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+      presolve.data_.recovered_solution_.col_dual[iCol] *= -1;
+    for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
+      presolve.data_.recovered_solution_.row_dual[iRow] *= -1;
+  }
+
+  // Ensure that the postsolve status is used to set
+  // presolve.postsolve_status_, as well as being returned
+  HighsPostsolveStatus postsolve_status =
+      HighsPostsolveStatus::kSolutionRecovered;
+  presolve.postsolve_status_ = postsolve_status;
+  return postsolve_status;
+
+}
