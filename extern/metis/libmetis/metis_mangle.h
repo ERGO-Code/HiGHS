@@ -71,6 +71,7 @@
 #define mmdupd                              Highs_metis_mmdupd
 
 /* ometis.c */
+#define CheckStop                           Highs_metis_CheckStop
 #define MlevelNestedDissection              Highs_metis_MlevelNestedDissection
 #define MlevelNestedDissectionCC            Highs_metis_MlevelNestedDissectionCC
 #define MlevelNodeBisectionMultiple         Highs_metis_MlevelNodeBisectionMultiple

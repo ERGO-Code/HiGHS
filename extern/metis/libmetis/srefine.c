@@ -33,6 +33,11 @@ void Refine2WayNode(ctrl_t *ctrl, graph_t *orggraph, graph_t *graph)
 
       Project2WayNodePartition(ctrl, graph);
 
+      /* once stopped, the result is discarded: only project, which frees
+         the coarser graph */
+      if (CheckStop(ctrl))
+        continue;
+
       FM_2WayNodeBalance(ctrl, graph); 
 
 

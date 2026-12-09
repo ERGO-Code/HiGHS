@@ -166,7 +166,7 @@ int Highs_METIS_NodeND(idx_t *nvtxs, const idx_t *xadj, const idx_t *adjncy, idx
 /*! Returns nonzero if the ordering should stop. Once the callback has 
     requested termination, the result is remembered in ctrl->stopped. */
 /*************************************************************************/
-static int CheckStop(ctrl_t *ctrl)
+int CheckStop(ctrl_t *ctrl)
 {
   if (!ctrl->stopped && ctrl->should_stop && ctrl->should_stop(ctrl->stop_data))
     ctrl->stopped = 1;
@@ -350,7 +350,7 @@ void MlevelNodeBisectionMultiple(ctrl_t *ctrl, graph_t *graph)
         icopy(graph->nvtxs, graph->where, bestwhere);
     }
 
-    if (mincut == 0)
+    if (mincut == 0 || CheckStop(ctrl))
       break;
 
     if (i < ctrl->nseps-1) 
@@ -400,7 +400,7 @@ void MlevelNodeBisectionL2(ctrl_t *ctrl, graph_t *graph, idx_t niparts)
         icopy(cgraph->nvtxs, cgraph->where, bestwhere);
     }
 
-    if (mincut == 0)
+    if (mincut == 0 || CheckStop(ctrl))
       break;
 
     if (i < nruns-1) 
