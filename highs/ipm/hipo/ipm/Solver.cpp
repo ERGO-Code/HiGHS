@@ -113,7 +113,7 @@ void Solver::setCallback(HighsCallback& callback) {
   control_.setCallback(callback);
 }
 void Solver::setTimer(const HighsTimer& timer) { control_.setTimer(timer); }
-void Solver::setKktCheck(const HighsKktCheck* kkt_check) { control_.setKktCheck(kkt_check); }
+void Solver::setKktCheck(HighsKktCheck* kkt_check) { control_.setKktCheck(kkt_check); }
 
 void Solver::reset() {
   m_ = model_.m();
@@ -1820,8 +1820,31 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   } else {
     const double max_violation = stagnation ? kKktStagnationRelativeViolation
                                             : kKktMaxAllowedRelativeViolation;
+    HighsModelStatus test_model_status = model_status;
     lpNoBasisKktCheck(model_status, highs_info, lp, highs_solution, Hoptions_,
                       "During HiPO solve", max_violation);
+    HighsKktCheck* kkt_check = control_.kktCheck();
+    assert(kkt_check);
+
+    const bool ok = kkt_check->ok(test_model_status, lp, highs_solution, "During HiPO solve", max_violation, false);
+
+  HighsInfo test_info = kkt_check->getInfo();
+  test_info.simplex_iteration_count = highs_info.simplex_iteration_count;
+  test_info.ipm_iteration_count = highs_info.ipm_iteration_count;
+  test_info.pdlp_iteration_count = highs_info.pdlp_iteration_count;
+  test_info.crossover_iteration_count = highs_info.crossover_iteration_count;
+  test_info.qp_iteration_count = highs_info.qp_iteration_count;
+  test_info.basis_validity = highs_info.basis_validity;
+  test_info.centring_status = highs_info.centring_status;
+  test_info.mip_dual_bound = highs_info.mip_dual_bound;
+  test_info.mip_gap = highs_info.mip_gap;
+  test_info.mip_node_count = highs_info.mip_node_count;
+  test_info.max_integrality_violation = highs_info.max_integrality_violation;
+  //  test_info.@ = highs_info.@;
+  assert(test_model_status == model_status);
+  assert((test_model_status == HighsModelStatus::kOptimal) == ok);
+  assert(test_info.equal(highs_info));
+
     success = model_status == HighsModelStatus::kOptimal;
   }
 

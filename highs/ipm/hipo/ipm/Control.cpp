@@ -10,9 +10,10 @@ namespace hipo {
 void Control::setCallback(HighsCallback& callback) { callback_ = &callback; }
 void Control::setTimer(const HighsTimer& timer) { timer_ = &timer; }
 void Control::setOptions(const Options& options) { options_ = &options; }
-void Control::setKktCheck(const HighsKktCheck* kkt_check) { kkt_check_ = kkt_check; }
+void Control::setKktCheck(HighsKktCheck* kkt_check) { kkt_check_ = kkt_check; }
 
 HighsCallback* Control::callback() const { return callback_; }
+HighsKktCheck* Control::kktCheck() { return kkt_check_; }
 
 double Control::elapsed() const { return timer_ ? timer_->read() : -1.0; }
 

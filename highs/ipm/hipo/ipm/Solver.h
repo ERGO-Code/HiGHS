@@ -101,7 +101,7 @@ class Solver {
   void setOptions(const HighsOptions& highs_options);
   void setCallback(HighsCallback& callback);
   void setTimer(const HighsTimer& timer);
-  void setKktCheck(const HighsKktCheck* kkt_check);
+  void setKktCheck(HighsKktCheck* kkt_check);
 
   // ===================================================================================
   // Solve the LP or QP
