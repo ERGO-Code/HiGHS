@@ -330,6 +330,8 @@ Int FactorHighsSolver::chooseNla() {
   bool overflow_NE = false;
   bool overflow_AS = false;
   bool interrupted_NE = false;
+  bool skipped_NE = false;
+  bool skipped_AS = false;
 
   const bool AS_possible = true;
   const bool NE_possible = !model_.nonSeparableQp();
@@ -354,6 +356,7 @@ Int FactorHighsSolver::chooseNla() {
   auto run_analyse_NE = [&]() {
     if (!NE_possible || (skip_NE && allow_skip_NE)) {
       failure_NE = true;
+      skipped_NE = true;
       logger_.printInfo("NE skipped\n");
       return;
     }
@@ -387,6 +390,7 @@ Int FactorHighsSolver::chooseNla() {
   auto run_analyse_AS = [&]() {
     if (!AS_possible || (skip_AS && allow_skip_AS)) {
       failure_AS = true;
+      skipped_AS = true;
       logger_.printInfo("AS skipped\n");
     } else {
       Int AS_status = kkt_.buildASstructure();
@@ -422,6 +426,7 @@ Int FactorHighsSolver::chooseNla() {
   if (skip_NE && failure_AS) {
     allow_skip_NE = false;
     failure_NE = false;
+    skipped_NE = false;
     run_analyse_NE();
   }
 
@@ -429,6 +434,7 @@ Int FactorHighsSolver::chooseNla() {
   if (skip_AS && failure_NE) {
     allow_skip_AS = false;
     failure_AS = false;
+    skipped_AS = false;
     run_analyse_AS();
   }
 
@@ -446,10 +452,12 @@ Int FactorHighsSolver::chooseNla() {
 
   if (failure_NE && !failure_AS) {
     options_.nla = kHipoAugmentedString;
-    log_stream << textline("Newton system:") << "AS preferred (NE failed)\n";
+    log_stream << textline("Newton system:") << "AS preferred (NE "
+               << (skipped_NE ? "skipped" : "failed") << ")\n";
   } else if (failure_AS && !failure_NE) {
     options_.nla = kHipoNormalEqString;
-    log_stream << textline("Newton system:") << "NE preferred (AS failed)\n";
+    log_stream << textline("Newton system:") << "NE preferred (AS "
+               << (skipped_AS ? "skipped" : "failed") << ")\n";
   } else if (failure_AS && failure_NE) {
     if (overflow_AS && overflow_NE)
       status = kErrorOverflow;
