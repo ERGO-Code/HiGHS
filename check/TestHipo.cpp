@@ -478,4 +478,5 @@ TEST_CASE("test-hipo-memory-limit", "[highs_hipo]") {
 
   REQUIRE(highs.run() == HighsStatus::kError);
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kMemoryLimit);
+  highs.resetThreadScheduler(true);
 }
