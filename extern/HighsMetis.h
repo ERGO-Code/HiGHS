@@ -45,10 +45,18 @@ extern "C" {
    return nonzero to request termination. It must not throw or longjmp. */
 typedef int (*Highs_METIS_ShouldStop)(void *data);
 
+/* Callback used to order two subgraphs in parallel. It is called with the
+   user data pointer passed to Highs_METIS_NodeND, must call f(a) and g(b),
+   possibly at the same time, and return when both have finished. It must not
+   throw or longjmp. */
+typedef void (*Highs_METIS_Fork)(void *data, void (*f)(void *), void *a,
+                                 void (*g)(void *), void *b);
+
 METIS_API(int)
 Highs_METIS_NodeND(idx_t *nvtxs, const idx_t *xadj, const idx_t *adjncy,
                    idx_t *vwgt, idx_t *options, idx_t *perm, idx_t *iperm,
-                   Highs_METIS_ShouldStop should_stop, void *stop_data);
+                   Highs_METIS_ShouldStop should_stop, void *stop_data,
+                   Highs_METIS_Fork fork, void *fork_data);
 
 METIS_API(int) Highs_METIS_SetDefaultOptions(idx_t *options);
 

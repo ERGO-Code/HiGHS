@@ -41,6 +41,9 @@
     \param should_stop is a callback, called before each bisection, that
            returns nonzero to stop the ordering. It may be NULL.
     \param stop_data is the pointer passed to should_stop.
+    \param fork is a callback that orders two subgraphs in parallel. If it
+           is NULL, the ordering is serial.
+    \param fork_data is the pointer passed to fork.
 
     \returns METIS_OK on success, METIS_ERROR_INTERRUPTED if should_stop
            requested termination (perm and iperm are then undefined).
@@ -48,7 +51,8 @@
 /*************************************************************************/
 int Highs_METIS_NodeND(idx_t *nvtxs, const idx_t *xadj, const idx_t *adjncy, idx_t *vwgt,
           idx_t *options, idx_t *perm, idx_t *iperm,
-          Highs_METIS_ShouldStop should_stop, void *stop_data)
+          Highs_METIS_ShouldStop should_stop, void *stop_data,
+          Highs_METIS_Fork fork, void *fork_data)
 {
   idx_t i, ii, j, l, nnvtxs=0;
   graph_t *graph=NULL;
@@ -64,6 +68,8 @@ int Highs_METIS_NodeND(idx_t *nvtxs, const idx_t *xadj, const idx_t *adjncy, idx
   ctrl->should_stop = should_stop;
   ctrl->stop_data   = stop_data;
   ctrl->stopped     = 0;
+  ctrl->fork        = fork;
+  ctrl->fork_data   = fork_data;
 
   /* prune the dense columns */
   if (ctrl->pfactor > 0.0) { 

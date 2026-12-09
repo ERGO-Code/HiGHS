@@ -7,6 +7,7 @@
 #include "ReturnValues.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/auxiliary/Logger.h"
+#include "parallel/HighsParallel.h"
 
 namespace hipo {
 
@@ -152,6 +153,16 @@ static Int getFull(Int n, Int nz, const Int* rows, const Int* ptr,
                        full_rows_v);
 }
 
+// Runs f(a) and g(b) in parallel, for METIS to order two subgraphs at once
+void metisForkCallback(void* data, void (*f)(void*), void* a, void (*g)(void*),
+                       void* b) {
+  (void)data;
+  highs::parallel::TaskGroup tg;
+  tg.spawn([f, a]() { f(a); });
+  g(b);
+  tg.taskWait();
+}
+
 Int FHsolver::reorderMetis(Int n, Int nz, const Int* rows, const Int* ptr,
                            Int* perm, bool full_matrix_0, Int seed) const {
   HIPO_TIME_SCOPE(data_, kTimeAnalyseMetis);
@@ -181,7 +192,9 @@ Int FHsolver::reorderMetis(Int n, Int nz, const Int* rows, const Int* ptr,
 
   Int status = HighsExtras::metis::nodeND(
       &n, full_ptr, full_rows, nullptr, options, perm, iperm.data(),
-      options_.should_stop, options_.stop_data);
+      options_.should_stop, options_.stop_data,
+      highs::parallel::num_threads() > 1 ? metisForkCallback : nullptr,
+      nullptr);
 
   if (options_.one_indexing)
     for (Int i = 0; i < n; ++i) perm[i]++;
