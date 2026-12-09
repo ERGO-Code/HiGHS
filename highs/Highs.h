@@ -1512,7 +1512,8 @@ class Highs {
 
   HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
                                         HighsKktCheck* kkt_check = nullptr);
-  HighsQpSolverObject getQpSolverObject(HighsModel& model);
+  HighsQpSolverObject getQpSolverObject(HighsModel& model,
+                                        HighsKktCheck* kkt_check = nullptr);
   HighsMipSolverObject getMipSolverObject(HighsLp& lp);
 
   // Start of deprecated methods

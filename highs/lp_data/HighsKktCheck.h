@@ -30,7 +30,7 @@ class HighsKktCheck {
   const PresolveComponent* presolve_;
   HighsInfo info_;
 
-  void clear();
+  void clear() { info_.invalidate(); }
   const HighsInfo& getInfo() const { return info_; }
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
           const HighsSolution& solution, const std::string& message,

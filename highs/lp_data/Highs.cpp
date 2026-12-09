@@ -4704,9 +4704,7 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
   const bool has_presolve = presolve;
   assert(has_original_lp == has_presolve);
   HighsKktCheck kkt_check(this->options_, original_lp, presolve);
-  HighsKktCheck* kkt_check_p = has_presolve ? &kkt_check : nullptr;
-
-  HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_, kkt_check_p);
+  HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_, &kkt_check);
 
   // Solve the LP
   return_status = solveLp(solver_object, message);
@@ -5553,12 +5551,14 @@ HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
   return solver_object;
 }
 
-HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model) {
+HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model,
+                                             HighsKktCheck* kkt_check) {
   HighsQpSolverObject solver_object(model, this->basis_, this->solution_,
                                     this->info_, this->callback_,
                                     this->options_, this->timer_);
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = this->model_status_;
+  solver_object.kkt_check_ = kkt_check;
   return solver_object;
 }
 

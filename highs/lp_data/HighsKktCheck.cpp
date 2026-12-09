@@ -12,12 +12,6 @@
 
 #include "lp_data/HighsSolution.h"
 
-void HighsKktCheck::clear() {
-  info_.invalidate();
-  presolve_ = nullptr;
-  original_lp_ = nullptr;
-}
-
 // KKT check for LP primal-dual solution (where the dual solution may
 // be invalid)
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
