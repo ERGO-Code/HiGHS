@@ -4704,10 +4704,10 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
   const bool has_presolve = presolve;
   assert(has_original_lp == has_presolve);
   HighsKktCheck kkt_check(this->options_, original_lp, presolve);
-  HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_, &kkt_check);
+  HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_, message, &kkt_check);
 
   // Solve the LP
-  return_status = solveLp(solver_object, message);
+  return_status = solveLp(solver_object);
   // Extract the model status
   model_status_ = solver_object.model_status_;
 
@@ -4737,9 +4737,9 @@ HighsStatus Highs::callSolveMip(HighsLp& lp, const std::string& message) {
   // Check that the model is column-wise
   assert(lp.a_matrix_.isColwise());
 
-  HighsMipSolverObject solver_object = this->getMipSolverObject(lp);
+  HighsMipSolverObject solver_object = this->getMipSolverObject(lp, message);
   // Solve the MIP
-  return_status = solveMip(solver_object, message);
+  return_status = solveMip(solver_object);
   // Extract the model status
   model_status_ = solver_object.model_status_;
 
@@ -4753,10 +4753,10 @@ HighsStatus Highs::callSolveQp(HighsModel& model, const std::string& message) {
   // Check that the model is column-wise
   assert(model.lp_.a_matrix_.isColwise());
 
-  HighsQpSolverObject solver_object = this->getQpSolverObject(model);
+  HighsQpSolverObject solver_object = this->getQpSolverObject(model, message);
 
   // Solve the QP
-  return_status = solveQp(solver_object, message);
+  return_status = solveQp(solver_object);
   // Extract the model status
   model_status_ = solver_object.model_status_;
   return return_status;
@@ -5541,6 +5541,7 @@ HighsStatus Highs::nullArgumentError(const std::string& method,
 }
 
 HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
+					     const std::string& message,
                                              HighsKktCheck* kkt_check) {
   HighsLpSolverObject solver_object(lp, basis, this->solution_, this->info_,
                                     this->ekk_instance_, this->callback_,
@@ -5548,10 +5549,12 @@ HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = this->model_status_;
   solver_object.kkt_check_ = kkt_check;
+  solver_object.message_ = message;
   return solver_object;
 }
 
 HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model,
+					     const std::string& message,
                                              HighsKktCheck* kkt_check) {
   HighsQpSolverObject solver_object(model, this->basis_, this->solution_,
                                     this->info_, this->callback_,
@@ -5559,14 +5562,17 @@ HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model,
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = this->model_status_;
   solver_object.kkt_check_ = kkt_check;
+  solver_object.message_ = message;
   return solver_object;
 }
 
-HighsMipSolverObject Highs::getMipSolverObject(HighsLp& lp) {
+HighsMipSolverObject Highs::getMipSolverObject(HighsLp& lp,
+					     const std::string& message) {
   HighsMipSolverObject solver_object(lp, solution_,
                                      saved_objective_and_solution_, info_,
                                      callback_, options_, timer_);
   solver_object.setProfiling(this->profiling_);
   solver_object.model_status_ = this->model_status_;
+  solver_object.message_ = message;
   return solver_object;
 }

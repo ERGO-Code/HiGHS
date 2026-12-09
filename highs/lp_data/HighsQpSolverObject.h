@@ -39,6 +39,7 @@ class HighsQpSolverObject {
   HighsTimer& timer_;
   HighsProfiling* profiling_ = nullptr;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
+  std::string message_ = "";
   HighsKktCheck* kkt_check_ = nullptr;
   void setProfiling(HighsProfiling* profiling) {
     assert(profiling);

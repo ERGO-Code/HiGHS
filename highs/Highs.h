@@ -1511,10 +1511,13 @@ class Highs {
   }
 
   HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
+					const std::string& message = "",
                                         HighsKktCheck* kkt_check = nullptr);
   HighsQpSolverObject getQpSolverObject(HighsModel& model,
+					const std::string& message = "",
                                         HighsKktCheck* kkt_check = nullptr);
-  HighsMipSolverObject getMipSolverObject(HighsLp& lp);
+  HighsMipSolverObject getMipSolverObject(HighsLp& lp,
+					  const std::string& message = "");
 
   // Start of deprecated methods
 

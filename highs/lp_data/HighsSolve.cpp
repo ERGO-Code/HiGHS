@@ -46,8 +46,7 @@ HighsStatus solveCatchCall(const HighsLogOptions& log_options,
 // Solve by recursion, so that the IPM fallback and clean-up logic in
 // solveLp is shared with explicit solver choices. HiPO falls back to
 // IPX if it's not available.
-static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
-                                        const std::string& message) {
+static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object) {
   HighsOptions& options = solver_object.options_;
   const HighsLp& lp = solver_object.lp_;
   // Highs::run skips presolve if there is a basis, on the basis that
@@ -80,7 +79,7 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
   options.hipo_stop_if_no_memory = true;
   auto solveWith = [&](const std::string& solver) {
     options.solver = solver;
-    return solveLp(solver_object, message);
+    return solveLp(solver_object);
   };
   const std::string& selected_solver_string =
       selected_solver == HighsSolverSelect::kIpx    ? kIpxString
@@ -154,8 +153,7 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
 }
 
 // The method below runs the simplex, IPX, HiPO or PDLP solver on the LP
-HighsStatus solveLp(HighsLpSolverObject& solver_object,
-                    const std::string& message) {
+HighsStatus solveLp(HighsLpSolverObject& solver_object) {
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
   HighsOptions& options = solver_object.options_;
@@ -165,13 +163,13 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
   if (options.solver == kHighsChooseString &&
       useSolverSelection(options.solver_select_strategy) &&
       !options.run_centring)
-    return solveLpWithSelection(solver_object, message);
+    return solveLpWithSelection(solver_object);
 
   // Reset unscaled model status and solution params - except for
   // iteration counts
   resetModelStatusAndHighsInfo(solver_object);
   highsLogUser(options.log_options, HighsLogType::kInfo,
-               (message + "\n").c_str());
+               (solver_object.message_ + "\n").c_str());
   if (options.highs_debug_level > kHighsDebugLevelMin) {
     // Shouldn't have to check validity of the LP since this is done when it is
     // loaded or modified
@@ -301,7 +299,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
     if (return_status == HighsStatus::kError) return return_status;
   }
   // Analyse the HiGHS (basic) solution
-  if (debugHighsLpSolution(message, solver_object) ==
+  if (debugHighsLpSolution(solver_object) ==
       HighsDebugStatus::kLogicalError)
     return_status = HighsStatus::kError;
   return return_status;
@@ -969,8 +967,7 @@ bool useHipo(const HighsOptions& options,
   return use_hipo;
 }
 
-HighsStatus solveQp(HighsQpSolverObject& solver_object,
-                    const std::string& message) {
+HighsStatus solveQp(HighsQpSolverObject& solver_object) {
   HighsModel& model_ = solver_object.model_;
   HighsBasis& basis = solver_object.basis_;
   HighsSolution& solution = solver_object.solution_;
@@ -1095,8 +1092,7 @@ HighsStatus checkOptimality(const std::string& solver_type,
   return HighsStatus::kError;
 }
 
-HighsStatus solveMip(HighsMipSolverObject& solver_object,
-                     const string& message) {
+HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   HighsLp& lp = solver_object.lp_;
   HighsSolution& solution = solver_object.solution_;
   std::vector<HighsObjectiveSolution>& saved_objective_and_solution =

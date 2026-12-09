@@ -15,12 +15,9 @@
 #include "lp_data/HighsModelUtils.h"
 #include "lp_data/HighsQpSolverObject.h"
 
-HighsStatus solveLp(HighsLpSolverObject& solver_object,
-                    const std::string& message);
-HighsStatus solveMip(HighsMipSolverObject& solver_object,
-                     const std::string& message);
-HighsStatus solveQp(HighsQpSolverObject& solver_object,
-                    const std::string& message);
+HighsStatus solveLp(HighsLpSolverObject& solver_object);
+HighsStatus solveMip(HighsMipSolverObject& solver_object);
+HighsStatus solveQp(HighsQpSolverObject& solver_object);
 
 HighsStatus solveUnconstrainedLp(HighsLpSolverObject& solver_object);
 HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,

@@ -9,36 +9,46 @@
  * @brief
  */
 #include "lp_data/HighsKktCheck.h"
-
 #include "lp_data/HighsSolution.h"
 
 // KKT check for LP primal-dual solution (where the dual solution may
 // be invalid)
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const HighsSolution& solution,
-                       const std::string& message, const bool silent) {
+                       const std::string& message,
+//	  const double max_allowed_tolerance_relative_violation,
+		       const bool silent) {
   HighsBasis basis;
-  return this->ok(model_status, lp, solution, basis, message, silent);
+  return this->ok(model_status, lp, solution, basis, message,
+//max_allowed_tolerance_relative_violation,
+		  silent);
 }
 
 // KKT check for QP primal-dual solution (where the dual solution may
 // be invalid)
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsModel& model,
                        const HighsSolution& solution,
-                       const std::string& message, const bool silent) {
+                       const std::string& message,
+//	  const double max_allowed_tolerance_relative_violation,
+		       const bool silent) {
   assert(model.isQp());
   std::vector<HighsCDouble> hessian_gradient;
   model.hessianProductQuad(solution.col_value, hessian_gradient);
   HighsBasis basis;
   return this->ok(model_status, model.lp_, hessian_gradient.data(), solution, basis, message,
-                  silent);
+//                 max_allowed_tolerance_relative_violation,
+		  silent);
 }
 // KKT check with LP primal-dual-basic solution (where the dual
 // solution and basis may be invalid)
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const HighsSolution& solution, const HighsBasis& basis,
-                       const std::string& message, const bool silent) {
-  return this->ok(model_status, lp, nullptr, solution, basis, message, silent);
+                       const std::string& message,
+//	  const double max_allowed_tolerance_relative_violation,
+		       const bool silent) {
+  return this->ok(model_status, lp, nullptr, solution, basis, message,
+//		  max_allowed_tolerance_relative_violation,
+		  silent);
   return false;
 }
 // KKT check with primal-dual-basic solution (where the dual solution
@@ -46,12 +56,15 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const HighsCDouble* hessian_gradient,
                        const HighsSolution& solution, const HighsBasis& basis,
-                       const std::string& message, const bool silent) {
+                       const std::string& message,
+//	  const double max_allowed_tolerance_relative_violation,
+		       const bool silent) {
   HighsInfo& info = this->info_;
   const HighsOptions& options = this->options_;
   const bool ok = this->kktCheck(model_status, info,
 				 lp, hessian_gradient, solution,
 				 basis, options, message,
+//				 max_allowed_tolerance_relative_violation,
 				 silent);
   return ok;
 }
@@ -59,6 +72,7 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
 bool HighsKktCheck::kktCheck(HighsModelStatus& model_status, HighsInfo& info,
 			     const HighsLp& lp, const HighsCDouble* hessian_gradient, const HighsSolution& solution,
 			     const HighsBasis& basis, const HighsOptions& options, const std::string& message,
+//	  const double max_allowed_tolerance_relative_violation,
 			     const bool silent) {
   if (!solution.value_valid) return false;
   const bool has_dual_values = solution.dual_valid;

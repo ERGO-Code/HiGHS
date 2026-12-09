@@ -26,15 +26,14 @@ const double large_residual_error = 1e-12;
 const double excessive_residual_error = sqrt(large_residual_error);
 
 // Called from HighsSolve - solveLp
-HighsDebugStatus debugHighsLpSolution(
-    const std::string& message, const HighsLpSolverObject& solver_object) {
+HighsDebugStatus debugHighsLpSolution(const HighsLpSolverObject& solver_object) {
   // Non-trivially expensive analysis of a solution to a model
   //
   // Called to check the unscaled model status and solution params
   const bool check_model_status_and_highs_info = true;
   // Define an empty Hessian
   HighsHessian hessian;
-  return debugHighsSolution(message, solver_object.options_, solver_object.lp_,
+  return debugHighsSolution(solver_object.message_, solver_object.options_, solver_object.lp_,
                             hessian, solver_object.solution_,
                             solver_object.basis_, solver_object.model_status_,
                             solver_object.highs_info_,
