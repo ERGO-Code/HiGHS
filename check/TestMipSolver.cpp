@@ -325,7 +325,7 @@ TEST_CASE("MIP-maximize", "[highs_test_mip_solver]") {
 
 TEST_CASE("MIP-unbounded", "[highs_test_mip_solver]") {
   Highs highs;
-  if (!dev_run) highs.setOptionValue("output_flag", false);
+  highs.setOptionValue("output_flag", dev_run);
   HighsLp lp;
   HighsStatus return_status;
   HighsModelStatus model_status;
@@ -336,6 +336,14 @@ TEST_CASE("MIP-unbounded", "[highs_test_mip_solver]") {
   lp.col_lower_ = {0};
   lp.col_upper_ = {inf};
   lp.integrality_ = {HighsVarType::kInteger};
+  // Add trivially feasible a row so that MIP is not solved as
+  // unconstrained, hence the presolve on/off difference is exposed
+  lp.num_row_ = 1;
+  lp.row_lower_ = {-1};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.start_ = {0, 1};
+  lp.a_matrix_.index_ = {0};
+  lp.a_matrix_.value_ = {1};
 
   bool use_presolve = false;
   HighsModelStatus require_model_status;
@@ -716,6 +724,16 @@ TEST_CASE("IP-infeasible-unbounded", "[highs_test_mip_solver]") {
   lp.num_row_ = 0;
   lp.col_cost_ = {-1, 0};
   lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+  // Add a trivially feasible row so that MIP is not solved as
+  // unconstrained, hence the
+  // presolve on/off difference is exposed
+  lp.num_row_ = 1;
+  lp.row_lower_ = {0};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1, 1};
+
   highs.setOptionValue("presolve", kHighsOffString);
   for (HighsInt k = 0; k < 2; k++) {
     for (HighsInt l = 0; l < 2; l++) {
