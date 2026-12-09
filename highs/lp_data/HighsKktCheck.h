@@ -56,6 +56,7 @@ class HighsKktCheck {
                 const HighsOptions& options, const std::string& message,
                 const double max_allowed_tolerance_relative_violation,
                 const bool silent);
+  bool infoOk(const HighsInfo& info) const;
 };
 
 #endif

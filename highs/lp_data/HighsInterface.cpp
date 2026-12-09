@@ -2908,6 +2908,7 @@ void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
   const bool silent = false;
   const bool ok = kkt_check.ok(test_model_status, lp, this->solution_,
                                this->basis_, message, max_violation, silent);
+  assert(kkt_check.infoOk(this->info_));
   HighsInfo test_info = kkt_check.getInfo();
   test_info.simplex_iteration_count = this->info_.simplex_iteration_count;
   test_info.ipm_iteration_count = this->info_.ipm_iteration_count;

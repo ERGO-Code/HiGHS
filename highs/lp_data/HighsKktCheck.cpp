@@ -353,3 +353,20 @@ bool HighsKktCheck::kktCheck(
   }
   return model_status == HighsModelStatus::kOptimal;
 }
+
+bool HighsKktCheck::infoOk(const HighsInfo& info) const {
+  HighsInfo test_info = this->info_;
+  test_info.simplex_iteration_count = info.simplex_iteration_count;
+  test_info.ipm_iteration_count = info.ipm_iteration_count;
+  test_info.pdlp_iteration_count = info.pdlp_iteration_count;
+  test_info.crossover_iteration_count = info.crossover_iteration_count;
+  test_info.qp_iteration_count = info.qp_iteration_count;
+  test_info.basis_validity = info.basis_validity;
+  test_info.centring_status = info.centring_status;
+  test_info.mip_dual_bound = info.mip_dual_bound;
+  test_info.mip_gap = info.mip_gap;
+  test_info.mip_node_count = info.mip_node_count;
+  test_info.max_integrality_violation = info.max_integrality_violation;
+  //  test_info.@ = info.@;
+  return test_info.equal(info);
+}

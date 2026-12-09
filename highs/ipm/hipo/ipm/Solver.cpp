@@ -1828,23 +1828,10 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
 
     const bool ok = kkt_check->ok(test_model_status, lp, highs_solution, "During HiPO solve", max_violation, false);
 
-  HighsInfo test_info = kkt_check->getInfo();
-  test_info.simplex_iteration_count = highs_info.simplex_iteration_count;
-  test_info.ipm_iteration_count = highs_info.ipm_iteration_count;
-  test_info.pdlp_iteration_count = highs_info.pdlp_iteration_count;
-  test_info.crossover_iteration_count = highs_info.crossover_iteration_count;
-  test_info.qp_iteration_count = highs_info.qp_iteration_count;
-  test_info.basis_validity = highs_info.basis_validity;
-  test_info.centring_status = highs_info.centring_status;
-  test_info.mip_dual_bound = highs_info.mip_dual_bound;
-  test_info.mip_gap = highs_info.mip_gap;
-  test_info.mip_node_count = highs_info.mip_node_count;
-  test_info.max_integrality_violation = highs_info.max_integrality_violation;
-  //  test_info.@ = highs_info.@;
-  assert(test_model_status == model_status);
-  assert((test_model_status == HighsModelStatus::kOptimal) == ok);
-  assert(test_info.equal(highs_info));
-
+    assert(kkt_check->infoOk(highs_info));
+    assert(test_model_status == model_status);
+    assert((test_model_status == HighsModelStatus::kOptimal) == ok);
+    
     success = model_status == HighsModelStatus::kOptimal;
   }
 
