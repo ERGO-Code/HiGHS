@@ -2106,7 +2106,7 @@ void Highs::lpSetReducedToEmptySolution() {
 bool Highs::lpSolveReduced(OptimizeModelContext& context,
                            const HighsPresolveStatus presolve_status,
                            HighsLp& lp, const HighsLp& original_lp,
-                           const PresolveComponent& presolve) {
+                           PresolveComponent& presolve) {
   LpState& lp_state = context.lp_state;
   HighsStatus call_status;
   switch (presolve_status) {
@@ -2168,7 +2168,7 @@ bool Highs::lpSolveReduced(OptimizeModelContext& context,
 HighsStatus Highs::lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
                                 const std::string& description, double& time,
                                 const HighsLp* original_lp,
-                                const PresolveComponent* presolve) {
+                                PresolveComponent* presolve) {
   const LpState& lp_state = context.lp_state;
   time = -timer_.read(timer_.solve_clock);
   HighsUndoStack options_undo;
@@ -4693,7 +4693,7 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
 // The method below runs calls solveLp for the given LP
 HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
                                const HighsLp* original_lp,
-                               const PresolveComponent* presolve) {
+                               PresolveComponent* presolve) {
   HighsStatus return_status = HighsStatus::kOk;
 
   // Check that the model is column-wise

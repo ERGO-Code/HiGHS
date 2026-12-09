@@ -18,13 +18,13 @@
 class HighsKktCheck {
  public:
   HighsKktCheck(const HighsOptions& options, const HighsLp* original_lp,
-                const PresolveComponent* presolve)
+                PresolveComponent* presolve)
       : options_(options), original_lp_(original_lp), presolve_(presolve) {
     clear();
   }
   const HighsOptions& options_;
   const HighsLp* original_lp_;
-  const PresolveComponent* presolve_;
+  PresolveComponent* presolve_;
   HighsInfo info_;
 
   void clear() { info_.invalidate(); }
