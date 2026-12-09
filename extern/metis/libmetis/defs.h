@@ -34,6 +34,8 @@
 
 #define MMDSWITCH		        120
 
+#define FORKSWITCH		        10000	/* Smallest subgraphs ordered in parallel */
+
 #define OMETIS_DEFAULT_UFACTOR          200
 
 #endif

@@ -43,7 +43,6 @@
     \param stop_data is the pointer passed to should_stop.
     \param fork is a callback that orders two subgraphs in parallel. If it
            is NULL, the ordering is serial.
-    \param fork_data is the pointer passed to fork.
 
     \returns METIS_OK on success, METIS_ERROR_INTERRUPTED if should_stop
            requested termination (perm and iperm are then undefined).
@@ -52,7 +51,7 @@
 int Highs_METIS_NodeND(idx_t *nvtxs, const idx_t *xadj, const idx_t *adjncy, idx_t *vwgt,
           idx_t *options, idx_t *perm, idx_t *iperm,
           Highs_METIS_ShouldStop should_stop, void *stop_data,
-          Highs_METIS_Fork fork, void *fork_data)
+          Highs_METIS_Fork fork)
 {
   idx_t i, ii, j, l, nnvtxs=0;
   graph_t *graph=NULL;
@@ -69,7 +68,6 @@ int Highs_METIS_NodeND(idx_t *nvtxs, const idx_t *xadj, const idx_t *adjncy, idx
   ctrl->stop_data   = stop_data;
   ctrl->stopped     = 0;
   ctrl->fork        = fork;
-  ctrl->fork_data   = fork_data;
 
   /* prune the dense columns */
   if (ctrl->pfactor > 0.0) { 
@@ -193,6 +191,58 @@ static unsigned SubgraphSeed(idx_t seed, idx_t lastvtx, idx_t nvtxs)
 
 
 /*************************************************************************/
+/*! Returns a copy of ctrl, with its own workspace for graph, used to order
+    graph in parallel with the subgraph ordered with ctrl. Returns NULL if
+    the memory cannot be allocated. */
+/*************************************************************************/
+static ctrl_t *ForkCtrl(ctrl_t *ctrl, graph_t *graph)
+{
+  ctrl_t *fctrl;
+
+  fctrl = (ctrl_t *)malloc(sizeof(ctrl_t));
+  if (fctrl == NULL)
+    return NULL;
+  memcpy((void *)fctrl, (void *)ctrl, sizeof(ctrl_t));
+
+  /* the arrays written during the bisection must not be shared */
+  fctrl->tpwgts    = NULL;
+  fctrl->maxvwgt   = imalloc(ctrl->ncon);
+  fctrl->ubfactors = rmalloc(ctrl->ncon);
+  fctrl->pijbm     = rmalloc(ctrl->nparts*ctrl->ncon);
+  fctrl->mcore     = NULL;
+  if (fctrl->maxvwgt == NULL || fctrl->ubfactors == NULL ||
+      fctrl->pijbm == NULL) {
+    FreeCtrl(&fctrl);
+    return NULL;
+  }
+  icopy(ctrl->ncon, ctrl->maxvwgt, fctrl->maxvwgt);
+  rcopy(ctrl->ncon, ctrl->ubfactors, fctrl->ubfactors);
+
+  AllocateWorkSpace(fctrl, graph);
+
+  return fctrl;
+}
+
+
+/*************************************************************************/
+/*! The arguments of MlevelNestedDissection, to run it as a task */
+/*************************************************************************/
+typedef struct {
+  ctrl_t *ctrl;
+  graph_t *graph;
+  idx_t *order;
+  idx_t lastvtx;
+} ndtask_t;
+
+static void NestedDissectionTask(void *arg)
+{
+  ndtask_t *task = (ndtask_t *)arg;
+
+  MlevelNestedDissection(task->ctrl, task->graph, task->order, task->lastvtx);
+}
+
+
+/*************************************************************************/
 /*! Returns nonzero if the ordering should stop. Once the callback has 
     requested termination, the result is remembered in ctrl->stopped. */
 /*************************************************************************/
@@ -249,6 +299,33 @@ void MlevelNestedDissection(ctrl_t *ctrl, graph_t *graph, idx_t *order,
 
   /* Free the memory of the top level graph */
   FreeGraph(&graph);
+
+  /* Order large lgraph and rgraph in parallel, lgraph with its own ctrl */
+  if (ctrl->fork && !ctrl->stopped &&
+      lgraph->nvtxs >= FORKSWITCH && lgraph->nedges > 0 &&
+      rgraph->nvtxs >= FORKSWITCH && rgraph->nedges > 0) {
+    ctrl_t *lctrl = ForkCtrl(ctrl, lgraph);
+
+    if (lctrl != NULL) {
+      ndtask_t ltask, rtask;
+
+      ltask.ctrl    = lctrl;
+      ltask.graph   = lgraph;
+      ltask.order   = order;
+      ltask.lastvtx = lastvtx-rgraph->nvtxs;
+      rtask.ctrl    = ctrl;
+      rtask.graph   = rgraph;
+      rtask.order   = order;
+      rtask.lastvtx = lastvtx;
+
+      ctrl->fork(NestedDissectionTask, &ltask, NestedDissectionTask, &rtask);
+
+      if (lctrl->stopped)
+        ctrl->stopped = 1;
+      FreeCtrl(&lctrl);
+      return;
+    }
+  }
 
   /* Recurse on lgraph first, as its lastvtx depends on rgraph->nvtxs, which
      will not be defined upon return from MlevelNestedDissection. */

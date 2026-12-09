@@ -117,7 +117,6 @@ typedef struct ctrl_t {
 
   /* Parallel ordering */
   Highs_METIS_Fork fork;              /*!< Runs two tasks in parallel, may be NULL */
-  void *fork_data;                    /*!< User data passed to fork */
 
 } ctrl_t;
 

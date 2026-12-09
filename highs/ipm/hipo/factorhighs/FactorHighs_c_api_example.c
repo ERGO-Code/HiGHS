@@ -85,6 +85,9 @@ int main() {
   FactorHighs_setParallelSolve(FH, parallel_forward, parallel_backward,
                                parallel_diag);
 
+  const int parallel_metis = 1;
+  FactorHighs_setParallelMetis(FH, parallel_metis);
+
   // compute ordering with metis
   int perm[N];
   int metis_status = FactorHighs_reorderMetis(FH, N, NZ, rows, ptr, perm);

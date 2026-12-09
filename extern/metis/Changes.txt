@@ -33,3 +33,8 @@ Changes:
 - Highs_METIS_NodeND takes an optional callback should_stop and a
   user data pointer stop_data, stored in ctrl, to allow to stop 
   the ordering early.
+
+- Highs_METIS_NodeND takes an optional callback fork, stored in ctrl,
+  to order the two subgraphs of large bisections in parallel. The
+  random number generator is reseeded for each subgraph, so that the
+  ordering is the same in serial and in parallel.

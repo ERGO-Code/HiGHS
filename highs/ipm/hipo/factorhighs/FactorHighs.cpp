@@ -96,6 +96,10 @@ void FHsolver::setParallel(bool tree, bool node) {
   options_.parallel_node = node;
 }
 
+void FHsolver::setParallelMetis(bool parallel) {
+  options_.parallel_metis = parallel;
+}
+
 void FHsolver::setParallelSolve(bool forward, bool backward, bool diag) {
   options_.parallel_forward = forward;
   options_.parallel_backward = backward;
@@ -154,9 +158,8 @@ static Int getFull(Int n, Int nz, const Int* rows, const Int* ptr,
 }
 
 // Runs f(a) and g(b) in parallel, for METIS to order two subgraphs at once
-void metisForkCallback(void* data, void (*f)(void*), void* a, void (*g)(void*),
-                       void* b) {
-  (void)data;
+static void metisForkCallback(void (*f)(void*), void* a, void (*g)(void*),
+                              void* b) {
   highs::parallel::TaskGroup tg;
   tg.spawn([f, a]() { f(a); });
   g(b);
@@ -190,11 +193,14 @@ Int FHsolver::reorderMetis(Int n, Int nz, const Int* rows, const Int* ptr,
 
   std::vector<Int> iperm(n);
 
+  auto fork_callback =
+      options_.parallel_metis && highs::parallel::num_threads() > 1
+          ? metisForkCallback
+          : nullptr;
+
   Int status = HighsExtras::metis::nodeND(
       &n, full_ptr, full_rows, nullptr, options, perm, iperm.data(),
-      options_.should_stop, options_.stop_data,
-      highs::parallel::num_threads() > 1 ? metisForkCallback : nullptr,
-      nullptr);
+      options_.should_stop, options_.stop_data, fork_callback);
 
   if (options_.one_indexing)
     for (Int i = 0; i < n; ++i) perm[i]++;

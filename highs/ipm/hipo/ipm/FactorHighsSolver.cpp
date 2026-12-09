@@ -743,6 +743,12 @@ void FactorHighsSolver::setParallelBeforeSymbolic() {
   options_.chooseParallel(ParallelTechnique::kOrderAS,
                           parallel_order_AS_default);
 
+  const bool parallel_metis_default = true;
+  options_.chooseParallel(ParallelTechnique::kMetis, parallel_metis_default);
+  FH_.setParallelMetis(options_.getParallel(ParallelTechnique::kMetis));
+  FH_analyse_NE_.setParallelMetis(
+      options_.getParallel(ParallelTechnique::kMetis));
+
   const double A_nz_per_col = (double)model_.A().numNz() / model_.A().num_col_;
   const double A_nz_per_row = (double)model_.A().numNz() / model_.A().num_row_;
   const bool A_is_dense = A_nz_per_col > kParallelNEnzPerColThresh ||
@@ -810,7 +816,8 @@ void FactorHighsSolver::printParallel() const {
       << textline("Parallelism:")
       << (options_.getParallel(ParallelTechnique::kAnalyse) ? "A" : "_")
       << (options_.getParallel(ParallelTechnique::kOrderNE) ? "O" : "_")
-      << (options_.getParallel(ParallelTechnique::kOrderAS) ? "O" : "_") << "|"
+      << (options_.getParallel(ParallelTechnique::kOrderAS) ? "O" : "_")
+      << (options_.getParallel(ParallelTechnique::kMetis) ? "M" : "_") << "|"
       << (options_.getParallel(ParallelTechnique::kNEStruct) ? "S" : "_")
       << (options_.getParallel(ParallelTechnique::kNEValues) ? "V" : "_") << "|"
       << (options_.getParallel(ParallelTechnique::kTree) ? "T" : "_")
