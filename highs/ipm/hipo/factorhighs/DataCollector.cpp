@@ -144,7 +144,7 @@ void printPhase(std::stringstream& log_stream, const char* name,
 
   auto print_line = [&](const char* line_name, double time) {
     log_stream << "    " << textline(line_name) << fix(time, 8, 4) << " ("
-               << fix(time / total * 100, 4, 1) << "%)";
+               << fix(total > 0 ? time / total * 100 : 0.0, 4, 1) << "%)";
   };
   for (const Line& line : lines) {
     print_line(line.name, times[line.item]);
