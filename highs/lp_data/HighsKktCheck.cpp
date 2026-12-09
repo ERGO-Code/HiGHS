@@ -13,10 +13,12 @@
 #include "lp_data/HighsSolution.h"
 #include "lp_data/HighsSolve.h"
 
+/*
 void HighsKktCheck::clear() {
   original_lp_ = nullptr;
   presolve_ = nullptr;
 }
+*/
 
 // KKT check for LP primal-dual solution (where the dual solution may
 // be invalid)
@@ -24,10 +26,10 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const HighsSolution& solution,
                        const std::string& message,
                        const double max_allowed_tolerance_relative_violation,
-                       const bool silent) {
+                       const bool allow_logging) {
   HighsBasis basis;
   return this->ok(model_status, lp, solution, basis, message,
-                  max_allowed_tolerance_relative_violation, silent);
+                  max_allowed_tolerance_relative_violation, allow_logging);
 }
 
 // KKT check for QP primal-dual solution (where the dual solution may
@@ -36,14 +38,14 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsModel& model,
                        const HighsSolution& solution,
                        const std::string& message,
                        const double max_allowed_tolerance_relative_violation,
-                       const bool silent) {
+                       const bool allow_logging) {
   assert(model.isQp());
   std::vector<HighsCDouble> hessian_gradient;
   model.hessianProductQuad(solution.col_value, hessian_gradient);
   HighsBasis basis;
   return this->ok(model_status, model.lp_, hessian_gradient.data(), solution,
                   basis, message, max_allowed_tolerance_relative_violation,
-                  silent);
+                  allow_logging);
 }
 // KKT check with LP primal-dual-basic solution (where the dual
 // solution and basis may be invalid)
@@ -51,10 +53,9 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const HighsSolution& solution, const HighsBasis& basis,
                        const std::string& message,
                        const double max_allowed_tolerance_relative_violation,
-                       const bool silent) {
+                       const bool allow_logging) {
   return this->ok(model_status, lp, nullptr, solution, basis, message,
-                  max_allowed_tolerance_relative_violation, silent);
-  return false;
+                  max_allowed_tolerance_relative_violation, allow_logging);
 }
 // KKT check with primal-dual-basic solution (where the dual solution
 // and basis may be invalid)
@@ -63,11 +64,11 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const HighsSolution& solution, const HighsBasis& basis,
                        const std::string& message,
                        const double max_allowed_tolerance_relative_violation,
-                       const bool silent) {
+                       const bool allow_logging) {
   const HighsOptions& options = this->options_;
   const bool ok = this->kktCheck(
       model_status, this->info_, lp, hessian_gradient, solution, basis, options,
-      message, max_allowed_tolerance_relative_violation, silent);
+      message, max_allowed_tolerance_relative_violation, allow_logging);
 
   if (!this->original_lp_) return ok;
 
@@ -84,7 +85,8 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
     const bool original_lp_ok = this->kktCheck(
         original_lp_model_status, original_lp_info, *original_lp_,
         hessian_gradient, this->presolve_->data_.recovered_solution_, basis,
-        options, message, max_allowed_tolerance_relative_violation, silent);
+        options, message, max_allowed_tolerance_relative_violation,
+        allow_logging);
     return original_lp_ok;
   }
   highsLogUser(options.log_options, HighsLogType::kError,
@@ -99,7 +101,8 @@ bool HighsKktCheck::kktCheck(
     const HighsCDouble* hessian_gradient, const HighsSolution& solution,
     const HighsBasis& basis, const HighsOptions& options,
     const std::string& message,
-    const double max_allowed_tolerance_relative_violation, const bool silent) {
+    const double max_allowed_tolerance_relative_violation,
+    const bool allow_logging) {
   if (!solution.value_valid) return false;
   const bool has_dual_values = solution.dual_valid;
   const HighsLogOptions& log_options = options.log_options;
@@ -118,7 +121,7 @@ bool HighsKktCheck::kktCheck(
   info.objective_function_value = lp.objectiveValue(solution.col_value);
   const bool get_residuals = !basis.valid;
   getLpKktFailures(options, lp, solution, basis, info, nullptr, get_residuals);
-  if (model_status == HighsModelStatus::kOptimal)
+  if (model_status == HighsModelStatus::kOptimal && allow_logging)
     reportKktFailures(lp, options, info, message);
   // get_residuals is false when there is a valid basis, since
   // residual errors are assumed to be small, so
@@ -135,7 +138,8 @@ bool HighsKktCheck::kktCheck(
 
   auto foundOptimalityError = [&]() {
     kkt_ok = false;
-    if (!was_optimal || written_optimality_error_header) return;
+    if (!was_optimal || written_optimality_error_header || !allow_logging)
+      return;
     highsLogUser(log_options, HighsLogType::kWarning,
                  "LP solver claims optimality, but with\n");
     written_optimality_error_header = true;
@@ -150,7 +154,7 @@ bool HighsKktCheck::kktCheck(
           std::max(info.max_primal_infeasibility / primal_feasibility_tolerance,
                    max_primal_tolerance_relative_violation);
       foundOptimalityError();
-      if (was_optimal)
+      if (was_optimal && allow_logging)
         highsLogUser(
             log_options, HighsLogType::kWarning,
             "   num/max/sum %6d / %8.3g / %8.3g primal "
@@ -163,7 +167,7 @@ bool HighsKktCheck::kktCheck(
           std::max(info.max_dual_infeasibility / dual_feasibility_tolerance,
                    max_dual_tolerance_relative_violation);
       foundOptimalityError();
-      if (was_optimal)
+      if (was_optimal && allow_logging)
         highsLogUser(log_options, HighsLogType::kWarning,
                      "   num/max/sum %6d / %8.3g / %8.3g   dual "
                      "infeasibilities       (tolerance = %4.0e)\n",
@@ -204,7 +208,7 @@ bool HighsKktCheck::kktCheck(
     primal_dual_objective_tolerance_relative_violation =
         info.primal_dual_objective_error / optimality_tolerance;
 
-    if (was_optimal && unexpected_error_if_optimal) {
+    if (was_optimal && unexpected_error_if_optimal && allow_logging) {
       highsLogUser(
           log_options, HighsLogType::kWarning,
           "Optimal basic solution has %d complementarity violations and %g "
@@ -268,7 +272,7 @@ bool HighsKktCheck::kktCheck(
         tolerance_relative_violation, max_primal_tolerance_relative_violation);
     if (info.num_relative_primal_infeasibilities > 0) {
       foundOptimalityError();
-      if (was_optimal)
+      if (was_optimal && allow_logging)
         highsLogUser(log_options, HighsLogType::kWarning,
                      "   num/max %6d / %8.3g relative primal infeasibilities "
                      "(tolerance = %4.0e)\n",
@@ -282,7 +286,7 @@ bool HighsKktCheck::kktCheck(
         tolerance_relative_violation, max_dual_tolerance_relative_violation);
     if (info.num_relative_dual_infeasibilities > 0) {
       foundOptimalityError();
-      if (was_optimal)
+      if (was_optimal && allow_logging)
         highsLogUser(log_options, HighsLogType::kWarning,
                      "   num/max %6d / %8.3g relative   dual infeasibilities "
                      "(tolerance = %4.0e)\n",
@@ -296,7 +300,7 @@ bool HighsKktCheck::kktCheck(
         tolerance_relative_violation, max_primal_tolerance_relative_violation);
     if (info.num_relative_primal_residual_errors > 0) {
       foundOptimalityError();
-      if (was_optimal)
+      if (was_optimal && allow_logging)
         highsLogUser(log_options, HighsLogType::kWarning,
                      "   num/max %6d / %8.3g relative primal residual errors "
                      "(tolerance = %4.0e)\n",
@@ -310,7 +314,7 @@ bool HighsKktCheck::kktCheck(
         tolerance_relative_violation, max_dual_tolerance_relative_violation);
     if (info.num_relative_dual_residual_errors > 0) {
       foundOptimalityError();
-      if (was_optimal)
+      if (was_optimal && allow_logging)
         highsLogUser(log_options, HighsLogType::kWarning,
                      "   num/max %6d / %8.3g relative   dual residual errors "
                      "(tolerance = %4.0e)\n",
@@ -322,7 +326,7 @@ bool HighsKktCheck::kktCheck(
       primal_dual_objective_tolerance_relative_violation =
           info.primal_dual_objective_error / optimality_tolerance;
       foundOptimalityError();
-      if (was_optimal)
+      if (was_optimal && allow_logging)
         highsLogUser(
             log_options, HighsLogType::kWarning,
             "                    %8.3g relative P-D objective error    "
@@ -357,43 +361,32 @@ bool HighsKktCheck::kktCheck(
     if (max_tolerance_relative_violation >
         max_allowed_tolerance_relative_violation) {
       model_status = HighsModelStatus::kUnknown;
-      highsLogUser(log_options, HighsLogType::kWarning,
-                   "Model status changed from \"Optimal\" to \"Unknown\""
-                   " since relative violation of tolerances is %8.3g\n",
-                   max_tolerance_relative_violation);
-      highsLogUser(log_options, HighsLogType::kInfo,
-                   "         Using active cost norm = %8.3g; active bound norm "
-                   "= %8.3g\n",
-                   info.active_cost_norm, info.active_bound_norm);
+      if (allow_logging) {
+        highsLogUser(log_options, HighsLogType::kWarning,
+                     "Model status changed from \"Optimal\" to \"Unknown\""
+                     " since relative violation of tolerances is %8.3g\n",
+                     max_tolerance_relative_violation);
+        highsLogUser(
+            log_options, HighsLogType::kInfo,
+            "         Using active cost norm = %8.3g; active bound norm "
+            "= %8.3g\n",
+            info.active_cost_norm, info.active_bound_norm);
+      }
     } else if (max_allowed_tolerance_relative_violation > 1 &&
                max_tolerance_relative_violation > 1) {
-      highsLogUser(log_options, HighsLogType::kInfo,
-                   "Model status is \"Optimal\" since relative violation of "
-                   "tolerances is no more than %8.3g\n",
-                   max_tolerance_relative_violation);
+      if (allow_logging)
+        highsLogUser(log_options, HighsLogType::kInfo,
+                     "Model status is \"Optimal\" since relative violation of "
+                     "tolerances is no more than %8.3g\n",
+                     max_tolerance_relative_violation);
     }
   } else if (model_status == HighsModelStatus::kUnknown &&
              max_tolerance_relative_violation <=
                  max_allowed_tolerance_relative_violation) {
     model_status = HighsModelStatus::kOptimal;
-    highsLogUser(log_options, HighsLogType::kWarning,
-                 "Model status changed from \"Unknown\" to \"Optimal\"\n");
+    if (allow_logging)
+      highsLogUser(log_options, HighsLogType::kWarning,
+                   "Model status changed from \"Unknown\" to \"Optimal\"\n");
   }
   return model_status == HighsModelStatus::kOptimal;
-}
-
-bool HighsKktCheck::infoOk(HighsInfo& test_info) const {
-  HighsInfo highs_info = this->info_;
-  test_info.simplex_iteration_count = highs_info.simplex_iteration_count;
-  test_info.ipm_iteration_count = highs_info.ipm_iteration_count;
-  test_info.pdlp_iteration_count = highs_info.pdlp_iteration_count;
-  test_info.crossover_iteration_count = highs_info.crossover_iteration_count;
-  test_info.qp_iteration_count = highs_info.qp_iteration_count;
-  test_info.basis_validity = highs_info.basis_validity;
-  test_info.centring_status = highs_info.centring_status;
-  test_info.mip_dual_bound = highs_info.mip_dual_bound;
-  test_info.mip_gap = highs_info.mip_gap;
-  test_info.mip_node_count = highs_info.mip_node_count;
-  test_info.max_integrality_violation = highs_info.max_integrality_violation;
-  return highs_info.equal(test_info);
 }

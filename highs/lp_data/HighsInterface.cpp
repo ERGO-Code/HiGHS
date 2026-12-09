@@ -2901,8 +2901,7 @@ void Highs::clearZeroHessian() {
 
 void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
   HighsKktCheck kkt_check(this->info_, this->options_, nullptr, nullptr);
-  kkt_check.ok(this->model_status_, lp, this->solution_,
-	       this->basis_, message, kKktMaxAllowedRelativeViolation, false/*silent*/);
+  kkt_check.ok(this->model_status_, lp, this->solution_, this->basis_, message);
 }
 
 HighsStatus Highs::invertRequirementError(

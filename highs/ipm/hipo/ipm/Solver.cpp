@@ -1786,12 +1786,8 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
 
   const HighsLp& lp = *model_.lpOrig();
   HighsModelStatus model_status = HighsModelStatus::kOptimal;
-  HighsInfo highs_info;
   HighsSolution highs_solution;
-
-  // Allow kktCheck to print only in debug mode (this is a copy of highs
-  // options, not the original)
-  Hoptions_.output_flag = logger_.debug(2);
+  const bool allow_logging = logger_.debug(2);
 
   getHipoNonVertexSolution(Hoptions_, lp, model_.n_orig(), model_.m_orig(),
                            model_.rhsOrig(), model_.constraintsOrig(), *this,
@@ -1820,11 +1816,8 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   } else {
     const double max_violation = stagnation ? kKktStagnationRelativeViolation
                                             : kKktMaxAllowedRelativeViolation;
-    const bool ok = control_.kktCheck()->ok(model_status, lp,
-					    highs_solution,
-					    "During HiPO solve",
-					    max_violation, false/*silent*/);
-    success = model_status == HighsModelStatus::kOptimal;
+    success = control_.kktCheck()->ok(model_status, lp, highs_solution,
+				      "During HiPO solve", max_violation, allow_logging);
   }
 
   if (success)

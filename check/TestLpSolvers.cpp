@@ -801,10 +801,10 @@ TEST_CASE("lp-reformulation", "[highs_lp_solver]") {
 #endif
       kHiPdlpString};
   Highs h;
-  //  h.setOptionValue("output_flag", dev_run);
+  h.setOptionValue("output_flag", dev_run);
   h.passModel(lp);
   for (auto& solver : solvers) {
-    highsPrintStringAsHeading(solver);
+    if (dev_run) highsPrintStringAsHeading(solver);
     h.clearSolver();
     h.setOptionValue(kSolverString, solver);
     h.run();
