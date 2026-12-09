@@ -564,8 +564,8 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
       }
     }
 
-    logger_.printInfo("Finished %s for %s\n", orderings_to_try[i].c_str(),
-                      nla.c_str());
+    // NE may have gone over the limit set by AS while the ordering ran
+    if (NE && NEoverLimit()) failure[i] = true;
 
     if (failure[i]) {
       // stopped by the time limit or, for NE, by the limit set by AS
@@ -574,6 +574,9 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
                         orderings_to_try[i].c_str(), nla.c_str());
       return;
     }
+
+    logger_.printInfo("Finished %s for %s\n", orderings_to_try[i].c_str(),
+                      nla.c_str());
 
     failure[i] =
         FH.analyse(symbolics[i], ptr.size() - 1, rows.size(), rows.data(),
