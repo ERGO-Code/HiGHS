@@ -339,7 +339,13 @@ Int FactorHighsSolver::chooseNla() {
   const bool expect_NE_much_cheaper =
       model_.nzAS() > model_.nzNEub() * kSkipSystemNzBoundsRatio;
 
-  const bool skip_AS = NE_possible && expect_NE_much_cheaper;
+  // NE is cheap whatever its sparsity, while AS orderings may be slow
+  const double m = model_.m();
+  const bool expect_NE_cheap =
+      m * m * m / 3 <= kSkipASDenseNEFlops && model_.nzAS() >= kSkipASMinNzAS;
+
+  const bool skip_AS =
+      NE_possible && (expect_NE_much_cheaper || expect_NE_cheap);
   const bool skip_NE = AS_possible && expect_AS_much_cheaper;
 
   bool allow_skip_AS = true;

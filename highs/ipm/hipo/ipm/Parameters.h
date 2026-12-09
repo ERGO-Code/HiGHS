@@ -99,6 +99,8 @@ const Int64 kUplookTimeCheckWork = 10000000;
 
 // parameters for skipping AS or NE
 const double kSkipSystemNzBoundsRatio = 50.0;
+const double kSkipASDenseNEFlops = 1e12;
+const double kSkipASMinNzAS = 1e6;
 
 // Below this many bytes required, memory is not checked, since reading the
 // available memory costs about 30us of file reads on Linux
