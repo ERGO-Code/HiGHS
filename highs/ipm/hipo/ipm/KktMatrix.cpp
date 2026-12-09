@@ -5,10 +5,16 @@
 namespace hipo {
 
 Int64 KktMatrix::heldBytes() const {
+  return NEbytes() + ASbytes() + S.heldBytes();
+}
+
+Int64 KktMatrix::NEbytes() const {
   return vectorBytes(ptrNE) + vectorBytes(rowsNE) + vectorBytes(valNE) +
-         vectorBytes(ptrA_rw) + vectorBytes(idxA_rw) + vectorBytes(corr_A) +
-         vectorBytes(ptrAS) + vectorBytes(rowsAS) + vectorBytes(valAS) +
-         S.heldBytes();
+         vectorBytes(ptrA_rw) + vectorBytes(idxA_rw) + vectorBytes(corr_A);
+}
+
+Int64 KktMatrix::ASbytes() const {
+  return vectorBytes(ptrAS) + vectorBytes(rowsAS) + vectorBytes(valAS);
 }
 
 KktMatrix::KktMatrix(const Model& m, const SolverControls& c, Info& i,

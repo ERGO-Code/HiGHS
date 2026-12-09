@@ -481,14 +481,25 @@ Int FactorHighsSolver::chooseNla() {
     bool AS_not_too_expensive = ratio_ops > 1.0 / kSystemRatioOpsThresh;
     bool sn_AS_larger_than_NE = ratio_sn > kSystemRatioSnThresh;
 
-    if (NE_much_more_expensive ||
-        (sn_AS_larger_than_NE && AS_not_too_expensive)) {
-      options_.nla = kHipoAugmentedString;
-      log_stream << textline("Newton system:") << "AS preferred\n";
-    } else {
-      options_.nla = kHipoNormalEqString;
-      log_stream << textline("Newton system:") << "NE preferred\n";
-    }
+    bool choose_AS = NE_much_more_expensive ||
+                     (sn_AS_larger_than_NE && AS_not_too_expensive);
+
+    // Use the other system if only that one fits in the memory limit
+    const double base = baseBytes();
+    const bool NE_fits = base - kkt_.ASbytes() + symb_NE.heldBytes() +
+                             symb_NE.memoryEstimate() <=
+                         options_.memory_limit;
+    const bool AS_fits = base - kkt_.NEbytes() + symb_AS.heldBytes() +
+                             symb_AS.memoryEstimate() <=
+                         options_.memory_limit;
+    const bool memory_switch =
+        choose_AS ? (!AS_fits && NE_fits) : (!NE_fits && AS_fits);
+    if (memory_switch) choose_AS = !choose_AS;
+
+    options_.nla = choose_AS ? kHipoAugmentedString : kHipoNormalEqString;
+    log_stream << textline("Newton system:")
+               << (choose_AS ? "AS preferred" : "NE preferred")
+               << (memory_switch ? " (memory)" : "") << '\n';
   }
 
   logger_.print(log_stream.str().c_str());
