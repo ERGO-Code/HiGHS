@@ -2901,14 +2901,15 @@ void Highs::clearZeroHessian() {
 
 void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
   HighsModelStatus test_model_status = this->model_status_;
-  lpKktCheck(this->model_status_, this->info_, lp, this->solution_,
+  HighsInfo test_info;
+  lpKktCheck(this->model_status_, test_info, lp, this->solution_,
              this->basis_, this->options_, message);
-  HighsKktCheck kkt_check(this->options_, nullptr, nullptr);
+  HighsKktCheck kkt_check(this->info_, this->options_, nullptr, nullptr);
   const double max_violation = kKktMaxAllowedRelativeViolation;
   const bool silent = false;
   const bool ok = kkt_check.ok(test_model_status, lp, this->solution_,
                                this->basis_, message, max_violation, silent);
-  assert(kkt_check.infoOk(this->info_));
+  assert(kkt_check.infoOk(test_info));
   assert(test_model_status == this->model_status_);
   assert((test_model_status == HighsModelStatus::kOptimal) == ok);
 }

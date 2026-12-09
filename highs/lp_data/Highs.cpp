@@ -4704,7 +4704,7 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
   const bool has_original_lp = original_lp;
   const bool has_presolve = presolve;
   assert(has_original_lp == has_presolve);
-  HighsKktCheck kkt_check(this->options_, original_lp, presolve);
+  HighsKktCheck kkt_check(this->info_, this->options_, original_lp, presolve);
   HighsLpSolverObject solver_object =
       this->getLpSolverObject(lp, basis_, message, &kkt_check);
 

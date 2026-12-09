@@ -17,17 +17,15 @@
 
 class HighsKktCheck {
  public:
-  HighsKktCheck(const HighsOptions& options, const HighsLp* original_lp,
+  HighsKktCheck(HighsInfo& info, const HighsOptions& options, const HighsLp* original_lp,
                 PresolveComponent* presolve)
-      : options_(options), original_lp_(original_lp), presolve_(presolve) {
-    clear();
-  }
+      : info_(info), options_(options), original_lp_(original_lp), presolve_(presolve) {}
+  HighsInfo& info_;
   const HighsOptions& options_;
   const HighsLp* original_lp_;
   PresolveComponent* presolve_;
-  HighsInfo info_;
 
-  void clear() { info_.invalidate(); }
+  void clear();
   const HighsInfo& getInfo() const { return info_; }
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
           const HighsSolution& solution, const std::string& message,
@@ -56,7 +54,7 @@ class HighsKktCheck {
                 const HighsOptions& options, const std::string& message,
                 const double max_allowed_tolerance_relative_violation,
                 const bool silent);
-  bool infoOk(const HighsInfo& info) const;
+  bool infoOk(HighsInfo& info) const;
 };
 
 #endif

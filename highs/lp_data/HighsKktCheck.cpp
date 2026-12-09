@@ -13,6 +13,11 @@
 #include "lp_data/HighsSolution.h"
 #include "lp_data/HighsSolve.h"
 
+void HighsKktCheck::clear() {
+  original_lp_ = nullptr;
+  presolve_ = nullptr;
+}
+
 // KKT check for LP primal-dual solution (where the dual solution may
 // be invalid)
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
@@ -377,19 +382,18 @@ bool HighsKktCheck::kktCheck(
   return model_status == HighsModelStatus::kOptimal;
 }
 
-bool HighsKktCheck::infoOk(const HighsInfo& info) const {
-  HighsInfo test_info = this->info_;
-  test_info.simplex_iteration_count = info.simplex_iteration_count;
-  test_info.ipm_iteration_count = info.ipm_iteration_count;
-  test_info.pdlp_iteration_count = info.pdlp_iteration_count;
-  test_info.crossover_iteration_count = info.crossover_iteration_count;
-  test_info.qp_iteration_count = info.qp_iteration_count;
-  test_info.basis_validity = info.basis_validity;
-  test_info.centring_status = info.centring_status;
-  test_info.mip_dual_bound = info.mip_dual_bound;
-  test_info.mip_gap = info.mip_gap;
-  test_info.mip_node_count = info.mip_node_count;
-  test_info.max_integrality_violation = info.max_integrality_violation;
-  //  test_info.@ = info.@;
-  return test_info.equal(info);
+bool HighsKktCheck::infoOk(HighsInfo& test_info) const {
+  HighsInfo highs_info = this->info_;
+  test_info.simplex_iteration_count = highs_info.simplex_iteration_count;
+  test_info.ipm_iteration_count = highs_info.ipm_iteration_count;
+  test_info.pdlp_iteration_count = highs_info.pdlp_iteration_count;
+  test_info.crossover_iteration_count = highs_info.crossover_iteration_count;
+  test_info.qp_iteration_count = highs_info.qp_iteration_count;
+  test_info.basis_validity = highs_info.basis_validity;
+  test_info.centring_status = highs_info.centring_status;
+  test_info.mip_dual_bound = highs_info.mip_dual_bound;
+  test_info.mip_gap = highs_info.mip_gap;
+  test_info.mip_node_count = highs_info.mip_node_count;
+  test_info.max_integrality_violation = highs_info.max_integrality_violation;
+  return highs_info.equal(test_info);
 }
