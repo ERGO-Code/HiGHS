@@ -1510,7 +1510,6 @@ class Highs {
     return HighsStatus::kOk;
   }
 
-  HighsKktCheck getHighsKktCheck() const;
   HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
                                         HighsKktCheck* kkt_check = nullptr);
   HighsQpSolverObject getQpSolverObject(HighsModel& model);

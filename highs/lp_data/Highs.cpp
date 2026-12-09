@@ -4698,7 +4698,15 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
   // Check that the model is column-wise
   assert(lp.a_matrix_.isColwise());
 
-  HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_);
+  // original_lp and presolve must either be both nullptr or both not
+  // nullptr
+  const bool has_original_lp = original_lp;
+  const bool has_presolve = presolve;
+  assert(has_original_lp == has_presolve);
+  HighsKktCheck kkt_check(this->options_, original_lp, presolve);
+  HighsKktCheck* kkt_check_p = has_presolve ? &kkt_check : nullptr;
+
+  HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_, kkt_check_p);
 
   // Solve the LP
   return_status = solveLp(solver_object, message);
@@ -5532,14 +5540,6 @@ HighsStatus Highs::nullArgumentError(const std::string& method,
                "Highs::%s: Parameter \"%s\" cannot be NULL\n", method.c_str(),
                argument.c_str());
   return HighsStatus::kError;
-}
-
-HighsKktCheck Highs::getHighsKktCheck() const {
-  HighsKktCheck kkt_check(this->options_);
-  kkt_check.clear();
-  kkt_check.presolve_ = &this->presolve_;
-  kkt_check.original_lp_ = &this->model_.lp_;
-  return kkt_check;
 }
 
 HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,

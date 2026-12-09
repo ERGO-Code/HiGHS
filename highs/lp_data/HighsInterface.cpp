@@ -2903,7 +2903,7 @@ void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
   HighsModelStatus test_model_status = this->model_status_;
   lpKktCheck(this->model_status_, this->info_, lp, this->solution_,
              this->basis_, this->options_, message);
-  HighsKktCheck kkt_check(this->options_);
+  HighsKktCheck kkt_check(this->options_, nullptr, nullptr);
   const bool silent = false;
   const bool ok = kkt_check.ok(test_model_status, lp, this->solution_,
                                this->basis_, message, silent);
