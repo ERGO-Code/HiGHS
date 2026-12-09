@@ -27,7 +27,7 @@ HighsStatus solveLpIpx(const HighsOptions& options, HighsTimer& timer,
                        const HighsLp& lp, HighsBasis& highs_basis,
                        HighsSolution& highs_solution,
                        HighsModelStatus& model_status, HighsInfo& highs_info,
-                       HighsCallback& callback);
+                       HighsCallback& callback, HighsKktCheck* kkt_check);
 
 HighsStatus solveLpHipo(HighsLpSolverObject& solver_object);
 
@@ -37,7 +37,7 @@ HighsStatus solveHipo(const HighsOptions& options, HighsTimer& timer,
                       const HighsLp& lp, const HighsHessian& H,
                       HighsBasis& highs_basis, HighsSolution& highs_solution,
                       HighsModelStatus& model_status, HighsInfo& highs_info,
-                      HighsCallback& callback);
+                      HighsCallback& callback, HighsKktCheck* kkt_check);
 
 HighsStatus reportHipoStatus(const HighsOptions& options,
                              const hipo::Int status, const hipo::Solver& hipo);

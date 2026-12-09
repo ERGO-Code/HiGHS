@@ -113,6 +113,7 @@ void Solver::setCallback(HighsCallback& callback) {
   control_.setCallback(callback);
 }
 void Solver::setTimer(const HighsTimer& timer) { control_.setTimer(timer); }
+void Solver::setKktCheck(const HighsKktCheck* kkt_check) { control_.setKktCheck(kkt_check); }
 
 void Solver::reset() {
   m_ = model_.m();

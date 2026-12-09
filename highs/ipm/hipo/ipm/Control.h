@@ -4,6 +4,7 @@
 #include "Options.h"
 #include "ipm/hipo/auxiliary/IntConfig.h"
 #include "lp_data/HighsCallback.h"
+#include "lp_data/HighsKktCheck.h"
 #include "util/HighsTimer.h"
 
 // Interface to Highs timer and callback
@@ -22,6 +23,7 @@ class Control {
   HighsCallback* callback_ = nullptr;
   const HighsTimer* timer_ = nullptr;
   const Options* options_ = nullptr;
+  const HighsKktCheck* kkt_check_ = nullptr;
 
  public:
   Control() = default;
@@ -29,6 +31,7 @@ class Control {
   void setCallback(HighsCallback& callback);
   void setTimer(const HighsTimer& timer);
   void setOptions(const Options& options);
+  void setKktCheck(const HighsKktCheck* kkt_check);
 
   HighsCallback* callback() const;
 
