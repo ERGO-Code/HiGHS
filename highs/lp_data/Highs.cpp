@@ -1749,7 +1749,7 @@ void Highs::optimizeModelLp(OptimizeModelContext& context) {
   } else {
     HighsLp* lp = &incumbent_lp;
     if (lpPresolve(context, presolve_, lp)) return;
-    if (lpSolveReduced(context, model_presolve_status_, *lp)) return;
+    if (lpSolveReduced(context, model_presolve_status_, *lp, incumbent_lp, presolve_)) return;
     if (lpPostsolve(context, presolve_, model_presolve_status_, incumbent_lp))
       return;
     if (lpCleanupOriginal(context, incumbent_lp)) return;
@@ -1902,7 +1902,7 @@ bool Highs::lpSolveOriginal(OptimizeModelContext& context, HighsLp& lp,
       lpTimedSolve(context, lp, message, lp_state.solve_original_lp_time);
   this->run_data_.solve_time = lp_state.solve_original_lp_time;
   context.status = interpretCallStatus(options_.log_options, call_status,
-                                       context.status, "callSolveLp");
+                                       context.status, "lpTimedSolve");
   return context.status == HighsStatus::kError;
 }
 
@@ -2103,7 +2103,9 @@ void Highs::lpSetReducedToEmptySolution() {
 
 bool Highs::lpSolveReduced(OptimizeModelContext& context,
                            const HighsPresolveStatus presolve_status,
-                           HighsLp& lp) {
+                           HighsLp& lp,
+			  const HighsLp& original_lp,
+			  const PresolveComponent& presolve) {
   LpState& lp_state = context.lp_state;
   HighsStatus call_status;
   switch (presolve_status) {
@@ -2123,7 +2125,8 @@ bool Highs::lpSolveReduced(OptimizeModelContext& context,
       HighsUndoStack options_undo;
       options_undo.set(options_.objective_bound, kHighsInf);
       call_status = lpTimedSolve(context, lp, "Solving the presolved LP",
-                                 lp_state.solve_presolved_lp_time);
+                                 lp_state.solve_presolved_lp_time,
+				 &original_lp, &presolve);
       this->run_data_.solve_time = lp_state.solve_presolved_lp_time;
       if (ekk_instance_.status_.initialised_for_solve) {
         // Record the pivot threshold resulting from solving the presolved LP
@@ -2162,7 +2165,9 @@ bool Highs::lpSolveReduced(OptimizeModelContext& context,
 }
 
 HighsStatus Highs::lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
-                                const std::string& description, double& time) {
+                                const std::string& description, double& time,
+				const HighsLp* original_lp,
+				const PresolveComponent* presolve) {
   const LpState& lp_state = context.lp_state;
   time = -timer_.read(timer_.solve_clock);
   HighsUndoStack options_undo;
@@ -2171,7 +2176,7 @@ HighsStatus Highs::lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
     options_undo.set(options_.output_flag, lp_state.use_output_flag);
   }
   timer_.start(timer_.solve_clock);
-  HighsStatus call_status = callSolveLp(lp, description);
+  HighsStatus call_status = callSolveLp(lp, description, original_lp, presolve);
   timer_.stop(timer_.solve_clock);
   options_undo.reset();
   time += timer_.read(timer_.solve_clock);
@@ -4685,7 +4690,9 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
 }
 
 // The method below runs calls solveLp for the given LP
-HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message) {
+HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
+			       const HighsLp* original_lp,
+			       const PresolveComponent* presolve) {
   HighsStatus return_status = HighsStatus::kOk;
 
   // Check that the model is column-wise
