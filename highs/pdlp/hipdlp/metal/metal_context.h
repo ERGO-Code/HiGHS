@@ -104,9 +104,9 @@ class MetalContext {
       if (device != nil && [device supportsFamily:MTLGPUFamilyApple7])
         device_ = device;
       else if (device != nil)
-        setMessage(metalErrorNoDevice,
-                   std::string("the Metal device ") + [[device name] UTF8String] +
-                       " is not an Apple silicon GPU");
+        setMessage(metalErrorNoDevice, std::string("the Metal device ") +
+                                           [[device name] UTF8String] +
+                                           " is not an Apple silicon GPU");
       else
         setMessage(metalErrorNoDevice, "no Metal device");
     }
@@ -135,8 +135,7 @@ class MetalContext {
 
   // The message recorded with the latest error of this kind, if any
   const char* message(metalError_t error) const {
-    return error == message_error_ && !message_.empty() ? message_.c_str()
-                                                        : nullptr;
+    return error == message_error_ && !message_.empty() ? message_.c_str() : nullptr;
   }
 
   id<MTLBuffer> newSharedBuffer(size_t size) {
@@ -189,16 +188,12 @@ class MetalContext {
     auto it = pipelines_.find(name);
     if (it != pipelines_.end()) return it->second;
     NSError* error = nil;
-    id<MTLFunction> function =
-        [library_ newFunctionWithName:[NSString stringWithUTF8String:name]];
+    id<MTLFunction> function = [library_ newFunctionWithName:[NSString stringWithUTF8String:name]];
     id<MTLComputePipelineState> state =
-        function == nil ? nil
-                        : [device_ newComputePipelineStateWithFunction:function
-                                                                 error:&error];
+        function == nil ? nil : [device_ newComputePipelineStateWithFunction:function error:&error];
     if (state == nil || [state maxTotalThreadsPerThreadgroup] < kThreadsPerGroup ||
         [state threadExecutionWidth] != kSimdWidth) {
-      setError(metalErrorCompilation,
-               std::string("cannot create Metal pipeline ") + name);
+      setError(metalErrorCompilation, std::string("cannot create Metal pipeline ") + name);
       return nil;
     }
     pipelines_[name] = state;
@@ -223,13 +218,9 @@ class MetalContext {
     }
     [encoder_ setComputePipelineState:dispatch.pipeline];
     for (const auto& b : dispatch.buffers)
-      [encoder_ setBuffer:b.second.buffer
-                   offset:b.second.offset
-                  atIndex:b.first];
+      [encoder_ setBuffer:b.second.buffer offset:b.second.offset atIndex:b.first];
     for (const auto& b : dispatch.bytes)
-      [encoder_ setBytes:b.second.data()
-                  length:b.second.size()
-                 atIndex:b.first];
+      [encoder_ setBytes:b.second.data() length:b.second.size() atIndex:b.first];
     [encoder_ dispatchThreadgroups:MTLSizeMake(dispatch.groups, 1, 1)
              threadsPerThreadgroup:MTLSizeMake(kThreadsPerGroup, 1, 1)];
     if (++dispatches_in_buffer_ >= kMaxDispatchesPerCommandBuffer) commit();
@@ -255,8 +246,7 @@ class MetalContext {
       if ([buffer status] == MTLCommandBufferStatusError) {
         NSError* error = [buffer error];
         setError(metalErrorLaunchFailure,
-                 error ? [[error localizedDescription] UTF8String]
-                       : "Metal command buffer failed");
+                 error ? [[error localizedDescription] UTF8String] : "Metal command buffer failed");
         result = metalErrorLaunchFailure;
       }
     }
@@ -326,8 +316,7 @@ class DispatchBuilder {
   DispatchBuilder& buffer(NSUInteger index, const void* ptr) {
     BufferRef ref;
     if (!context_.resolve(ptr, ref)) {
-      context_.setError(metalErrorInvalidValue,
-                        "pointer is not Metal device memory");
+      context_.setError(metalErrorInvalidValue, "pointer is not Metal device memory");
       ok_ = false;
     }
     dispatch_.buffers.push_back({index, ref});
@@ -341,9 +330,7 @@ class DispatchBuilder {
     return *this;
   }
 
-  DispatchBuilder& partials(NSUInteger index) {
-    return rawBuffer(index, context_.partials());
-  }
+  DispatchBuilder& partials(NSUInteger index) { return rawBuffer(index, context_.partials()); }
 
   template <typename T>
   DispatchBuilder& bytes(NSUInteger index, const T& value) {
@@ -365,11 +352,10 @@ class DispatchBuilder {
 };
 
 // Waits for a reduction and adds up its partial sums in double
-inline metalError_t sumPartials(MetalContext& context, NSUInteger groups,
-                                NSUInteger count, double* sums) {
+inline metalError_t sumPartials(MetalContext& context, NSUInteger groups, NSUInteger count,
+                                double* sums) {
   const metalError_t error = context.synchronize();
-  const double* partials =
-      static_cast<const double*>([context.partials() contents]);
+  const double* partials = static_cast<const double*>([context.partials() contents]);
   for (NSUInteger k = 0; k < count; k++) sums[k] = 0.0;
   for (NSUInteger g = 0; g < groups; g++)
     for (NSUInteger k = 0; k < count; k++) sums[k] += partials[g * count + k];
