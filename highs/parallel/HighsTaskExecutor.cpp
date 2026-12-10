@@ -156,17 +156,18 @@ thread_local HighsTaskExecutor::ExecutorHandle
 #endif
 
 void HighsTaskExecutor::disposeAtThreadExit() {
-  // With GCC's emulated TLS (MinGW-w64), thread_local storage is freed before
-  // destructors run (GCC bug 80816), so ExecutorHandle has no dtor; this
-  // object has no members, so its dtor does not touch freed TLS.
-  // It is used only by the thread owning the scheduler, since the workers
-  // already call dispose in run_worker.
-
+  // Disposes of the handle of the thread that owns the scheduler when it ends;
+  // workers dispose of theirs in run_worker. The dtor looks the handle up again
+  // rather than relying on state of its own.
+  // shortcut: with GCC's emulated TLS on MinGW-w64 this works only where the
+  // thread's thread_local dtors run before the TLS is freed (the process main
+  // thread). A user thread that owns a scheduler and ends without a reset leaks
+  // it (posix thread model) or may read freed TLS (win32 thread model); fix if
+  // MinGW users hit it.
   struct DisposeAtThreadExit {
     ~DisposeAtThreadExit() { threadLocalExecutorHandle().dispose(); }
   };
   static thread_local DisposeAtThreadExit disposer;
-  (void)disposer;
 }
 
 void HighsTaskExecutor::ExecutorHandle::dispose() {
