@@ -4755,7 +4755,9 @@ HighsStatus Highs::callSolveQp(HighsModel& model, const std::string& message) {
   // Check that the model is column-wise
   assert(model.lp_.a_matrix_.isColwise());
 
-  HighsQpSolverObject solver_object = this->getQpSolverObject(model, message);
+  HighsKktCheck kkt_check(this->info_, this->options_);
+  HighsQpSolverObject solver_object =
+      this->getQpSolverObject(model, message, &kkt_check);
 
   // Solve the QP
   return_status = solveQp(solver_object);

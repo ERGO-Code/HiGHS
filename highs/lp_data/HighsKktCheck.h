@@ -18,7 +18,8 @@
 class HighsKktCheck {
  public:
   HighsKktCheck(HighsInfo& info, const HighsOptions& options,
-                const HighsLp* original_lp, PresolveComponent* presolve)
+                const HighsLp* original_lp = nullptr,
+                PresolveComponent* presolve = nullptr)
       : info_(info),
         options_(options),
         original_lp_(original_lp),
