@@ -312,6 +312,9 @@ struct SpmvArgs {
   uint n_rows;  // Rows in the list
 };
 
+// Graded unroll: four independent df64 accumulators, so the dependency
+// chain through df_fma (several dependent float ops each) is broken into
+// four parallel chains; the row loop is unrolled by 4 for the tail.
 kernel void spmv_csr_short_rows(device const idx_t* row_ptr [[buffer(0)]],
                                 device const idx_t* col_ind [[buffer(1)]],
                                 device const df64* values [[buffer(2)]],
@@ -322,13 +325,22 @@ kernel void spmv_csr_short_rows(device const idx_t* row_ptr [[buffer(0)]],
                                 uint gid [[thread_position_in_grid]]) {
   if (gid >= a.n_rows) return;
   const uint row = rows[gid];
-  df64 sum = df64(0.0f);
+  df64 s0 = df64(0.0f), s1 = s0, s2 = s0, s3 = s0;
   const idx_t end = row_ptr[row + 1];
-  for (idx_t k = row_ptr[row]; k < end; k++)
-    sum = df_fma(values[k], ld(x, uint(col_ind[k])), sum);
-  st(y, row, sum);
+  idx_t k = row_ptr[row];
+  for (; k + 4 <= end; k += 4) {
+    s0 = df_fma(values[k], ld(x, uint(col_ind[k])), s0);
+    s1 = df_fma(values[k + 1], ld(x, uint(col_ind[k + 1])), s1);
+    s2 = df_fma(values[k + 2], ld(x, uint(col_ind[k + 2])), s2);
+    s3 = df_fma(values[k + 3], ld(x, uint(col_ind[k + 3])), s3);
+  }
+  for (; k < end; k++) s0 = df_fma(values[k], ld(x, uint(col_ind[k])), s0);
+  st(y, row, df_add(df_add(s0, s1), df_add(s2, s3)));
 }
 
+// The warp kernel is graded 128/64/32/tail: each lane keeps four independent
+// accumulators covering 128 nonzeros per iteration, so long rows do not
+// serialize on one df_fma chain.
 kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
                                device const idx_t* col_ind [[buffer(1)]],
                                device const df64* values [[buffer(2)]],
@@ -343,11 +355,34 @@ kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
   // A whole SIMD-group shares the row, so it leaves or stays together
   if (slot >= a.n_rows) return;
   const uint row = rows[slot];
-  df64 sum = df64(0.0f);
-  const idx_t end = row_ptr[row + 1];
-  for (idx_t k = row_ptr[row] + idx_t(lane); k < end; k += idx_t(simd_width))
-    sum = df_fma(values[k], ld(x, uint(col_ind[k])), sum);
-  sum = simd_df_sum(sum, simd_width);
+  idx_t k = row_ptr[row];
+  idx_t len = row_ptr[row + 1] - k;
+  const idx_t l = idx_t(lane);
+  df64 a0 = df64(0.0f), a1 = a0, a2 = a0, a3 = a0;
+  for (; len >= 128; k += 128, len -= 128) {
+    const idx_t b0 = k + l, b1 = b0 + 32, b2 = b0 + 64, b3 = b0 + 96;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    a1 = df_fma(values[b1], ld(x, uint(col_ind[b1])), a1);
+    a2 = df_fma(values[b2], ld(x, uint(col_ind[b2])), a2);
+    a3 = df_fma(values[b3], ld(x, uint(col_ind[b3])), a3);
+  }
+  if (len >= 64) {
+    const idx_t b0 = k + l, b1 = b0 + 32;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    a1 = df_fma(values[b1], ld(x, uint(col_ind[b1])), a1);
+    k += 64; len -= 64;
+  }
+  if (len >= 32) {
+    const idx_t b0 = k + l;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    k += 32; len -= 32;
+  }
+  if (l < len) {
+    const idx_t b0 = k + l;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+  }
+  const df64 sum =
+      simd_df_sum(df_add(df_add(a0, a1), df_add(a2, a3)), simd_width);
   if (lane == 0) st(y, row, sum);
 }
 
