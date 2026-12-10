@@ -37,18 +37,21 @@ void* ScratchArena::push(Int thread, Int64 bytes) {
   Chunk* chunk = &stack.chunks[stack.top];
   if (chunk->buffer.capacity() - chunk->used < bytes) {
     // No room: move up if this chunk is in use, then grow the (empty) chunk.
+    // top moves only once the chunk is ready, so the stack stays consistent if
+    // the allocation throws.
+    Int next = stack.top;
     if (chunk->used > 0) {
-      ++stack.top;
-      if ((Int)stack.chunks.size() == stack.top)
-        stack.chunks.resize(stack.top + 1);
-      chunk = &stack.chunks[stack.top];
+      ++next;
+      if ((Int)stack.chunks.size() == next) stack.chunks.resize(next + 1);
     }
+    chunk = &stack.chunks[next];
     if (chunk->buffer.capacity() < bytes) {
       // the old memory is freed first, so it is not counted if new throws
       held_bytes_ -= chunk->buffer.heldBytes();
       chunk->buffer.reset(bytes);
       held_bytes_ += chunk->buffer.heldBytes();
     }
+    stack.top = next;
   }
 
   // Offsets from the start of the chunk are multiples of kAlignment, so every
