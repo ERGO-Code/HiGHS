@@ -156,7 +156,7 @@ metalError_t metalFree(void* ptr) {
 
 metalError_t metalMemcpy(void* dst, const void* src, size_t size,
                          metalMemcpyKind kind) {
-  return metalMemcpyDf(dst, src, size, kind, /*df64=*/false);
+  return metalMemcpyDf(dst, src, size, kind, false);
 }
 
 // As metalMemcpy, but converts between host doubles and device float-floats
