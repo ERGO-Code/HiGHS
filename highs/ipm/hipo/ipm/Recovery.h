@@ -30,9 +30,10 @@ enum class RecoveryAction {
 //   lreg-                                        (absorbed rows or columns)
 // proposeAction chooses reg+ instead of stop while reg+ is not used up, so that
 // reg+ is always tried before stopping.
-// After reg+, reg- lowers the primal regularisation again, once enough "clean"
-// iterations have been observed; reg-undo raises it back if I or W appear
-// afterwards, or the steps collapse, before another reg+.
+// After reg+, reg- lowers the primal regularisation again by
+// kRegDecreaseFactor, once enough "clean" iterations have been observed, and
+// can be repeated down to the base value; reg-undo raises it back by the same
+// factor if the steps collapse afterwards.
 struct ActionProperties {
   const char* name;
   bool reset_to_best;
@@ -42,7 +43,7 @@ struct ActionProperties {
 
 inline ActionProperties actionProperties(RecoveryAction action) {
   // each row and column has a floor on its regularisation, so lreg- needs no
-  // limit
+  // limit; reg- stops at the base scale, so it needs no limit.
   const Int no_limit = std::numeric_limits<Int>::max();
   switch (action) {
     case RecoveryAction::kNone:
@@ -55,9 +56,9 @@ inline ActionProperties actionProperties(RecoveryAction action) {
     case RecoveryAction::kDecreaseLocalReg:
       return {"lreg-", false, no_limit, RecoveryAction::kNone};
     case RecoveryAction::kDecreaseReg:
-      return {"reg-", false, 1, RecoveryAction::kNone};
+      return {"reg-", false, no_limit, RecoveryAction::kNone};
     case RecoveryAction::kUndoDecreaseReg:
-      return {"reg-undo", false, 1, RecoveryAction::kNone};
+      return {"reg-undo", false, kMaxRegUndos, RecoveryAction::kNone};
     case RecoveryAction::kRecentre:
       return {"centre", false, 1, RecoveryAction::kSwitchFactorisation};
     case RecoveryAction::kSwitchFactorisation:
@@ -72,6 +73,7 @@ inline ActionProperties actionProperties(RecoveryAction action) {
 struct SolverCapabilities {
   bool can_switch = false;
   bool can_drop_pivots = false;
+  bool can_decrease_reg = false;
 };
 
 // Keeps track of the actions chosen to recover from the issues detected, and
@@ -84,8 +86,8 @@ struct Recovery {
   // and the first action from there that capabilities allow and that is not
   // used up (chosen max_times already) is chosen. Entries, in decreasing order
   // of priority; the first issue with an action available is acted upon:
-  //  1. after reg-, with no reg+ since: I or W, or no step of at least
-  //     kShortStepAlpha since reg-: reg-undo;
+  //  1. after reg-, with no reg+ or reg-undo since: no step of at least
+  //     kRegUndoAlpha since reg-: reg-undo;
   //  2. stagnation, with I or W in the last kActionNumericalWindow iterations:
   //     drop; I or W in that window with a step below kShortStepAlpha counts
   //     as stagnation, but cannot lead to stop;
@@ -93,7 +95,8 @@ struct Recovery {
   //     tried before stop;
   //  4. I or W without stagnation: drop only, since changing the regularisation
   //     can stop an ipm that is still progressing;
-  //  5. Enough clean iterations after reg+: reg-.
+  //  5. Enough clean iterations after reg+: reg-, while a reg-undo is still
+  //     available to protect it.
   //  6. A: lreg-.
   // F is not acted upon here: Solver::shortStepGuard deals with nearly free
   // columns when they block the step.
@@ -117,7 +120,7 @@ struct Recovery {
   Int last_numerical_trouble_iter = 0;
   Int streak_of_clean_iter = 0;
 
-  // a step of at least kShortStepAlpha since the last reg-
+  // a step of at least kRegUndoAlpha since the last reg-
   bool long_step_since_decrease = true;
 
   // capabilities allow action and it is not used up
@@ -135,7 +138,7 @@ struct Recovery {
 
   Int timesProposed(RecoveryAction action) const;
 
-  // the most recent of reg+ and reg-; kNone if neither was proposed
+  // the most recent of reg+, reg- and reg-undo; kNone if none was proposed
   RecoveryAction lastRegChange() const;
 };
 

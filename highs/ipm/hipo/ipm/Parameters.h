@@ -60,8 +60,12 @@ const Int kActionNumericalWindow = 5;
 const Int kMaxRegChanges = 2;
 const Int kCleanIterBeforeRegDecrease = 5;
 const double kShortStepAlpha = 0.1;
-const double kRegScaleFactor = 100.0;
+const double kRegIncreaseFactor = 100.0;
+const double kLocalRegDecreaseFactor = 100.0;
 const double kMinRegFactor = 1e-3;
+const double kRegDecreaseFactor = 10.0;
+const double kRegUndoAlpha = 0.02;
+const Int kMaxRegUndos = 2;
 
 // parameters for nearly free columns
 const double kGuardAlpha = 0.01;
