@@ -100,7 +100,11 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
   const double reg_c = static_reg[c];
   double Acc = sign_c > 0 ? A[c + lda * c] + reg_c : A[c + lda * c] - reg_c;
 
-  if (std::max(std::abs(Acc), gamma_c) <= thresh || sign_c * Acc < 0 ||
+  // capped by the static regularisation, so that a large norm of the matrix
+  // does not perturb pivots with the correct sign
+  const double thresh_c = reg_c > 0 ? std::min(thresh, reg_c) : thresh;
+
+  if (std::max(std::abs(Acc), gamma_c) <= thresh_c || sign_c * Acc < 0 ||
       j == n - 1) {
     // Must accept current pivot
     swapPivots(n, A, lda, j, c, swaps, sign, static_reg);
@@ -108,10 +112,10 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
     double old_pivot = A[j + lda * j];
     staticReg(A[j + lda * j], sign_c, reg_c, totalreg[j], unreg_pivots[j]);
 
-    if (std::max(std::abs(Acc), gamma_c) < thresh) {
+    if (std::max(std::abs(Acc), gamma_c) < thresh_c) {
       // perturbe pivot, or drop it
       A[j + lda * j] =
-          sign_c * (options.drop_bad_pivots ? kDroppedPivot : thresh);
+          sign_c * (options.drop_bad_pivots ? kDroppedPivot : thresh_c);
     }
     totalreg[j] = A[j + lda * j] - old_pivot;
 
