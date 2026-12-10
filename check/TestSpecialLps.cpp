@@ -915,3 +915,80 @@ TEST_CASE("issue-3893", "[highs_test_special_lps]") {
 
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("unconstrained-mip-solve-followup", "[highs_test_special_lps]") {
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+
+  // 1. solve_relaxation=true must solve an unconstrained MIP as an LP.
+  {
+    h.clearModel();
+    h.setOptionValue("solve_relaxation", true);
+    REQUIRE(h.addCol(1.0, 0.5, 1.5, 0, nullptr, nullptr) == HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, HighsVarType::kInteger) ==
+            HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getSolution().col_value[0] == Approx(0.5));
+    REQUIRE(h.getObjectiveValue() == Approx(0.5));
+    h.setOptionValue("solve_relaxation", false);
+  }
+
+  // 2. Integer variable with both bounds within feasibility tolerance on the
+  //    same side of an integer must take the exact integer value (not be
+  //    clamped back to the fractional opposite bound).
+  {
+    h.clearModel();
+    REQUIRE(h.addCol(1.0, 1.0 - 6e-8, 1.0 - 5e-8, 0, nullptr, nullptr) ==
+            HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, HighsVarType::kInteger) ==
+            HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getSolution().col_value[0] == 1.0);
+    REQUIRE(h.getInfo().max_integrality_violation == 0.0);
+  }
+  {
+    h.clearModel();
+    REQUIRE(h.addCol(-1.0, 1.0 + 5e-8, 1.0 + 6e-8, 0, nullptr, nullptr) ==
+            HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, HighsVarType::kInteger) ==
+            HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getSolution().col_value[0] == 1.0);
+    REQUIRE(h.getInfo().max_integrality_violation == 0.0);
+  }
+
+  // 3. Slightly inverted bounds on an integer variable within feasibility
+  //    tolerance must not report kUnbounded due to nonzero dual_infeasibility.
+  {
+    h.clearModel();
+    REQUIRE(h.addCol(-1.0, 1.0 + 1e-8, 1.0, 0, nullptr, nullptr) ==
+            HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, HighsVarType::kInteger) ==
+            HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getSolution().col_value[0] == 1.0);
+  }
+
+  // 4. Unconstrained MIP info dual infeasibility measures must use
+  //    kHighsIllegalInfeasibilityMeasure (not kHighsIllegalInfeasibilityCount).
+  {
+    h.clearModel();
+    REQUIRE(h.addCol(1.0, 0.0, 1.0, 0, nullptr, nullptr) == HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, HighsVarType::kInteger) ==
+            HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getInfo().num_dual_infeasibilities ==
+            kHighsIllegalInfeasibilityCount);
+    REQUIRE(h.getInfo().max_dual_infeasibility ==
+            kHighsIllegalInfeasibilityMeasure);
+    REQUIRE(h.getInfo().sum_dual_infeasibilities ==
+            kHighsIllegalInfeasibilityMeasure);
+  }
+
+  h.resetThreadScheduler(true);
+}
