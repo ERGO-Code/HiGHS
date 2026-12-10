@@ -496,6 +496,10 @@ bool HighsImplications::runProbing(HighsInt col, HighsInt& numReductions) {
 
 void HighsImplications::addImplication(ImplIdx idx, HighsInt implCol,
                                        Implication implic) {
+  if (mipsolver.isColIntegral(implCol)) {
+    implic.lb = std::ceil(implic.lb - mipsolver.mipdata_->feastol);
+    implic.ub = std::floor(implic.ub + mipsolver.mipdata_->feastol);
+  }
   auto insertresult = implications[idx].insert_or_get(implCol, implic);
 
   if (!insertresult.second) {
@@ -744,10 +748,6 @@ void HighsImplications::rebuild(HighsInt ncols,
               !mipsolver.mipdata_->postSolveStack.isColLinearlyTransformable(
                   newImplCol)) {
             return;
-          }
-          if (mipsolver.isColIntegral(newImplCol)) {
-            impl.lb = std::ceil(impl.lb - mipsolver.mipdata_->feastol);
-            impl.ub = std::floor(impl.ub + mipsolver.mipdata_->feastol);
           }
           addImplication(ImplIdx{newi, val}, newImplCol, impl);
         });
