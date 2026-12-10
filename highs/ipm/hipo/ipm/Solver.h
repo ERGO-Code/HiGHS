@@ -83,6 +83,11 @@ class Solver {
   // columns whose primal regularisation was increased by the short-step guard
   std::vector<Int> guard_cols_;
 
+  // dinf / mu and pinf / mu when the regularisation scales last changed;
+  // negative until measured
+  double ref_dinf_mu_ = -1.0;
+  double ref_pinf_mu_ = -1.0;
+
  public:
   // ===================================================================================
   // Load an LP or QP:
@@ -305,6 +310,13 @@ class Solver {
   void sigmaAffine();
   void sigmaCorrectors();
   double sigmaFromStepsizes() const;
+
+  // While the primal (dual) regularisation is raised, dinf (pinf) can stall
+  // while mu keeps decreasing, and the ipm converges to an infeasible point.
+  // If dinf / mu (pinf / mu) grew by more than kInfeasLagRatio since the
+  // regularisation scales last changed, and the infeasibility is above the
+  // tolerance, sigma is at least kInfeasLagSigmaMin. Return that floor, or 0.
+  double sigmaInfeasLag();
 
   // ===================================================================================
   // Compute the residuals for the computation of multiple centrality

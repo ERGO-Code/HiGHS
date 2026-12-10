@@ -74,6 +74,10 @@ const double kRecentreSigmaMin = 0.5;
 const Int kRecentreIter = 2;
 const double kCentredProductRatio = 0.1;
 
+// parameters for infeasibility lagging mu while the regularisation is raised
+const double kInfeasLagRatio = 10.0;
+const double kInfeasLagSigmaMin = 0.5;
+
 // parameters for choice of AS or NE and of the ordering
 const double kCostSpopsWeight = 100.0;
 const double kCostPerSn = 5e4;
