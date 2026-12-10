@@ -194,6 +194,13 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   lpsolver.setOptionValue(
       "dual_feasibility_tolerance",
       mipsolver.options_mip_->getMipDualFeasibilityTolerance());
+  // Pass on HiPO's memory options, so that an LP solved by HiPO respects
+  // the user's memory limit
+  lpsolver.setOptionValue("hipo_memory_limit",
+                          mipsolver.options_mip_->hipo_memory_limit);
+  lpsolver.setOptionValue(
+      "hipo_limit_to_available_memory",
+      mipsolver.options_mip_->hipo_limit_to_available_memory);
   status = Status::kNotSet;
   numlpiters = 0;
   avgSolveIters = 0;
@@ -1442,6 +1449,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         const std::string ipm_solver = use_hipo ? kHipoString : kIpxString;
         ipm.setOptionValue("solver", ipm_solver);
         ipm.setOptionValue("ipm_iteration_limit", kMipIpmIterationLimit);
+        ipm.setOptionValue("hipo_memory_limit",
+                           mipsolver.options_mip_->hipo_memory_limit);
+        ipm.setOptionValue(
+            "hipo_limit_to_available_memory",
+            mipsolver.options_mip_->hipo_limit_to_available_memory);
         ipm.passModel(lpsolver.getLp());
         // todo @ Julian : If you remove this you can see the looping on
         // istanbul-no-cutoff
