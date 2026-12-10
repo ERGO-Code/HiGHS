@@ -4321,7 +4321,9 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       HPRESOLVE_TIMED_CHECKED_CALL(kPresolveClockFastLoop,
                                    fastPresolveLoop(postsolve_stack));
 
-      if (mipsolver != nullptr && numCliquesBeforeProbing == -1) {
+      if (mipsolver != nullptr &&
+          this->allow_rule_[kPresolveRuleDominatedCol] &&
+          numCliquesBeforeProbing == -1) {
         numCliquesBeforeProbing = mipsolver->mipdata_->cliquetable.numCliques();
         storeCurrentProblemSize();
         HPRESOLVE_CHECKED_CALL(dominatedColumns(postsolve_stack));
@@ -4376,6 +4378,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       }
 
       if (mipsolver != nullptr &&
+          this->allow_rule_[kPresolveRuleDominatedCol] &&
           mipsolver->mipdata_->cliquetable.numCliques() >
               numCliquesBeforeProbing &&
           !domcolAfterProbingCalled) {
@@ -4711,8 +4714,11 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
   postsolve_stack.debug_prev_row_lower = 0;
   postsolve_stack.debug_prev_row_upper = 0;
   // Presolve should only be called with a model that has a non-empty
-  // constraint matrix unless it has no rows
-  assert(model->numNz() || model->num_row_ == 0);
+  // constraint matrix: if the constraint matrix is empty, it is
+  // unconstrained, and should be solved as a special case
+  //
+  // unless it has no rows
+  assert(model->numNz());  //  || model->num_row_ == 0);
   auto reportReductions = [&]() {
     if (options->presolve != kHighsOffString &&
         reductionLimit < kHighsSize_tInf) {
@@ -5085,7 +5091,9 @@ HPresolve::Result HPresolve::removeDoubletonEquations(
     // calls reinsertEquation), so continue from a copy of its key
     const auto key = *eq;
     HPRESOLVE_CHECKED_CALL(rowPresolve(postsolve_stack, eqrow));
-    eq = rowDeleted[eqrow] ? equations.begin() : equations.upper_bound(key);
+    eq = rowDeleted[eqrow] || rowsize[eqrow] < key.first
+             ? equations.begin()
+             : equations.upper_bound(key);
   }
 
   return Result::kOk;

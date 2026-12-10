@@ -1275,7 +1275,8 @@ bool handleExceptionIsOom(const HighsLogOptions& log_options,
                           const std::string& source,
                           const std::exception& exception) {
   const bool planned =
-      dynamic_cast<const HighsPredictedOutOfMemory*>(&exception);
+      dynamic_cast<const HighsPredictedOutOfMemory*>(&exception) ||
+      dynamic_cast<const HighsMemoryLimitReached*>(&exception);
   highsLogUser(log_options,
                planned ? HighsLogType::kWarning : HighsLogType::kError,
                "Exception %s in %s\n", exception.what(), source.c_str());

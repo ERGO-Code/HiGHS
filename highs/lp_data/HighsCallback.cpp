@@ -161,7 +161,7 @@ HighsCallbackInput::operator HighsCallbackDataIn() const {
 
 // we assume that user_solution.data() == data_in.user_solution
 // and that user_solution.size() == data_in.user_solution_size
-HighsCallbackInput HighsCallbackInput::operator=(
+HighsCallbackInput& HighsCallbackInput::operator=(
     const HighsCallbackDataIn& data_in) {
   assert(user_solution.data() == data_in.user_solution);
   user_interrupt = data_in.user_interrupt != 0;

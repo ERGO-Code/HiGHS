@@ -101,12 +101,17 @@ class LinearSolver {
   // These may be overridden by derived classes, if needed.
   // =================================================================
   virtual Int setup() { return 0; }
-  // Warns if this solver is predicted not to fit in memory. Throws
-  // std::bad_alloc if the stop_if_no_memory option is set
-  virtual void checkMemory() const {}
+  virtual void checkMemory() {}
   virtual double flops() const { return 0; }
   virtual double spops() const { return 0; }
   virtual double nz() const { return 0; }
+
+  // memory held, in bytes
+  virtual Int64 heldBytes() const { return 0; }
+
+  // memory held by HiPO outside the linear solver, in bytes, counted against
+  // the memory limit
+  virtual void setBaseMemory(Int64) {}
 
   // Whether the factorisation can drop bad pivots, see dropBadPivots.
   virtual bool canDropPivots() const { return false; }

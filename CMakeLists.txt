@@ -297,15 +297,17 @@ if (CUPDLP_GPU OR HIPDLP_GPU)
 
     # The default bfd linker is slow and memory-hungry with the ROCm toolchain
     # and can stall on memory-constrained machines.
-    # The ROCm clang bundles lld and we use it if it is available.
+    # The ROCm clang bundles lld and we use it if it is available. Only a
+    # Clang host compiler finds it. GCC looks for ld.lld in the PATH and
+    # fails to link, so GCC builds keep the default linker.
     find_program(HIGHS_LLD_LINKER NAMES ld.lld lld
       HINTS ENV ROCM_PATH /opt/rocm
       PATH_SUFFIXES lib/llvm/bin bin llvm/bin)
-    if (HIGHS_LLD_LINKER)
+    if (HIGHS_LLD_LINKER AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
       set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -fuse-ld=lld")
       message(STATUS "HIP: linking with lld (${HIGHS_LLD_LINKER})")
     else()
-      message(STATUS "HIP: lld not found; using the default linker")
+      message(STATUS "HIP: using the default linker")
     endif()
 
     set(GPU_LIBRARY roc::hipblas roc::hipsparse)

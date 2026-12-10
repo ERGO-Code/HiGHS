@@ -495,6 +495,12 @@
 - Range: {0, 2147483647}
 - Default: 128
 
+## [hipo\_memory\_limit](@id option-hipo-memory-limit)
+- Limit on the memory used by HiPO, in GB
+- Type: double
+- Range: [0, inf]
+- Default: inf
+
 ## [hipo\_serial\_blas](@id option-hipo-serial-blas)
 - Force OpenBLAS to run in serial when used by HiPO. This setting is process-wide, so affects any other use of OpenBLAS
 - Type: boolean

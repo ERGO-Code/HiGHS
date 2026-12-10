@@ -92,6 +92,7 @@ const HighsInt kPrintAsScientificInteger = 100000;
 std::string format(double d, Int width, Int prec,
                    std::ios_base::fmtflags floatfield);
 std::string integer(Int i, Int width = 0);
+std::string memoryString(double bytes);
 inline std::string sci(double d, Int width, Int prec) {
   return format(d, width, prec, std::ios_base::scientific);
 }

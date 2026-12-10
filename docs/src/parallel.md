@@ -97,6 +97,23 @@ correct, but the options provide ways of overriding them.
 The extent to which parallelism is used in HiPO depends on the value of the
 [threads](@ref option-threads) option (see above).
 
+### Memory used by HiPO
+HiPO produces an estimate of the memory that would be used in serial mode.
+If multi-threading is used during the factorisation, the memory actually used can be
+much larger than the estimate, and can only be measured at run-time.
+Option [hipo\_memory\_limit](@ref option-hipo-memory-limit) can be used to set a threshold
+for the memory used by HiPO, in GB. If at run-time HiPO detects that the 
+factorisation requires more memory than the threshold allows, it switches off some features 
+in an attempt to reduce the memory footprint. If memory still exceeds the limit, HiPO stops. 
+Notice that the limit applies to all the data held by HiPO, including the factorisation, but 
+not to other data held by HiGHS, such as the original model. The limit is approximate: the 
+memory is checked as the factorisation proceeds, so it may be exceeded by a small amount.
+When the limit is close to the memory actually required, whether HiPO switches to the 
+memory-saving factorisation may depend on the scheduling of the threads, so repeated runs 
+may in rare cases differ in run time and results.
+By default, the limit is the memory of the machine (on Linux, also the memory limit of a
+container).
+
 ### [BLAS threads](@id parallel-blas-threads)
 
 HiPO calls BLAS routines for the dense linear algebra in the factorisation

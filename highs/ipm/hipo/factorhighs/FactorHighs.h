@@ -4,10 +4,10 @@
 #include <functional>
 #include <utility>
 
-#include "CliqueStack.h"
 #include "DataCollector.h"
 #include "FactorHighsInfo.h"
 #include "FactorHighsOptions.h"
+#include "FactoriseMemory.h"
 #include "Numeric.h"
 #include "Symbolic.h"
 #include "ipm/hipo/auxiliary/Logger.h"
@@ -81,6 +81,13 @@ Notice that the fill-reducing ordering can be modified during the call to
 analyse. The inverse permutation used during the factorisation can be accessed
 via the Symbolic object, S.iperm().
 
+FHsolver keeps the memory of the factor and of the scratch space used by the
+factorisation and the solves, and reuses it in later calls. After the first
+factorisation, there are no allocations per supernode, except for the
+contribution blocks when the tree is processed in parallel. The pattern of the
+permuted matrix is built once for each symbolic factorisation, and the values
+are read from the input.
+
 */
 
 namespace hipo {
@@ -90,7 +97,6 @@ class FHsolver {
   const Logger* logger_ = &Logger::silent();
   DataCollector data_;
   Numeric N_;
-  CliqueStack serial_stack_;
 
  public:
   using StopCallback = FHoptions::StopCallback;
@@ -98,13 +104,8 @@ class FHsolver {
  private:
   FHoptions options_{};
 
-  // static regularisation of each pivot, empty if not used
-  std::vector<double> static_reg_;
-
-  // Columns of factorisation, stored by supernode.
-  // This memory is allocated the first time that it is used. Subsequent
-  // factorisations reuse the same memory.
-  std::vector<std::vector<double>> sn_columns_;
+  // memory of the factorisation, kept between calls
+  FactoriseMemory memory_;
 
  public:
   // Print collected data (if any) and terminate DataCollector
@@ -117,7 +118,8 @@ class FHsolver {
               const Int* signs, const Int* perm);
 
   // Perform factorise phase of matrix given by rows, ptr, vals, and store
-  // numerical factorisation in object N. See ReturnValues.h for errors.
+  // numerical factorisation in object N. The pattern must be the one given to
+  // analyse for S. See ReturnValues.h for errors.
   Int factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
                 const Int* ptr, const double* vals);
 
@@ -144,12 +146,27 @@ class FHsolver {
   // Extract the regularisation values used, including static and dynamic.
   void getRegularisation(double* reg);
 
+  // Memory held for the factorisation and the solves, in bytes
+  Int64 heldBytes() const { return memory_.heldBytes() + N_.heldBytes(); }
+
+  // Release the memory that is kept between factorisations only to be reused:
+  // the scratch memory and the free blocks of the parallel cliques. Call it
+  // only while no factorisation or solve runs.
+  void releaseReusableMemory();
+
   // Extract information about the last factorisation, see FHinfo. The inertia
   // uses zero_tol as tolerance for zero.
   void getInfo(FHinfo& info, double zero_tol = 1e-16) const;
 
   // Set block size for dense linear algebra
   void setBlockSize(Int nb);
+
+  // Set the limit on the memory held by HiPO, in bytes
+  void setMemoryLimit(double bytes);
+
+  // Set the memory held by HiPO outside the factorisation, in bytes, which
+  // counts against the memory limit
+  void setBaseMemory(double bytes);
 
   // Set pivoting optins, on by default.
   // It uses a static variation of Bunch-Kaufman pivoting, with potential

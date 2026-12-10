@@ -75,7 +75,7 @@ struct HighsCallbackInput {
   HighsStatus repairSolution();
 
   operator HighsCallbackDataIn() const;
-  HighsCallbackInput operator=(const HighsCallbackDataIn& data_in);
+  HighsCallbackInput& operator=(const HighsCallbackDataIn& data_in);
 };
 
 using HighsCallbackFunctionType =

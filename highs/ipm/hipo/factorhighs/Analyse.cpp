@@ -1,6 +1,7 @@
 #include "Analyse.h"
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -12,6 +13,7 @@
 #include "DataCollector.h"
 #include "FactorHighsSettings.h"
 #include "ReturnValues.h"
+#include "ipm/hipo/auxiliary/AlignedMemory.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/auxiliary/Logger.h"
 #include "util/HighsDisjointSets.h"
@@ -20,6 +22,13 @@ namespace hipo {
 
 const Int64 int32_limit = std::numeric_limits<int32_t>::max();
 const Int64 int64_limit = std::numeric_limits<int64_t>::max();
+
+// Distinct id for every symbolic factorisation computed in the process,
+// starting from 1. Analyses may run in parallel, hence the atomic counter.
+static Int64 newSymbolicId() {
+  static std::atomic<Int64> next_id{0};
+  return next_id.fetch_add(1, std::memory_order_relaxed) + 1;
+}
 
 Analyse::Analyse(Int n, Int nz, const Int* rows, const Int* ptr,
                  const Int* signs, const FHoptions& FH_opt,
@@ -983,8 +992,8 @@ void Analyse::computeCriticalPathSolve() {
   std::vector<double> critical_ops(schedule_solve_.count());
 
   // linked lists of children
-  std::vector<Int> head, next;
-  childrenLinkedList(schedule_solve_.task_parent, head, next);
+  const std::vector<Int>& head = schedule_solve_.first_child;
+  const std::vector<Int>& next = schedule_solve_.next_child;
 
   ops_solve_ = 0.0;
   critical_ops_solve_ = 0.0;
@@ -1220,7 +1229,14 @@ void Analyse::computeStackSize() {
 
   std::vector<Int64> clique_entries(sn_count_);
   std::vector<Int64> stack_subtrees(sn_count_);
-  Int64 total_frontal{};
+
+  // the factor as laid out by FactorStorage: each supernode starts on a
+  // kCacheAlignBytes boundary
+  const Int64 align_entries = kCacheAlignBytes / sizeof(double);
+  Int64 total_frontal_aligned{};
+  Int largest_front{};
+  // largest copy of a block column in the dense kernels
+  Int64 largest_block_column{};
 
   // initialise data of supernodes
   for (Int sn = 0; sn < sn_count_; ++sn) {
@@ -1235,7 +1251,11 @@ void Analyse::computeStackSize() {
     // compute storage based on format used
     computeStorage(fr, sz, frontal_entries, clique_entries[sn]);
 
-    total_frontal += frontal_entries;
+    total_frontal_aligned +=
+        (frontal_entries + align_entries - 1) / align_entries * align_entries;
+    largest_front = std::max(largest_front, fr);
+    largest_block_column =
+        std::max(largest_block_column, (Int64)fr * std::min(FH_opt_.nb, sz));
   }
 
   // linked lists of children
@@ -1274,10 +1294,24 @@ void Analyse::computeStackSize() {
     max_stack_size_ = std::max(max_stack_size_, stack_subtrees[sn]);
   }
 
-  // minimum storage in serial is equal to the space needed to store the
-  // factorisation and the maximum size of the stack. Times 8 to obtain the
-  // number of bytes.
-  serial_storage_ = (total_frontal + max_stack_size_) * 8;
+  // Approximate memory held by FHsolver to factorise in serial:
+  // - factor, with the alignment of each supernode and its start and size;
+  // - stack of cliques;
+  // - pattern of the permuted matrix: column pointers and src;
+  // - static regularisation, in two orders;
+  // - scratch memory: the largest copy of a block column in the dense kernels,
+  //   or a vector of size n in the solves, and, on top of it, the smaller
+  //   buffers of the kernels and the gemv workspace of the solves.
+  const double factor_bytes = total_frontal_aligned * sizeof(double) +
+                              (2.0 * sn_count_ + 1) * sizeof(Int64);
+  const double stack_bytes = max_stack_size_ * sizeof(double);
+  const double matrix_bytes = (n_ + 1.0 + nz_) * sizeof(Int);
+  const double reg_bytes = 2.0 * n_ * sizeof(double);
+  const double scratch_bytes = (std::max(largest_block_column, (Int64)n_) +
+                                2.0 * largest_front + 4.0 * FH_opt_.nb) *
+                               sizeof(double);
+  memory_estimate_ =
+      factor_bytes + stack_bytes + matrix_bytes + reg_bytes + scratch_bytes;
 }
 
 void Analyse::computeTreeScheduleSolve() {
@@ -1366,8 +1400,21 @@ void Analyse::computeTreeScheduleSolve() {
     if (this_parent != -1 && this_parent <= task) {
       schedule_solve_.clear();
       logger_.printInfo("Task tree does not have topological ordering\n");
-      break;
+      return;
     }
+  }
+
+  childrenLinkedList(schedule_solve_.task_parent, schedule_solve_.first_child,
+                     schedule_solve_.next_child);
+}
+
+void Analyse::computeDepthParity() {
+  depth_parity_.resize(sn_count_, 0);
+  for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
+    if (sn_parent_[sn] == -1)
+      depth_parity_[sn] = 0;
+    else
+      depth_parity_[sn] = !depth_parity_[sn_parent_[sn]];
   }
 }
 
@@ -1415,6 +1462,7 @@ Int Analyse::run(Symbolic& S) {
 
   computeTreeScheduleSolve();
   computeCriticalPathSolve();
+  computeDepthParity();
 
   // move relevant stuff into S
   S.n_ = n_;
@@ -1429,7 +1477,7 @@ Int Analyse::run(Symbolic& S) {
       sn_indices_.empty()
           ? 0
           : *std::max_element(sn_indices_.begin(), sn_indices_.end());
-  S.serial_storage_ = serial_storage_;
+  S.memory_estimate_ = memory_estimate_;
   S.flops_ = dense_ops_;
   S.max_stack_size_ = max_stack_size_;
   S.tree_depth_ = maxDepthTree(sn_parent_);
@@ -1468,8 +1516,15 @@ Int Analyse::run(Symbolic& S) {
   S.consecutive_sums_ = std::move(consecutive_sums_);
   S.clique_block_start_ = std::move(clique_block_start_);
   S.schedule_solve_ = std::move(schedule_solve_);
+  S.depth_parity_ = std::move(depth_parity_);
 
-  S.empty_ = false;
+  // linked lists of children in the supernodal elimination tree
+  childrenLinkedList(S.sn_parent_, S.first_child_, S.next_child_);
+  S.first_child_reverse_ = S.first_child_;
+  S.next_child_reverse_ = S.next_child_;
+  reverseLinkedList(S.first_child_reverse_, S.next_child_reverse_);
+
+  S.id_ = newSymbolicId();
 
   HIPO_CLOCK_STOP(1, data_, kTimeAnalyse);
 

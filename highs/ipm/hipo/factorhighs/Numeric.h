@@ -16,22 +16,36 @@
 
 namespace hipo {
 
+class ScratchArena;
+
 class Numeric {
   // columns of factorisation, stored by supernode
-  const std::vector<std::vector<double>>* sn_columns_ = nullptr;
+  const FactorStorage* factor_ = nullptr;
+
+  // Swaps and 2x2 pivots have one entry per column: supernode sn owns the
+  // entries from S_->snStart(sn).
 
   // swaps of columns for each supernode, ordered locally within a block
-  std::vector<std::vector<Int>> swaps_{};
+  std::vector<Int> swaps_{};
 
-  // indicates whether a block of columns in a supernode has any non-identical
-  // swap
-  std::vector<std::vector<char>> any_swaps_{};
+  // any_swaps_[S_->snStart(sn) + j] indicates whether block j of columns of
+  // supernode sn has any non-identical swap
+  std::vector<char> any_swaps_{};
 
-  std::vector<std::vector<double>> pivot_2x2_{};
+  std::vector<double> pivot_2x2_{};
   const Symbolic* S_;
   DataCollector* data_ = nullptr;
   const FHoptions* options_;
   std::unique_ptr<SolveHandler> SH_;
+
+  // What SH_ was built from; it is reused by later factorisations while none of
+  // these changes.
+  const Symbolic* SH_symbolic_ = nullptr;
+  Int64 SH_symbolic_id_ = 0;
+  bool SH_parallel_forward_ = false;
+  bool SH_parallel_backward_ = false;
+
+  ScratchArena* scratch_ = nullptr;
 
   friend class Factorise;
 
@@ -61,6 +75,9 @@ class Numeric {
   void getUnregPivots(std::vector<double>& unreg_pivots) const;
   Int num2x2() const;
   void inertia(Int& pos, Int& neg, Int& zero, double tol) const;
+
+  // memory held, in bytes
+  Int64 heldBytes() const;
 };
 
 }  // namespace hipo
