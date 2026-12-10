@@ -352,6 +352,7 @@ bool gcdAllButOne(std::vector<int64_t>& weights, int64_t& b,
     if (remainderWeight > remainderCapacity) {
       newWeight = weights[candidate] - remainderWeight + gcd;
     } else {
+      if (numMaxWeight >= 1) return false;
       newWeight = weights[candidate] - remainderWeight;
     }
     if (newWeight == 0 && numMaxWeight >= 1) return false;
