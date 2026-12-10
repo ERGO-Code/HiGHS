@@ -29,7 +29,6 @@ class HighsTaskExecutor {
     bool isMain{false};
 
     void dispose();
-    ~ExecutorHandle() { dispose(); }
   };
 
  private:
@@ -158,12 +157,15 @@ class HighsTaskExecutor {
     return threadLocalWorkerDeque()->getNumWorkers();
   }
 
+  static void disposeAtThreadExit();
+
   static void initialize(int numThreads) {
     auto& executorHandle = threadLocalExecutorHandle();
     if (executorHandle.ptr == nullptr) {
       executorHandle.isMain = true;
       executorHandle.ptr = new (cache_aligned::alloc(sizeof(HighsTaskExecutor)))
           HighsTaskExecutor(numThreads);
+      disposeAtThreadExit();
     }
   }
 
