@@ -2,7 +2,10 @@
 #define HIPO_ALIGNED_MEMORY_H
 
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory>
+#include <new>
 #include <utility>
 
 #include "ipm/hipo/auxiliary/IntConfig.h"
@@ -55,6 +58,10 @@ class AlignedBuffer {
     release();
     if (capacity <= 0) return;
     const Int64 alloc_size = capacity + kExtraEntries;
+    // with a 32-bit size_t, a larger size would be truncated by new
+    if (static_cast<std::uint64_t>(alloc_size) >
+        std::numeric_limits<std::size_t>::max() / sizeof(T))
+      throw std::bad_alloc();
     alloc_.reset(new T[alloc_size]);
 
     // std::align moves ptr to the first boundary with room for capacity
