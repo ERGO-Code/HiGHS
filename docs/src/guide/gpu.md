@@ -7,12 +7,13 @@ utilities must be installed and HiGHS must be built locally using
 CMake, as described below.
 
 The native HiPDLP solver additionally supports AMD GPUs through
-[ROCm](https://rocm.docs.amd.com/) / HIP.
+[ROCm](https://rocm.docs.amd.com/) / HIP, and Apple GPUs through
+[Metal](https://developer.apple.com/metal/).
 
 Whether HiPDLP (and cuPDLP-C) runs on the CPU or on a GPU is fixed at
 build time: the GPU backend is only compiled with `-DHIPDLP_HIP=ON`
-(AMD, HiPDLP only) or `-DCUPDLP_GPU=ON` (NVIDIA, HiPDLP and
-cuPDLP-C). The runtime [__solver__](@ref option-solver) option selects
+(AMD, HiPDLP only), `-DHIPDLP_METAL=ON` (Apple, HiPDLP only) or
+`-DCUPDLP_GPU=ON` (NVIDIA, HiPDLP and cuPDLP-C). The runtime [__solver__](@ref option-solver) option selects
 the *solver*, not the *device*: on a build without GPU support,
 `solver = "hipdlp"` still runs, but on the CPU. Conversely, on a GPU
 build, HiPDLP cannot fall back to the CPU: if no GPU is available at
@@ -30,7 +31,8 @@ not be accepted as optimal by HiGHS. The user should consider the
 infeasibility data returned by [HighsInfo](@ref HighsInfo) to decide
 whether the solution is acceptable to them.
 
-PDLP works in double precision, and each iteration is cheap, so a GPU
+PDLP works in double precision, except on Apple GPUs (see below), and
+each iteration is cheap, so a GPU
 only pays off for large LPs. For small LPs, the cost of launching GPU
 kernels dominates, and HiPDLP on a GPU can be slower than on the
 CPU.
@@ -70,6 +72,15 @@ nvcc --version
 For AMD GPUs, [ROCm](https://rocm.docs.amd.com/) 10.0 or newer is
 required instead.
 
+For Apple GPUs, macOS on Apple silicon is required, with the Xcode
+Command Line Tools. Metal has no double precision, so on Apple GPUs
+HiPDLP stores its data in double precision but computes with pairs of
+single precision numbers. This gives about 48 bits of precision,
+rather than the 53 bits of double precision, and the range of single
+precision: values beyond about `1e38` overflow, and values below about
+`1e-22` lose precision. This is ample for the tolerances that PDLP is
+used with.
+
 ### Build HiGHS with GPU support
 
 For NVIDIA GPUs, see [Building HiGHS with NVidia GPU support](@ref
@@ -77,3 +88,6 @@ gpu-build).
 
 For AMD GPUs, see [Building HiGHS with AMD GPU support](@ref
 gpu-build-amd).
+
+For Apple GPUs, see [Building HiGHS with Apple GPU support](@ref
+gpu-build-apple).

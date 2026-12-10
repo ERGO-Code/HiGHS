@@ -2,7 +2,8 @@
 
 // GPU portability layer for HiPDLP.
 // Provides unified gpu* types and macros that map to either the CUDA or HIP
-// runtime depending on whether USE_HIP is defined at compile time.
+// runtime, or to the Metal runtime of metal/metal_runtime.h, depending on
+// whether USE_HIP or USE_METAL is defined at compile time.
 
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
 
@@ -98,6 +99,99 @@ using gpuGraphExec_t = hipGraphExec_t;
 #define gpuGraphLaunch(ge, s) hipGraphLaunch(ge, s)
 #define gpuGraphExecDestroy(ge) hipGraphExecDestroy(ge)
 
+#elif defined(USE_METAL)
+#include "metal/metal_runtime.h"
+
+#define GPU_BACKEND_NAME "Metal"
+
+using gpuStream_t = metalStream_t;
+using gpuSparseHandle_t = metalSparseHandle_t;
+using gpuBlasHandle_t = metalBlasHandle_t;
+using gpuSpMatDescr_t = metalSpMatDescr_t;
+using gpuDnVecDescr_t = metalDnVecDescr_t;
+using gpuError_t = metalError_t;
+using gpuBlasStatus_t = metalStatus_t;
+using gpuSparseStatus_t = metalStatus_t;
+
+#define gpuMalloc(ptr, size) metalMalloc(ptr, size)
+#define gpuFree(ptr) metalFree(ptr)
+#define gpuMemcpy(dst, src, size, kind) metalMemcpy(dst, src, size, kind)
+// Waits for the queued work, as does every copy of the Metal backend
+#define gpuMemcpyAsync(dst, src, size, kind, stream) \
+  metalMemcpy(dst, src, size, kind)
+#define gpuMemset(ptr, val, size) metalMemset(ptr, val, size)
+#define gpuMemsetAsync(ptr, val, size, stream) \
+  metalMemsetAsync(ptr, val, size, stream)
+#define gpuMemcpyHostToDevice metalMemcpyHostToDevice
+#define gpuMemcpyDeviceToHost metalMemcpyDeviceToHost
+#define gpuMemcpyDeviceToDevice metalMemcpyDeviceToDevice
+
+#define gpuStreamCreate(s) metalStreamCreate(s)
+#define gpuStreamDestroy(s) metalStreamDestroy(s)
+#define gpuStreamSynchronize(s) metalStreamSynchronize(s)
+#define gpuDeviceSynchronize() metalDeviceSynchronize()
+#define gpuGetLastError() metalGetLastError()
+#define gpuGetErrorString(e) metalGetErrorString(e)
+#define gpuSuccess metalSuccess
+
+#define gpuBlasCreate(h) metalBlasCreate(h)
+#define gpuBlasDestroy(h) metalBlasDestroy(h)
+#define gpuBlasSetStream(h, s) metalBlasSetStream(h, s)
+#define gpuBlasDdot(h, n, x, ix, y, iy, r) metalBlasDdot(h, n, x, ix, y, iy, r)
+#define gpuBlasDnrm2(h, n, x, ix, r) metalBlasDnrm2(h, n, x, ix, r)
+#define gpuBlasDaxpy(h, n, a, x, ix, y, iy) \
+  metalBlasDaxpy(h, n, a, x, ix, y, iy)
+#define gpuBlasDscal(h, n, a, x, ix) metalBlasDscal(h, n, a, x, ix)
+#define GPU_BLAS_STATUS_SUCCESS METAL_STATUS_SUCCESS
+
+#define gpuSparseCreate(h) metalSparseCreate(h)
+#define gpuSparseDestroy(h) metalSparseDestroy(h)
+#define gpuSparseSetStream(h, s) metalSparseSetStream(h, s)
+#define gpuSparseCreateCsr(mat, r, c, nnz, rp, ci, cv, rpt, cit, vt, dt) \
+  metalSparseCreateCsr(mat, r, c, nnz, rp, ci, cv, rpt, cit, vt, dt)
+#define gpuSparseDestroySpMat(m) metalSparseDestroySpMat(m)
+#define gpuSparseCreateDnVec(v, s, d, t) metalSparseCreateDnVec(v, s, d, t)
+#define gpuSparseDestroyDnVec(v) metalSparseDestroyDnVec(v)
+#define gpuSparseSpMV_bufferSize(h, op, alpha, mat, x, beta, y, dt, alg, buf) \
+  metalSparseSpMV_bufferSize(h, op, alpha, mat, x, beta, y, dt, alg, buf)
+#define gpuSparseSpMV(h, op, alpha, mat, x, beta, y, dt, alg, buf) \
+  metalSparseSpMV(h, op, alpha, mat, x, beta, y, dt, alg, buf)
+#define GPU_SPARSE_STATUS_SUCCESS METAL_STATUS_SUCCESS
+#define gpuSparseGetErrorString(s) metalSparseGetErrorString(s)
+
+#define GPU_OPERATION_NON_TRANSPOSE METAL_OPERATION_NON_TRANSPOSE
+#define GPU_OPERATION_TRANSPOSE METAL_OPERATION_TRANSPOSE
+#define GPU_INDEX_32I METAL_INDEX_32I
+#define GPU_INDEX_64I METAL_INDEX_64I
+#define GPU_INDEX_BASE_ZERO METAL_INDEX_BASE_ZERO
+#define GPU_R_64F METAL_R_64F
+#define GPU_SPMV_ALG_DEFAULT METAL_SPMV_ALG_DEFAULT
+#define GPU_SPMV_CSR_ALG2 METAL_SPMV_CSR_ALG2
+#define GPU_SPMV_ALG_MAIN METAL_SPMV_ALG_DEFAULT
+
+// Device info
+#define gpuGetDeviceCount(n) metalGetDeviceCount(n)
+#define gpuGetDeviceProperties(p, d) metalGetDeviceProperties(p, d)
+using gpuDeviceProp_t = metalDeviceProp;
+
+// Sparse vector update
+#define gpuSparseSetDnVecValues(v, p) metalSparseDnVecSetValues(v, p)
+
+#define gpuSparseSpMV_preprocess(h, op, a, mat, x, b, y, dt, alg, buf) \
+  metalSparseSpMV_preprocess(h, op, a, mat, x, b, y, dt, alg, buf)
+
+// Graph API
+using gpuGraph_t = metalGraph_t;
+using gpuGraphExec_t = metalGraphExec_t;
+#define gpuStreamBeginCapture(s, m) metalStreamBeginCapture(s, m)
+#define gpuStreamEndCapture(s, g) metalStreamEndCapture(s, g)
+#define gpuStreamCaptureModeGlobal metalStreamCaptureModeGlobal
+#define gpuGraphInstantiate(ge, g, n, e, f) \
+  metalGraphInstantiate(ge, g, n, e, f)
+#define gpuGraphDestroy(g) metalGraphDestroy(g)
+#define gpuGraphLaunch(ge, s) metalGraphLaunch(ge, s)
+#define gpuGraphExecDestroy(ge) metalGraphExecDestroy(ge)
+
 #else
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
@@ -191,7 +285,7 @@ using gpuGraphExec_t = cudaGraphExec_t;
 #define gpuGraphLaunch(ge, s) cudaGraphLaunch(ge, s)
 #define gpuGraphExecDestroy(ge) cudaGraphExecDestroy(ge)
 
-#endif  // USE_HIP
+#endif  // USE_HIP / USE_METAL
 
 #define GPU_CHECK(call)                                               \
   do {                                                                \

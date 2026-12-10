@@ -2,8 +2,9 @@
 // including its GPU backends.
 //
 // HiPDLP is the native first-order primal-dual LP solver in HiGHS. The same
-// source is compiled either for the CPU, for NVIDIA GPUs (-DCUPDLP_GPU=ON) or
-// for AMD GPUs (-DHIPDLP_HIP=ON, ROCm / HIP). Selecting the solver is done at
+// source is compiled either for the CPU, for NVIDIA GPUs (-DCUPDLP_GPU=ON),
+// for AMD GPUs (-DHIPDLP_HIP=ON, ROCm / HIP) or for Apple GPUs
+// (-DHIPDLP_METAL=ON, Metal). Selecting the solver is done at
 // run time with the "hipdlp" option; whether the arithmetic happens on the CPU
 // or on a GPU is fixed at build time.
 //
@@ -15,9 +16,10 @@
 //
 // It returns a non-zero exit code on failure, so it doubles as a test:
 //   * On a CPU build it validates HiPDLP on the CPU.
-//   * On a build configured with -DHIPDLP_HIP=ON it runs HiPDLP on the AMD GPU,
-//     so a successful run is a quick end-to-end sanity check of the ROCm / HIP
-//     backend on the local machine (any GPU error aborts the solve).
+//   * On a build configured with -DHIPDLP_HIP=ON or -DHIPDLP_METAL=ON it runs
+//     HiPDLP on the AMD or Apple GPU, so a successful run is a quick
+//     end-to-end sanity check of the GPU backend on the local machine (any
+//     GPU error aborts the solve).
 //
 // It is picked up automatically by the examples build and registered as the
 // ctest cxx_examples_call_highs_hipdlp.

@@ -1,0 +1,52 @@
+name: build-metal
+
+# CI for the Apple GPU (Metal) backend of HiPDLP (-DHIPDLP_METAL=ON).
+#
+# It compiles and links the backend on an Apple silicon runner. The Metal
+# kernels are compiled at run time, so a build alone does not check them: the
+# HiPDLP example is also run, which compiles the kernels and solves an LP on
+# the GPU, when the runner exposes a Metal device.
+
+on:
+  push:
+    paths:
+      - 'highs/pdlp/hipdlp/**'
+      - 'CMakeLists.txt'
+      - 'highs/CMakeLists.txt'
+      - '.github/workflows/build-metal.yml'
+  pull_request:
+    paths:
+      - 'highs/pdlp/hipdlp/**'
+      - 'CMakeLists.txt'
+      - 'highs/CMakeLists.txt'
+      - '.github/workflows/build-metal.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  metal:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure CMake (Metal backend)
+        run: |
+          cmake -S . -B build_metal \
+            -DHIPDLP_METAL=ON \
+            -DBUILD_TESTING=OFF \
+            -DBUILD_EXAMPLES=ON \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build_metal --target highs call_highs_hipdlp --parallel
+
+      - name: Run the HiPDLP example on the GPU
+        run: |
+          if system_profiler SPDisplaysDataType | grep -q "Metal Support"; then
+            ./build_metal/bin/call_highs_hipdlp
+          else
+            echo "No Metal device on this runner: skipping the GPU run"
+          fi
