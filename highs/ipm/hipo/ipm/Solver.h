@@ -83,8 +83,8 @@ class Solver {
   // columns whose primal regularisation was increased by the short-step guard
   std::vector<Int> guard_cols_;
 
-  // dinf / mu and pinf / mu when the regularisation scales last changed;
-  // negative until measured
+  // smallest dinf / mu and pinf / mu since the last reg+; negative until
+  // measured
   double ref_dinf_mu_ = -1.0;
   double ref_pinf_mu_ = -1.0;
 
@@ -313,9 +313,9 @@ class Solver {
 
   // While the primal (dual) regularisation is raised, dinf (pinf) can stall
   // while mu keeps decreasing, and the ipm converges to an infeasible point.
-  // If dinf / mu (pinf / mu) grew by more than kInfeasLagRatio since the
-  // regularisation scales last changed, and the infeasibility is above the
-  // tolerance, sigma is at least kInfeasLagSigmaMin. Return that floor, or 0.
+  // If dinf / mu (pinf / mu) is more than kInfeasLagRatio times its smallest
+  // value since the last reg+, and the infeasibility is above the tolerance,
+  // sigma is at least kInfeasLagSigmaMin. Return that floor, or 0.
   double sigmaInfeasLag();
 
   // ===================================================================================

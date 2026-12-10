@@ -1126,15 +1126,18 @@ double Solver::sigmaInfeasLag() {
   const double mu = it_->mu;
   if (!(mu > 0.0)) return 0.0;
 
-  // the reference is measured at the first iterate after a change of scales
-  if (ref_dinf_mu_ < 0.0) ref_dinf_mu_ = it_->dinf / mu;
-  if (ref_pinf_mu_ < 0.0) ref_pinf_mu_ = it_->pinf / mu;
+  // the reference is the smallest ratio since reg+, so that the iterate that
+  // caused reg+ does not set it
+  const double dinf_mu = it_->dinf / mu;
+  const double pinf_mu = it_->pinf / mu;
+  if (ref_dinf_mu_ < 0.0 || dinf_mu < ref_dinf_mu_) ref_dinf_mu_ = dinf_mu;
+  if (ref_pinf_mu_ < 0.0 || pinf_mu < ref_pinf_mu_) ref_pinf_mu_ = pinf_mu;
 
   const double tol = options_.feasibility_tol;
   const bool dual_lag = controls_.reg_p_scale > 1.0 && it_->dinf > tol &&
-                        it_->dinf / mu > kInfeasLagRatio * ref_dinf_mu_;
+                        dinf_mu > kInfeasLagRatio * ref_dinf_mu_;
   const bool primal_lag = controls_.reg_d_scale > 1.0 && it_->pinf > tol &&
-                          it_->pinf / mu > kInfeasLagRatio * ref_pinf_mu_;
+                          pinf_mu > kInfeasLagRatio * ref_pinf_mu_;
 
   return dual_lag || primal_lag ? kInfeasLagSigmaMin : 0.0;
 }
@@ -1504,10 +1507,8 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
       return false;
   }
 
-  // the infeasibility lag is measured from the new regularisation scales
-  if (record.action == RecoveryAction::kIncreaseReg ||
-      record.action == RecoveryAction::kDecreaseReg ||
-      record.action == RecoveryAction::kUndoDecreaseReg) {
+  // the infeasibility lag is measured from the last reg+
+  if (record.action == RecoveryAction::kIncreaseReg) {
     ref_dinf_mu_ = -1.0;
     ref_pinf_mu_ = -1.0;
   }
