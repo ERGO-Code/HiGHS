@@ -363,8 +363,7 @@ inline metalError_t sumPartials(MetalContext& context, NSUInteger groups, NSUInt
   const Df64* partials = static_cast<const Df64*>([context.partials() contents]);
   for (NSUInteger k = 0; k < count; k++) sums[k] = 0.0;
   for (NSUInteger g = 0; g < groups; g++)
-    for (NSUInteger k = 0; k < count; k++)
-      sums[k] += fromDf64(partials[g * count + k]);
+    for (NSUInteger k = 0; k < count; k++) sums[k] += fromDf64(partials[g * count + k]);
   return error;
 }
 
