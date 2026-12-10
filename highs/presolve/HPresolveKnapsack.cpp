@@ -352,7 +352,12 @@ bool gcdAllButOne(std::vector<int64_t>& weights, int64_t& b,
     if (remainderWeight > remainderCapacity) {
       newWeight = weights[candidate] - remainderWeight + gcd;
     } else {
-      if (numMaxWeight >= 1) return false;
+      // Don't allow GCD reduction if one-off candidate's weight to capacity
+      // ratio decreases (doesn't preserve LP dominance)
+      if (numMaxWeight >= 1 &&
+          (b / gcd) * remainderWeight >
+              (weights[candidate] / gcd) * remainderCapacity)
+        return false;
       newWeight = weights[candidate] - remainderWeight;
     }
     if (newWeight == 0 && numMaxWeight >= 1) return false;
@@ -622,6 +627,10 @@ bool tryNormaliseKnapsack(KnapsackRow& knapsack,
             knapsack.capacity >
         0)
       return false;
+    if (knapsack.capacity == newWeight && weight(numMaxWeightItems) == 1 &&
+        weight(stats.numNonZeros - 1) == 1) {
+      return true;
+    }
     changed = true;
     for (HighsInt i = 0; i != numMaxWeightItems; ++i) {
       knapsack.weightSum -= weight(i) - newWeight;
