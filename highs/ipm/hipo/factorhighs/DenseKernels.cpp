@@ -1,6 +1,7 @@
 #include "DenseKernels.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstring>
 
 #include "CallAndTimeBlas.h"
@@ -185,9 +186,10 @@ void DenseKernels::updateSchur(Int ncol, Int nrow, const double* P,
                                const double* R, double* Q) {
   if (schur_update_ == Update::kDots)
     updateByDots(ncol, nrow, jb_, P, R, Q);
-  else if (schur_update_ == Update::kAxpys)
+  else if (schur_update_ == Update::kAxpys) {
+    assert(jb_ <= 1 || (Int64)ncol * jb_ <= Pt_.size());
     updateByAxpys(ncol, nrow, jb_, P, R, Q, Pt_.data());
-  else
+  } else
     gemm(ncol, nrow, P, R, Q, kTimeFactoriseUpdateSchur);
 }
 

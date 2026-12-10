@@ -103,6 +103,7 @@ class ScratchBuffer {
   ScratchBuffer& operator=(const ScratchBuffer&) = delete;
 
   T* data() const { return data_; }
+  Int64 size() const { return bytes_ / (Int64)sizeof(T); }
   T& operator[](Int64 i) const { return data_[i]; }
 };
 
