@@ -69,6 +69,8 @@ metalStatus_t toStatus(metalError_t error) {
 metalStatus_t dot(metalBlasHandle_t handle, int n, const double* x,
                   const double* y, double* result) {
   MetalContext& context = MetalContext::get();
+  // The partials buffer is shared: hold the lock until it has been read
+  std::lock_guard<std::recursive_mutex> lock(context.mutex);
   *result = 0.0;
   if (n <= 0) return METAL_STATUS_SUCCESS;
   // The result is read on the host, so it cannot be part of a graph
@@ -340,14 +342,12 @@ metalStatus_t metalBlasDdot(metalBlasHandle_t handle, int n, const double* x,
                             int incx, const double* y, int incy,
                             double* result) {
   if (incx != 1 || incy != 1) return METAL_STATUS_NOT_SUPPORTED;
-  std::lock_guard<std::recursive_mutex> lock(MetalContext::get().mutex);
   return dot(handle, n, x, y, result);
 }
 
 metalStatus_t metalBlasDnrm2(metalBlasHandle_t handle, int n, const double* x,
                              int incx, double* result) {
   if (incx != 1) return METAL_STATUS_NOT_SUPPORTED;
-  std::lock_guard<std::recursive_mutex> lock(MetalContext::get().mutex);
   double sum_squares = 0.0;
   const metalStatus_t status = dot(handle, n, x, x, &sum_squares);
   *result = std::sqrt(std::max(0.0, sum_squares));
