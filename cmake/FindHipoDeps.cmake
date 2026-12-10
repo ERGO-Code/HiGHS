@@ -340,7 +340,7 @@ function(highs_configure_blas)
     set(USE_CMAKE_FIND_BLAS ON)
 
     if(BUILD_OPENBLAS)
-        set(_highs_openblas_version "0.3.30")
+        set(_highs_openblas_version "0.3.34")
 
         highs_build_openblas_clang_cl(${_highs_openblas_version} _highs_openblas_clang_cl)
         if(_highs_openblas_clang_cl)
@@ -370,6 +370,9 @@ function(highs_configure_blas)
 
         # Exclude components not used by HiGHS
         set(ONLY_CBLAS ON CACHE BOOL "" FORCE)
+        # Since 0.3.31 cblas_?gemm on ARM64/POWER/RISCV64 forwards to the Fortran
+        # ?gemv_, which ONLY_CBLAS leaves out unless NOFORTRAN skips f_check
+        set(NOFORTRAN ON CACHE BOOL "" FORCE)
         set(NO_LAPACK ON CACHE BOOL "" FORCE)
         set(NO_LAPACKE ON CACHE BOOL "" FORCE)
         set(NO_COMPLEX ON CACHE BOOL "" FORCE)
