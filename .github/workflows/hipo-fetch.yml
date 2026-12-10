@@ -249,6 +249,8 @@ jobs:
             libc6:armhf \
             libstdc++6:armhf
           sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf
+          # The arm64 runner CPU cannot execute 32-bit ARM, so tests run under qemu
+          sudo apt-get install -y qemu-user
 
       - name: Configure CMake
         working-directory: ${{github.workspace}}/build
@@ -256,36 +258,14 @@ jobs:
           export CC=arm-linux-gnueabihf-gcc
           export CXX=arm-linux-gnueabihf-g++
           cmake $GITHUB_WORKSPACE \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=arm \
+            -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-arm \
             -DALL_TESTS=${{ matrix.all_tests }}
 
       - name: Build
         working-directory: ${{github.workspace}}/build
-        run: |
-          cmake --build . --parallel
-          ls
-
-      - name: Debug armhf execution
-        working-directory: ${{github.workspace}}/build
-        run: |
-          set -x
-          uname -m
-          ls -l bin/highs
-          file bin/highs
-
-          echo "Checking interpreter:"
-          readelf -l bin/highs | grep interpreter || true
-
-          echo "Checking loader existence:"
-          ls -l /lib/ld-linux-armhf.so.3 || true
-
-          echo "Running highs:"
-          ./bin/highs --version
-          ./bin/highs $GITHUB_WORKSPACE/check/instances/afiro.mps
-
-      - name: Test executable
-        working-directory: ${{github.workspace}}/build
-        run: |
-          ./bin/highs $GITHUB_WORKSPACE/check/instances/afiro.mps
+        run: cmake --build . --parallel
 
       - name: Ctest
         working-directory: ${{github.workspace}}/build
