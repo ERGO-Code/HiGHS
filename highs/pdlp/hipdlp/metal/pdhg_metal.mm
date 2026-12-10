@@ -43,12 +43,20 @@ struct BlendArgs {
   int32_t k_offset;
   uint32_t n;
 };
+struct HalpernArgs {
+  uint32_t n;
+  Df64 rho;
+  Df64 one_minus_rho;
+  int32_t k_offset;
+  int32_t blend;
+};
 static_assert(sizeof(StepArgs) == 16, "StepArgs must match the kernels");
 static_assert(sizeof(AveragesArgs) == 16, "AveragesArgs must match the kernels");
 static_assert(sizeof(ScaleArgs) == 16, "ScaleArgs must match the kernels");
 static_assert(sizeof(CheckArgs) == 24, "CheckArgs must match the kernels");
 static_assert(sizeof(CountArgs) == 4, "CountArgs must match the kernels");
 static_assert(sizeof(BlendArgs) == 24, "BlendArgs must match the kernels");
+static_assert(sizeof(HalpernArgs) == 32, "HalpernArgs must match the kernels");
 
 uint32_t count(int n) { return static_cast<uint32_t>(n > 0 ? n : 0); }
 
@@ -173,9 +181,10 @@ void launchKernelHalpernPrimalMinor_wrapper(
     const double* d_dual_product, const double* d_objective,
     const double* d_var_lb, const double* d_var_ub, const double* d_step_size,
     int n, gpuStream_t stream) {
-  launchKernel("halpern_primal_minor", n, stream, CountArgs{count(n)},
-               d_current_primal, d_reflected_primal, d_dual_product,
-               d_objective, d_var_lb, d_var_ub, d_step_size);
+  const HalpernArgs a{count(n), Df64{0.0f, 0.0f}, Df64{0.0f, 0.0f}, 0, 0};
+  launchKernel("halpern_primal_minor", n, stream, a, d_current_primal,
+               d_reflected_primal, d_dual_product, d_objective, d_var_lb,
+               d_var_ub, d_step_size, static_cast<const double*>(nullptr), static_cast<const int*>(nullptr));
 }
 
 void launchKernelHalpernPrimalMajor_wrapper(
@@ -184,10 +193,10 @@ void launchKernelHalpernPrimalMajor_wrapper(
     const double* d_objective, const double* d_var_lb, const double* d_var_ub,
     const double* d_step_size, int n, double* d_dual_slack,
     gpuStream_t stream) {
-  launchKernel("halpern_primal_major", n, stream, CountArgs{count(n)},
-               d_current_primal, d_pdhg_primal, d_reflected_primal,
-               d_dual_product, d_objective, d_var_lb, d_var_ub, d_step_size,
-               d_dual_slack);
+  const HalpernArgs a{count(n), Df64{0.0f, 0.0f}, Df64{0.0f, 0.0f}, 0, 0};
+  launchKernel("halpern_primal_major", n, stream, a, d_current_primal,
+               d_pdhg_primal, d_reflected_primal, d_dual_product, d_objective,
+               d_var_lb, d_var_ub, d_step_size, d_dual_slack, static_cast<const double*>(nullptr), static_cast<const int*>(nullptr));
 }
 
 void launchKernelHalpernDualMinor_wrapper(const double* d_current_dual,
@@ -197,9 +206,10 @@ void launchKernelHalpernDualMinor_wrapper(const double* d_current_dual,
                                           const bool* d_is_equality,
                                           const double* d_step_size, int n,
                                           gpuStream_t stream) {
-  launchKernel("halpern_dual_minor", n, stream, CountArgs{count(n)},
-               d_current_dual, d_reflected_dual, d_primal_product, d_rhs,
-               d_is_equality, d_step_size);
+  const HalpernArgs a{count(n), Df64{0.0f, 0.0f}, Df64{0.0f, 0.0f}, 0, 0};
+  launchKernel("halpern_dual_minor", n, stream, a, d_current_dual,
+               d_reflected_dual, d_primal_product, d_rhs, d_is_equality,
+               d_step_size, static_cast<const double*>(nullptr), static_cast<const int*>(nullptr));
 }
 
 void launchKernelHalpernDualMajor_wrapper(
@@ -207,9 +217,10 @@ void launchKernelHalpernDualMajor_wrapper(
     const double* d_primal_product, const double* d_rhs,
     const bool* d_is_equality, const double* d_step_size, int n,
     gpuStream_t stream) {
-  launchKernel("halpern_dual_major", n, stream, CountArgs{count(n)},
-               d_current_dual, d_pdhg_dual, d_reflected_dual, d_primal_product,
-               d_rhs, d_is_equality, d_step_size);
+  const HalpernArgs a{count(n), Df64{0.0f, 0.0f}, Df64{0.0f, 0.0f}, 0, 0};
+  launchKernel("halpern_dual_major", n, stream, a, d_current_dual, d_pdhg_dual,
+               d_reflected_dual, d_primal_product, d_rhs, d_is_equality,
+               d_step_size, static_cast<const double*>(nullptr), static_cast<const int*>(nullptr));
 }
 
 void launchKernelHalpernBlend_wrapper(double* d_current,
@@ -225,3 +236,40 @@ void launchKernelHalpernBlend_wrapper(double* d_current,
 }
 
 }  // extern "C"
+
+// Fused Halpern half-steps: the anchor blend runs inside the kernel, so a
+// step is A^T y, one primal kernel, A x, one dual kernel (4 dispatches).
+void metalHalpernPrimalFused(bool major, double* current, double* pdhg,
+                             double* reflected, const double* dual_product,
+                             const double* objective, const double* var_lb,
+                             const double* var_ub, const double* step_size,
+                             double* dual_slack, const double* anchor,
+                             const int* halpern_iteration, int k_offset,
+                             double rho, int n, gpuStream_t stream) {
+  const HalpernArgs a{count(n), toDf64(rho), toDf64(1.0 - rho), k_offset, 1};
+  if (major)
+    launchKernel("halpern_primal_major", n, stream, a, current, pdhg,
+                 reflected, dual_product, objective, var_lb, var_ub, step_size,
+                 dual_slack, anchor, halpern_iteration);
+  else
+    launchKernel("halpern_primal_minor", n, stream, a, current, reflected,
+                 dual_product, objective, var_lb, var_ub, step_size, anchor,
+                 halpern_iteration);
+}
+
+void metalHalpernDualFused(bool major, double* current, double* pdhg,
+                           double* reflected, const double* primal_product,
+                           const double* rhs, const bool* is_equality,
+                           const double* step_size, const double* anchor,
+                           const int* halpern_iteration, int k_offset,
+                           double rho, int n, gpuStream_t stream) {
+  const HalpernArgs a{count(n), toDf64(rho), toDf64(1.0 - rho), k_offset, 1};
+  if (major)
+    launchKernel("halpern_dual_major", n, stream, a, current, pdhg, reflected,
+                 primal_product, rhs, is_equality, step_size, anchor,
+                 halpern_iteration);
+  else
+    launchKernel("halpern_dual_minor", n, stream, a, current, reflected,
+                 primal_product, rhs, is_equality, step_size, anchor,
+                 halpern_iteration);
+}

@@ -1107,6 +1107,24 @@ void PDLPSolver::prepareNextIteration() {
 void PDLPSolver::performHalpernPdhgStepGpu(bool is_major, int k_offset) {
   linalgGpuATy(d_y_current_, d_aty_current_);
 
+#ifdef USE_METAL
+  // The anchor blend is fused into the half-step kernels (same index: the
+  // blend reads current before the step overwrites it), so a step is
+  // A^T y, one primal kernel, A x, one dual kernel: 4 dispatches.
+  metalHalpernPrimalFused(is_major, d_x_current_, d_pdhg_primal_, d_x_next_,
+                          d_aty_current_, d_col_cost_, d_col_lower_,
+                          d_col_upper_, d_primal_step_size_, d_dSlackPos_,
+                          d_x_anchor_, d_halpern_iteration_, k_offset,
+                          params_.halpern_gamma, a_num_cols_, gpu_stream_);
+  linalgGpuAx(d_x_next_, d_ax_next_);
+  metalHalpernDualFused(is_major, d_y_current_, d_pdhg_dual_, d_y_next_,
+                        d_ax_next_, d_row_lower_, d_is_equality_row_,
+                        d_dual_step_size_, d_y_anchor_, d_halpern_iteration_,
+                        k_offset, params_.halpern_gamma, a_num_rows_,
+                        gpu_stream_);
+  return;
+#endif
+
   if (is_major) {
     launchKernelHalpernPrimalMajor_wrapper(
         d_x_current_, d_pdhg_primal_, d_x_next_ /*reflected*/,

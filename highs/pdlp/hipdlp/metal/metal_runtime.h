@@ -155,3 +155,20 @@ metalStatus_t metalSparseSpMV(metalSparseHandle_t handle,
                               metalDataType_t compute_type, metalSpMVAlg_t alg,
                               void* buffer);
 const char* metalSparseGetErrorString(metalStatus_t status);
+
+// Halpern half-steps with the anchor blend fused in (blend = 1 in the
+// kernels), so one PDHG iteration is A^T y, one n-kernel, A x, one m-kernel:
+// 4 dispatches instead of 6. Defined in pdhg_metal.mm.
+void metalHalpernPrimalFused(bool major, double* current, double* pdhg,
+                             double* reflected, const double* dual_product,
+                             const double* objective, const double* var_lb,
+                             const double* var_ub, const double* step_size,
+                             double* dual_slack, const double* anchor,
+                             const int* halpern_iteration, int k_offset,
+                             double rho, int n, metalStream_t stream);
+void metalHalpernDualFused(bool major, double* current, double* pdhg,
+                           double* reflected, const double* primal_product,
+                           const double* rhs, const bool* is_equality,
+                           const double* step_size, const double* anchor,
+                           const int* halpern_iteration, int k_offset,
+                           double rho, int n, metalStream_t stream);

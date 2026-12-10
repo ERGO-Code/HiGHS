@@ -312,6 +312,9 @@ struct SpmvArgs {
   uint n_rows;  // Rows in the list
 };
 
+// Graded unroll: four independent df64 accumulators, so the dependency
+// chain through df_fma (several dependent float ops each) is broken into
+// four parallel chains; the row loop is unrolled by 4 for the tail.
 kernel void spmv_csr_short_rows(device const idx_t* row_ptr [[buffer(0)]],
                                 device const idx_t* col_ind [[buffer(1)]],
                                 device const df64* values [[buffer(2)]],
@@ -322,13 +325,22 @@ kernel void spmv_csr_short_rows(device const idx_t* row_ptr [[buffer(0)]],
                                 uint gid [[thread_position_in_grid]]) {
   if (gid >= a.n_rows) return;
   const uint row = rows[gid];
-  df64 sum = df64(0.0f);
+  df64 s0 = df64(0.0f), s1 = s0, s2 = s0, s3 = s0;
   const idx_t end = row_ptr[row + 1];
-  for (idx_t k = row_ptr[row]; k < end; k++)
-    sum = df_fma(values[k], ld(x, uint(col_ind[k])), sum);
-  st(y, row, sum);
+  idx_t k = row_ptr[row];
+  for (; k + 4 <= end; k += 4) {
+    s0 = df_fma(values[k], ld(x, uint(col_ind[k])), s0);
+    s1 = df_fma(values[k + 1], ld(x, uint(col_ind[k + 1])), s1);
+    s2 = df_fma(values[k + 2], ld(x, uint(col_ind[k + 2])), s2);
+    s3 = df_fma(values[k + 3], ld(x, uint(col_ind[k + 3])), s3);
+  }
+  for (; k < end; k++) s0 = df_fma(values[k], ld(x, uint(col_ind[k])), s0);
+  st(y, row, df_add(df_add(s0, s1), df_add(s2, s3)));
 }
 
+// The warp kernel is graded 128/64/32/tail: each lane keeps four independent
+// accumulators covering 128 nonzeros per iteration, so long rows do not
+// serialize on one df_fma chain.
 kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
                                device const idx_t* col_ind [[buffer(1)]],
                                device const df64* values [[buffer(2)]],
@@ -343,11 +355,33 @@ kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
   // A whole SIMD-group shares the row, so it leaves or stays together
   if (slot >= a.n_rows) return;
   const uint row = rows[slot];
-  df64 sum = df64(0.0f);
-  const idx_t end = row_ptr[row + 1];
-  for (idx_t k = row_ptr[row] + idx_t(lane); k < end; k += idx_t(simd_width))
-    sum = df_fma(values[k], ld(x, uint(col_ind[k])), sum);
-  sum = simd_df_sum(sum, simd_width);
+  idx_t k = row_ptr[row];
+  idx_t len = row_ptr[row + 1] - k;
+  const idx_t l = idx_t(lane);
+  df64 a0 = df64(0.0f), a1 = a0, a2 = a0, a3 = a0;
+  for (; len >= 128; k += 128, len -= 128) {
+    const idx_t b0 = k + l, b1 = b0 + 32, b2 = b0 + 64, b3 = b0 + 96;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    a1 = df_fma(values[b1], ld(x, uint(col_ind[b1])), a1);
+    a2 = df_fma(values[b2], ld(x, uint(col_ind[b2])), a2);
+    a3 = df_fma(values[b3], ld(x, uint(col_ind[b3])), a3);
+  }
+  if (len >= 64) {
+    const idx_t b0 = k + l, b1 = b0 + 32;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    a1 = df_fma(values[b1], ld(x, uint(col_ind[b1])), a1);
+    k += 64; len -= 64;
+  }
+  if (len >= 32) {
+    const idx_t b0 = k + l;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    k += 32; len -= 32;
+  }
+  if (l < len) {
+    const idx_t b0 = k + l;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+  }
+  const df64 sum = simd_df_sum(df_add(df_add(a0, a1), df_add(a2, a3)), simd_width);
   if (lane == 0) st(y, row, sum);
 }
 
@@ -507,6 +541,27 @@ struct CountArgs {
   uint n;
 };
 
+// HalpernArgs extends CountArgs with the blend inputs, so the anchor blend
+// can be fused into the primal/dual half-steps (one launch per half-step
+// instead of a separate halpern_blend pass over both vectors).
+struct HalpernArgs {
+  uint n;
+  df64 rho;
+  df64 one_minus_rho;
+  int k_offset;
+  int blend;  // 1: also write current = blend(cur, reflected, anchor)
+};
+
+// current = w * (rho * reflected + (1 - rho) * current) + (1 - w) * anchor
+// with w = k / (k + 1)
+inline df64 halpern_blend_df(df64 cur, df64 refl, df64 anchor, int k,
+                             df64 rho, df64 one_minus_rho) {
+  const df64 w = df_div(df_from_int(k), df_from_int(k + 1));
+  const df64 blended = df_add(df_mul(rho, refl), df_mul(one_minus_rho, cur));
+  return df_add(df_mul(w, blended),
+                df_mul(df_sub(df64(1.0f, 0.0f), w), anchor));
+}
+
 inline df64 halpern_primal_temp(device const ulong* current,
                                 device const ulong* dual_product,
                                 device const ulong* objective, df64 step,
@@ -515,24 +570,33 @@ inline df64 halpern_primal_temp(device const ulong* current,
                 ld(current, i));
 }
 
-kernel void halpern_primal_minor(device const ulong* current [[buffer(0)]],
+kernel void halpern_primal_minor(device ulong* current [[buffer(0)]],
                                  device ulong* reflected [[buffer(1)]],
                                  device const ulong* dual_product [[buffer(2)]],
                                  device const ulong* objective [[buffer(3)]],
                                  device const ulong* var_lb [[buffer(4)]],
                                  device const ulong* var_ub [[buffer(5)]],
                                  device const ulong* step_size [[buffer(6)]],
-                                 constant CountArgs& a [[buffer(7)]],
+                                 device const ulong* anchor [[buffer(7)]],
+                                 device const int* halpern_iteration [[buffer(8)]],
+                                 constant HalpernArgs& a [[buffer(9)]],
                                  uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
   const df64 step = ld(step_size, 0);
+  const df64 cur = ld(current, i);
   const df64 temp =
       halpern_primal_temp(current, dual_product, objective, step, i);
   const df64 proj = df_max(ld(var_lb, i), df_min(temp, ld(var_ub, i)));
-  st(reflected, i, df_fma(df64(2.0f, 0.0f), proj, -ld(current, i)));
+  const df64 refl = df_fma(df64(2.0f, 0.0f), proj, -cur);
+  st(reflected, i, refl);
+  if (a.blend)
+    st(current, i,
+       halpern_blend_df(cur, refl, ld(anchor, i),
+                        halpern_iteration[0] + a.k_offset, a.rho,
+                        a.one_minus_rho));
 }
 
-kernel void halpern_primal_major(device const ulong* current [[buffer(0)]],
+kernel void halpern_primal_major(device ulong* current [[buffer(0)]],
                                  device ulong* pdhg [[buffer(1)]],
                                  device ulong* reflected [[buffer(2)]],
                                  device const ulong* dual_product [[buffer(3)]],
@@ -541,17 +605,26 @@ kernel void halpern_primal_major(device const ulong* current [[buffer(0)]],
                                  device const ulong* var_ub [[buffer(6)]],
                                  device const ulong* step_size [[buffer(7)]],
                                  device ulong* dual_slack [[buffer(8)]],
-                                 constant CountArgs& a [[buffer(9)]],
+                                 device const ulong* anchor [[buffer(9)]],
+                                 device const int* halpern_iteration [[buffer(10)]],
+                                 constant HalpernArgs& a [[buffer(11)]],
                                  uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
   const df64 step = ld(step_size, 0);
   const df64 inv_step = df_div(df64(1.0f, 0.0f), step);
+  const df64 cur = ld(current, i);
   const df64 temp =
       halpern_primal_temp(current, dual_product, objective, step, i);
   const df64 proj = df_max(ld(var_lb, i), df_min(temp, ld(var_ub, i)));
   st(pdhg, i, proj);
   st(dual_slack, i, df_mul(df_sub(proj, temp), inv_step));
-  st(reflected, i, df_fma(df64(2.0f, 0.0f), proj, -ld(current, i)));
+  const df64 refl = df_fma(df64(2.0f, 0.0f), proj, -cur);
+  st(reflected, i, refl);
+  if (a.blend)
+    st(current, i,
+       halpern_blend_df(cur, refl, ld(anchor, i),
+                        halpern_iteration[0] + a.k_offset, a.rho,
+                        a.one_minus_rho));
 }
 
 inline df64 halpern_dual_pdhg(device const ulong* current,
@@ -564,34 +637,52 @@ inline df64 halpern_dual_pdhg(device const ulong* current,
   return is_equality[i] ? update : df_max(df64(0.0f), update);
 }
 
-kernel void halpern_dual_minor(device const ulong* current [[buffer(0)]],
+kernel void halpern_dual_minor(device ulong* current [[buffer(0)]],
                                device ulong* reflected [[buffer(1)]],
                                device const ulong* primal_product [[buffer(2)]],
                                device const ulong* rhs [[buffer(3)]],
                                device const uchar* is_equality [[buffer(4)]],
                                device const ulong* step_size [[buffer(5)]],
-                               constant CountArgs& a [[buffer(6)]],
+                               device const ulong* anchor [[buffer(6)]],
+                               device const int* halpern_iteration [[buffer(7)]],
+                               constant HalpernArgs& a [[buffer(8)]],
                                uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
+  const df64 cur = ld(current, i);
   const df64 pdhg = halpern_dual_pdhg(current, primal_product, rhs,
                                       is_equality, ld(step_size, 0), i);
-  st(reflected, i, df_fma(df64(2.0f, 0.0f), pdhg, -ld(current, i)));
+  const df64 refl = df_fma(df64(2.0f, 0.0f), pdhg, -cur);
+  st(reflected, i, refl);
+  if (a.blend)
+    st(current, i,
+       halpern_blend_df(cur, refl, ld(anchor, i),
+                        halpern_iteration[0] + a.k_offset, a.rho,
+                        a.one_minus_rho));
 }
 
-kernel void halpern_dual_major(device const ulong* current [[buffer(0)]],
+kernel void halpern_dual_major(device ulong* current [[buffer(0)]],
                                device ulong* pdhg_out [[buffer(1)]],
                                device ulong* reflected [[buffer(2)]],
                                device const ulong* primal_product [[buffer(3)]],
                                device const ulong* rhs [[buffer(4)]],
                                device const uchar* is_equality [[buffer(5)]],
                                device const ulong* step_size [[buffer(6)]],
-                               constant CountArgs& a [[buffer(7)]],
+                               device const ulong* anchor [[buffer(7)]],
+                               device const int* halpern_iteration [[buffer(8)]],
+                               constant HalpernArgs& a [[buffer(9)]],
                                uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
+  const df64 cur = ld(current, i);
   const df64 pdhg = halpern_dual_pdhg(current, primal_product, rhs,
                                       is_equality, ld(step_size, 0), i);
   st(pdhg_out, i, pdhg);
-  st(reflected, i, df_fma(df64(2.0f, 0.0f), pdhg, -ld(current, i)));
+  const df64 refl = df_fma(df64(2.0f, 0.0f), pdhg, -cur);
+  st(reflected, i, refl);
+  if (a.blend)
+    st(current, i,
+       halpern_blend_df(cur, refl, ld(anchor, i),
+                        halpern_iteration[0] + a.k_offset, a.rho,
+                        a.one_minus_rho));
 }
 
 struct BlendArgs {
