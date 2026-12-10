@@ -231,25 +231,18 @@ if (HIPDLP_HIP)
 endif()
 
 # HiPDLP on the Apple GPU through Metal (highs/pdlp/metal/), Apple only and
-# mutually exclusive with the CUDA and HIP builds. METAL_GPU is AUTO, ON or
-# OFF. AUTO (the default) builds it on Apple with FAST_BUILD and neither
-# CUDA nor HIP requested; ON requires those and fails otherwise. On a Mac
-# whose Metal finds no GPU, HiPDLP reports "no device" and returns an error.
-# Two more conditions come from CI: HIGHSINT64=ON builds get the CPU HiPDLP
-# (the shim asserts a 32-bit HighsInt), and so does a non-Clang toolchain --
-# the macOS gcc job's g++ cannot compile Objective-C++ at all (-fobjc-arc is
-# unknown to it).
-set(METAL_GPU "AUTO" CACHE STRING "Build HiPDLP with Apple Metal: AUTO, ON or OFF")
-set_property(CACHE METAL_GPU PROPERTY STRINGS AUTO ON OFF)
-string(TOUPPER "${METAL_GPU}" METAL_GPU_MODE)
+# mutually exclusive with the CUDA and HIP builds. Metal is opt-in: METAL_GPU
+# is ON or OFF and defaults to OFF, so a plain Mac build keeps the CPU HiPDLP.
+# ON requires an Apple platform, FAST_BUILD, no CUDA/HIP backend, a 32-bit
+# HighsInt (the shim asserts it), a Clang toolchain (the shim is Objective-C++
+# and g++ does not know -fobjc-arc) and CMake >= 3.16 (enable_language(OBJCXX)).
+# On a Mac whose Metal finds no GPU, HiPDLP reports "no device" and returns
+# an error; there is no CPU fallback inside a Metal build.
+set(METAL_GPU "OFF" CACHE STRING "Build HiPDLP with Apple Metal: ON or OFF")
+set_property(CACHE METAL_GPU PROPERTY STRINGS ON OFF)
+string(TOUPPER "${METAL_GPU}" METAL_GPU)
 set(METALDLP_GPU OFF)
-if (METAL_GPU_MODE STREQUAL "AUTO")
-  if (APPLE AND FAST_BUILD AND NOT CUPDLP_GPU AND NOT HIPDLP_GPU
-      AND NOT HIGHSINT64
-      AND CMAKE_CXX_COMPILER_ID MATCHES "AppleClang|Clang")
-    set(METALDLP_GPU ON)
-  endif()
-elseif (METAL_GPU)
+if (METAL_GPU STREQUAL "ON")
   if (NOT APPLE)
     message(FATAL_ERROR "METAL_GPU=ON needs an Apple platform")
   endif()
@@ -265,8 +258,13 @@ elseif (METAL_GPU)
   if (NOT CMAKE_CXX_COMPILER_ID MATCHES "AppleClang|Clang")
     message(FATAL_ERROR "METAL_GPU=ON needs Clang: the shim is Objective-C++ (-fobjc-arc)")
   endif()
+  if (CMAKE_VERSION VERSION_LESS "3.16.0")
+    message(FATAL_ERROR "METAL_GPU=ON needs CMake >= 3.16 (enable_language(OBJCXX))")
+  endif()
   set(METALDLP_GPU ON)
-endif()
+elseif (NOT METAL_GPU STREQUAL "OFF")
+  message(FATAL_ERROR "METAL_GPU must be ON or OFF, got '${METAL_GPU}'")
+endif()  # an unknown value such as METAL_GPU=foo fails loudly, not silently
 message(STATUS "Build HiPDLP with Metal: ${METALDLP_GPU} (METAL_GPU=${METAL_GPU})")
 
 if(CUPDLP_GPU AND CMAKE_VERSION VERSION_LESS "3.25.0")
@@ -783,10 +781,6 @@ endif()
 if(NOT BUILD_SHARED_LIBS)
   if(FAST_BUILD AND NOT BUILD_SHARED_EXTRAS_LIB)
     set(HIGHS_PC_LIBS_PRIVATE "-lhighs_extras")
-  endif()
-  # a static highs with Metal HiPDLP needs its frameworks
-  if(METALDLP_GPU)
-    string(APPEND HIGHS_PC_LIBS_PRIVATE " -framework Metal -framework Foundation")
   endif()
   if(ZLIB AND ZLIB_FOUND)
     if(APPLE)

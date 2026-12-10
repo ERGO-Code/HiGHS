@@ -2711,18 +2711,6 @@ void PDLPSolver::setupGpu() {
 }
 
 void PDLPSolver::cleanupGpu() {
-#ifdef USE_METAL
-  {
-    double gpu_seconds = 0;
-    long command_buffers = 0, dispatches = 0;
-    metalStats(&gpu_seconds, &command_buffers, &dispatches);
-    char line[160];
-    snprintf(line, sizeof(line),
-             "Metal: GPU busy %.4f s over %ld command buffers, %ld dispatches",
-             gpu_seconds, command_buffers, dispatches);
-    logger_.info(line);
-  }
-#endif
   if (gpu_stream_) GPU_CHECK(gpuStreamDestroy(gpu_stream_));
   if (cusparse_handle_) GPU_SPARSE_CHECK(gpuSparseDestroy(cusparse_handle_));
   if (cublas_handle_) GPU_BLAS_CHECK(gpuBlasDestroy(cublas_handle_));

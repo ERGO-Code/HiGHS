@@ -10,11 +10,19 @@
 //     double is held as a double-float (float2 hi+lo, ~48 mantissa bits, same
 //     8 bytes), see metal_linalg.mm. The conversion happens in gpuMemcpy and
 //     is chosen from the host pointer's static type (double <-> df64, every
-//     other type is copied raw), which is why metalMemcpy is a template.
+//     other type is copied raw), which is why metalMemcpy is a template. A
+//     struct containing doubles must be copied field by field, as pdhg.cc
+//     does for its step parameters: a raw copy would write double bits into
+//     float-pair storage.
+//   - Range: the float exponent bounds df64 squared sums at ~1.8e19, and
+//     values below ~1e-30 lose their low word.
 //   - Memory: MTLResourceStorageModeShared buffers; the device pointer is the
 //     buffer's CPU address, so host copies are plain memcpy after a flush.
 //   - Stream: one serial compute encoder on one command buffer; anything that
 //     reads results on the host commits and waits (metalSynchronize).
+//   - One solve per process: the context is process-wide, so a second
+//     concurrent HiPDLP solve fails in gpuStreamCreate (metalSolverAcquire)
+//     instead of interleaving dispatches.
 
 #include <cstddef>
 #include <cstdint>
@@ -60,21 +68,11 @@ metalError_t metalMemcpy(D* dst, const S* src, size_t bytes, int kind) {
       (kind == metalMemcpyDeviceToHost && std::is_same<HostD, double>::value);
   return metalMemcpyBytes((void*)dst, (const void*)src, bytes, kind, df64);
 }
-// Accumulated MTLCommandBuffer GPUEndTime - GPUStartTime, and counts.
-void metalStats(double* gpu_seconds, long* command_buffers, long* dispatches);
-
-// A recorded table of one PDHG interval's dispatches, Metal's equivalent of
-// the CUDA graph pdhg.cu captures: BEGIN, run the interval plainly (that
-// records it, it does not execute it), END, then EXECUTE once per outer
-// iteration. Recording bakes pipelines, buffer bindings and argument bytes,
-// so only constants may be passed as kernels' scalar arguments, and an
-// allocation or free makes the table stale: EXECUTE then returns false and the
-// caller records again. BEGIN returns false when the device cannot do it, and
-// END returns false when the interval recorded too many commands; either way
-// the caller runs the interval plainly.
-bool metalIcbBegin(int max_commands);
-bool metalIcbEnd();
-bool metalIcbExecute();
+// One solve per process: the context (device, queue, command buffer, buffer
+// map) is shared, so a second concurrent HiPDLP solve would interleave its
+// dispatches. gpuStreamCreate/gpuStreamDestroy map onto these.
+metalError_t metalSolverAcquire();
+metalError_t metalSolverRelease();
 
 // BLAS subset (unit stride only; scalars are host pointers, as in cuBLAS)
 metalError_t metalDaxpy(metalHandle_t, int n, const double* alpha,

@@ -14,7 +14,8 @@
 //      SpMV kernels spmv_tpr4_list_df and spmv_warp_list_df were tuned on an
 //      Apple M3. Both gain inf-safe add/mul here: HiGHS bounds are +-inf,
 //      and an inf hi word would otherwise turn the lo word, then the value,
-//      into NaN.
+//      into NaN. Range: the float exponent bounds df64 squared sums at
+//      ~1.8e19, and values below ~1e-30 lose their lo word.
 //   2. SpMV dispatch: rows of length <= 32 go to the thread-per-row kernel
 //      (four df accumulators), longer rows to the simdgroup-per-row kernel;
 //      either list may be empty, so the same pair covers "all short", "all
@@ -27,8 +28,8 @@
 //      reassociates the error-free transforms away and leaves fp32 accuracy.
 //   5. One process-wide context (device, queue, one open command buffer):
 //      the shim is not reentrant, so one HiPDLP solve may run at a time per
-//      process. Two Highs objects solving with solver=hipdlp on two threads
-//      at once would interleave their dispatches.
+//      process; a second concurrent solve fails in gpuStreamCreate instead
+//      of interleaving dispatches.
 //   6. Errors: a failed command buffer sets a sticky error that every later
 //      copy, reduction and synchronize returns (GPU_CHECK then stops, as on
 //      CUDA); a kernel library that fails to compile leaves the context
@@ -37,6 +38,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -45,11 +47,6 @@
 #include <vector>
 
 #include "HConfig.h"
-// The indirect command buffer replay (metalIcb*) is compiled in by default;
-// define HIGHERS_METAL_ICB=0 to build the pipelines without ICB support.
-#ifndef HIGHERS_METAL_ICB
-#define HIGHERS_METAL_ICB 1
-#endif
 #include "util/HighsInt.h"
 #include "pdlp/hipdlp/pdhg_kernels.hpp"
 #include "pdlp/metal/metal_linalg.h"
@@ -295,14 +292,7 @@ inline df halpern_blend(df cur, df refl, df anchor, int k, df rho) {
   df blended = df_add(df_mul(rho, refl), df_mul(df_sub(one, rho), cur));
   return df_add(df_mul(w, blended), df_mul(df_sub(one, w), anchor));
 }
-kernel void halpern_blend_k(device df* cur, device const df* refl, device const df* anchor,
-                            device const int* hit, constant HalpArgs& a,
-                            uint i [[thread_position_in_grid]]) {
-  if (i >= (uint)a.n) return;
-  cur[i] = halpern_blend(cur[i], refl[i], anchor[i], hit[0] + a.k_offset, a.rho);
-}
-
-// kernelHalpernPrimal{Minor,Major}, optionally with the blend fused in
+// kernelHalpernPrimal{Minor,Major}, with the anchor blend fused in
 kernel void halpern_primal(device df* cur, device df* pdhg, device df* refl,
                            device const df* dp, device const df* c, device const df* lb,
                            device const df* ub, device const df* step, device df* slack,
@@ -366,27 +356,6 @@ struct Ctx {
   NSMutableDictionary<NSString*, id<MTLComputePipelineState>>* pso = nil;
   std::map<uintptr_t, id<MTLBuffer>> allocs;
   metalError_t last_error = 0;
-  double gpu_seconds = 0;
-  long command_buffers = 0;
-  long dispatches = 0;
-  // Recorded table of one interval's dispatches, Metal's counterpart of
-  // the CUDA graph in pdhg.cu. Recording bakes each command's pipeline,
-  // buffers and argument bytes, so a table is valid only while those stay put:
-  // alloc_gen counts device allocations, and a table recorded at another
-  // generation is stale and must be recorded again.
-  id<MTLIndirectCommandBuffer> icb = nil;
-  id<MTLBuffer> icb_argbuf = nil;  // one slot per recorded command
-  // Every buffer the table binds, argbuf included: an executed table's
-  // resources are neither made resident nor hazard-tracked by the encoder
-  // unless declared with useResources before executeCommandsInBuffer.
-  std::vector<id<MTLResource>> icb_resources;
-  int icb_capacity = 0;
-  int icb_commands = 0;
-  bool icb_recording = false;
-  bool icb_ready = false;
-  bool icb_overflow = false;
-  unsigned long alloc_gen = 0;
-  unsigned long icb_gen = 0;
 };
 
 Ctx* makeCtx() {
@@ -426,7 +395,8 @@ Ctx* makeCtx() {
     // The reductions and the warp SpMV assume a SIMD group of exactly
     // kSimdWidth lanes (shuffle offsets 16..1, gid / 32, sh[32]). Apple
     // GPUs have it; another width would give wrong sums with no error, so
-    // such a device is reported as "no device" and HiPDLP runs on the CPU.
+    // such a device is reported as "no device" and solver=hipdlp returns
+    // kError (a Metal build has no CPU fallback).
     {
       const NSUInteger kSimdWidth = 32;
       id<MTLFunction> f = [c->lib newFunctionWithName:@"dot_partial_df"];
@@ -463,22 +433,15 @@ id<MTLComputePipelineState> pipeline(const char* name) {
   NSError* err = nil;
   id<MTLFunction> f = [c.lib newFunctionWithName:key];
   if (f) {
-    // supportIndirectCommandBuffers is what lets a recorded ICB table replay
-    // this kernel; recording a pipeline built without it crashes the driver
-    // inside setComputePipelineState, with no error code.
-    MTLComputePipelineDescriptor* d = [MTLComputePipelineDescriptor new];
-    d.computeFunction = f;
-#if HIGHERS_METAL_ICB
-    if (@available(macOS 11.0, *)) d.supportIndirectCommandBuffers = YES;
-#endif
-    p = [c.dev newComputePipelineStateWithDescriptor:d
-                                          options:0
-                                       reflection:nil
-                                            error:&err];
+    p = [c.dev newComputePipelineStateWithFunction:f error:&err];
   }
   if (!p) {
+    // Library code must not exit(): record the sticky error, which every
+    // later copy, reduction and synchronize returns, so the solve stops
+    // with kError at the next GPU_CHECK instead of killing the host process.
     fprintf(stderr, "Metal: no pipeline for kernel %s\n", name);
-    exit(EXIT_FAILURE);
+    c.last_error = 1;
+    return nil;
   }
   c.pso[key] = p;
   return p;
@@ -502,8 +465,12 @@ void bufferOf(const void* ptr, id<MTLBuffer>* buf, NSUInteger* offset) {
       return;
     }
   }
+  // Not a device pointer: bind the dummy buffer and set the sticky error,
+  // which the next GPU_CHECK observes; exiting would kill the host process.
   fprintf(stderr, "Metal: %p is not a device pointer\n", ptr);
-  exit(EXIT_FAILURE);
+  c.last_error = 1;
+  *buf = c.dummy;
+  *offset = 0;
 }
 
 void flush() {
@@ -520,110 +487,39 @@ void flush() {
               c.cb.error.localizedDescription.UTF8String);
       c.last_error = 1;
     }
-    c.gpu_seconds += c.cb.GPUEndTime - c.cb.GPUStartTime;
-    c.command_buffers++;
     c.enc = nil;
     c.cb = nil;
   }
 }
 
-// Remember a buffer the recorded table binds, once (the table binds a few
-// dozen distinct buffers, so a linear scan is cheap).
-void noteIcbResource(Ctx& c, id<MTLBuffer> b) {
-  for (id<MTLResource> r : c.icb_resources)
-    if (r == b) return;
-  c.icb_resources.push_back(b);
-}
-
-// Append one dispatch to the recording table. An indirect
-// compute command has no setBytes, so the argument bytes go into a 32-byte
-// slot of icb_argbuf, bound after the kernel's own buffers.
-void recordCommand(const char* name, size_t threads,
-                   std::initializer_list<const void*> bufs, const void* args,
-                   size_t arg_bytes, size_t tg) {
-  Ctx& c = ctx();
-  if (c.icb_commands >= c.icb_capacity) {
-    c.icb_overflow = true;
-    return;
-  }
-  id<MTLIndirectComputeCommand> cmd =
-      [c.icb indirectComputeCommandAtIndex:(NSUInteger)c.icb_commands];
-  if (!cmd) {
-    c.icb_overflow = true;
-    return;
-  }
-  [cmd setComputePipelineState:pipeline(name)];
-  NSUInteger index = 0;
-  for (const void* p : bufs) {
-    id<MTLBuffer> b;
-    NSUInteger off;
-    bufferOf(p, &b, &off);
-    noteIcbResource(c, b);
-    [cmd setKernelBuffer:b offset:off atIndex:index++];
-  }
-  if (arg_bytes) {
-    // All argument structs live in one backing buffer, one 32-byte slot per
-    // command, so the table references a single extra resource however long
-    // the interval is (a table of ~100 commands with one buffer per command
-    // diverges: the driver keeps only a bounded set of referenced resources).
-    const NSUInteger slot = 32;
-    if (c.icb_argbuf == nil || c.icb_argbuf.length < (NSUInteger)c.icb_capacity * slot) {
-      c.icb_argbuf = [c.dev newBufferWithLength:(NSUInteger)c.icb_capacity * slot
-                                        options:MTLResourceStorageModeShared];
-    }
-    if (c.icb_argbuf == nil || arg_bytes > slot) {
-      c.icb_overflow = true;
-      return;
-    }
-    noteIcbResource(c, c.icb_argbuf);
-    memcpy((char*)c.icb_argbuf.contents + (NSUInteger)c.icb_commands * slot, args,
-           arg_bytes);
-    [cmd setKernelBuffer:c.icb_argbuf
-                  offset:(NSUInteger)c.icb_commands * slot
-                 atIndex:index];
-  }
-  [cmd concurrentDispatchThreadgroups:MTLSizeMake((threads + tg - 1) / tg, 1, 1)
-                threadsPerThreadgroup:MTLSizeMake(tg, 1, 1)];
-  // Dependent dispatches need the barrier; without it the table has no
-  // ordering at all (results diverge without it).
-  if ([cmd respondsToSelector:@selector(setBarrier)]) [cmd setBarrier];
-  c.icb_commands++;
-}
-
 // Encode one dispatch of `threads` threads (rounded up to whole threadgroups
 // of `tg`) with the given buffers at indices 0.. and the argument struct after
 // them. The encoder is serial, so each dispatch sees the previous one's writes.
-// While a table is being recorded the dispatch is recorded, not executed.
 void launch(const char* name, size_t threads, std::initializer_list<const void*> bufs,
             const void* args, size_t arg_bytes, size_t tg = 256) {
   if (threads == 0) return;
   Ctx& c = ctx();
-  if (c.icb_recording) {
-    @autoreleasepool {
-      recordCommand(name, threads, bufs, args, arg_bytes, tg);
-    }
-    return;
-  }
   // One pool per dispatch: the command buffer, encoder (both kept alive by
   // the strong Ctx members) and key strings are autoreleased, and a long
   // solve encodes millions of dispatches.
   @autoreleasepool {
+    id<MTLComputePipelineState> p = pipeline(name);
+    if (!p) return;  // sticky error set: the solve stops at the next GPU_CHECK
     if (!c.cb) {
       c.cb = [c.queue commandBufferWithUnretainedReferences];
       c.enc = [c.cb computeCommandEncoder];
     }
-    [c.enc setComputePipelineState:pipeline(name)];
+    [c.enc setComputePipelineState:p];
     NSUInteger index = 0;
-    for (const void* p : bufs) {
+    for (const void* ptr : bufs) {
       id<MTLBuffer> b;
       NSUInteger off;
-      bufferOf(p, &b, &off);
+      bufferOf(ptr, &b, &off);
       [c.enc setBuffer:b offset:off atIndex:index++];
     }
     [c.enc setBytes:args length:arg_bytes atIndex:index];
     [c.enc dispatchThreadgroups:MTLSizeMake((threads + tg - 1) / tg, 1, 1)
           threadsPerThreadgroup:MTLSizeMake(tg, 1, 1)];
-    c.dispatches++;
   }
 }
 
@@ -636,7 +532,6 @@ int reductionGroups(int n, int per_group) {
   if (!c.partials || c.partials.length < need) {
     flush();
     if (c.partials) c.allocs.erase((uintptr_t)c.partials.contents);
-    c.alloc_gen++;  // a recorded table may bind the old partials: stale now
     c.partials = [c.dev newBufferWithLength:need options:MTLResourceStorageModeShared];
     c.allocs[(uintptr_t)c.partials.contents] = c.partials;
   }
@@ -717,125 +612,30 @@ metalError_t metalSynchronize() {
   return ctx().last_error;
 }
 
-void metalStats(double* gpu_seconds, long* command_buffers, long* dispatches) {
-  Ctx& c = ctx();
-  *gpu_seconds = c.gpu_seconds;
-  *command_buffers = c.command_buffers;
-  *dispatches = c.dispatches;
+// One HiPDLP solve per process: the context is process-wide, so a second
+// concurrent solve would interleave dispatches in the shared command buffer.
+// gpuStreamCreate/gpuStreamDestroy map onto these (gpu_backend.hpp).
+static std::atomic<int> g_solver_active{0};
+
+metalError_t metalSolverAcquire() {
+  int expected = 0;
+  if (!g_solver_active.compare_exchange_strong(expected, 1)) {
+    fprintf(stderr,
+            "Metal: a HiPDLP solve is already running in this process; "
+            "the context is not reentrant\n");
+    return 1;
+  }
+  return 0;
 }
 
-// -- recorded table of one interval's dispatches (indirect command buffer) --
-// The minor-step loop of pdhg.cc is the same sequence of dispatches every
-// outer iteration, with only device-buffer contents changing in between: that
-// is exactly what MTLIndirectCommandBuffer replays, and it is Metal's
-// equivalent of the CUDA graph pdhg.cu captures. Recording bakes each
-// command's pipeline, buffer bindings and argument bytes, so a table stays
-// valid only while those are unchanged: an allocation or a free bumps
-// alloc_gen and the next execute reports the table stale.
-static const int kIcbUnsupported = -1;
-
-bool metalIcbBegin(int max_commands) {
-  Ctx& c = ctx();
-  if (!c.dev || max_commands <= 0) return false;
-  if (c.icb_capacity == kIcbUnsupported) return false;
-  // Recording resets command slots a command buffer may still be executing.
-  flush();
-  @autoreleasepool {
-    if (c.icb == nil || c.icb_capacity < max_commands) {
-      MTLIndirectCommandBufferDescriptor* desc =
-          [MTLIndirectCommandBufferDescriptor new];
-      desc.commandTypes = MTLIndirectCommandTypeConcurrentDispatch;
-      desc.inheritPipelineState = NO;
-      desc.inheritBuffers = NO;
-      // maxKernelBufferBindCount defaults to 0, and recording a kernel buffer
-      // past it walks off the driver's slot array: the crash lands later, in
-      // setComputePipelineState. Our widest kernel binds 10 buffers + args.
-      desc.maxKernelBufferBindCount = 16;
-      desc.maxKernelThreadgroupMemoryBindCount = 0;
-      // ICBs take MTLResourceOptions; private storage is what works here.
-      // Shared storage: the table is encoded from the CPU, and the Metal
-      // validation layer rejects CPU access to a private-storage table
-      // (MTL_DEBUG_LAYER=1 aborts in indirectComputeCommandAtIndex).
-      id<MTLIndirectCommandBuffer> icb =
-          [c.dev newIndirectCommandBufferWithDescriptor:desc
-                                        maxCommandCount:(NSUInteger)max_commands
-                                                options:MTLResourceStorageModeShared];
-      if (!icb) {
-        fprintf(stderr,
-                "Metal: no indirect command buffer on this device; the "
-                "minor-step loop stays unrecorded\n");
-        c.icb_capacity = kIcbUnsupported;
-        return false;
-      }
-      c.icb = icb;
-      c.icb_capacity = max_commands;
-    }
-    // An ICB arrives with uninitialized commands; recording without a reset
-    // crashes in the driver.
-    [c.icb resetWithRange:NSMakeRange(0, (NSUInteger)c.icb_capacity)];
-    c.icb_commands = 0;
-    c.icb_resources.clear();
-    c.icb_overflow = false;
-    c.icb_ready = false;
-    c.icb_recording = true;
-  }
-  return true;
+metalError_t metalSolverRelease() {
+  g_solver_active.store(0);
+  return 0;
 }
-
-bool metalIcbEnd() {
-  Ctx& c = ctx();
-  c.icb_recording = false;
-  if (c.icb_overflow || c.icb_commands == 0) {
-    // Nothing recorded that can be replayed: the caller runs the interval
-    // plainly. A partially recorded table is discarded, never executed.
-    if (c.icb_overflow) {
-      fprintf(stderr,
-              "Metal: interval needs more than %d commands; not recorded\n",
-              c.icb_capacity);
-      // The interval does not change between outer iterations, so
-      // it would overflow again: stop recording for this process instead of
-      // re-recording (and re-printing) every outer iteration.
-      c.icb_capacity = kIcbUnsupported;
-    }
-    c.icb_ready = false;
-    return false;
-  }
-  c.icb_ready = true;
-  c.icb_gen = c.alloc_gen;
-
-  return true;
-}
-
-bool metalIcbExecute() {
-  Ctx& c = ctx();
-  if (!c.icb_ready || c.icb == nil) return false;
-  if (c.icb_gen != c.alloc_gen) {  // a device buffer came or went: stale
-    c.icb_ready = false;
-    return false;
-  }
-  if (!c.cb) {
-    c.cb = [c.queue commandBufferWithUnretainedReferences];
-    c.enc = [c.cb computeCommandEncoder];
-  }
-  // Declare what the table binds, so the encoder makes it resident and orders
-  // it, and fence the table against the plain dispatches before and after it
-  // (the serial encoder's implicit ordering covers only what it binds itself).
-  [c.enc useResources:c.icb_resources.data()
-                count:(NSUInteger)c.icb_resources.size()
-                usage:MTLResourceUsageRead | MTLResourceUsageWrite];
-  [c.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
-  [c.enc executeCommandsInBuffer:c.icb
-                       withRange:NSMakeRange(0, (NSUInteger)c.icb_commands)];
-  [c.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
-  c.dispatches += c.icb_commands;
-  return true;
-}
-
 
 metalError_t metalMallocBytes(void** ptr, size_t bytes) {
   Ctx& c = ctx();
   if (!c.dev) return 1;
-  c.alloc_gen++;  // a recorded table may hold this address range: stale now
   id<MTLBuffer> b = [c.dev newBufferWithLength:(bytes < 16 ? 16 : bytes)
                                        options:MTLResourceStorageModeShared];
   if (!b) return 1;
@@ -848,11 +648,6 @@ metalError_t metalFree(void* ptr) {
   if (!ptr) return 0;
   flush();
   Ctx& c = ctx();
-  c.alloc_gen++;  // a recorded table may still bind what this frees: stale now
-  // Drop the table's strong references too, or the freed buffers (the matrix
-  // and every iterate) stay allocated until the next Metal solve re-records.
-  c.icb_resources.clear();
-  c.icb_ready = false;
   return c.allocs.erase((uintptr_t)ptr) ? 0 : 1;
 }
 
@@ -936,9 +731,15 @@ metalError_t metalCreateCsr(metalSpMat** mat, int64_t rows, int64_t, int64_t,
   // the thread-per-row and simdgroup-per-row lists once.
   for (int r = 0; r < m->rows; r++)
     (m->row_ptr[r + 1] - m->row_ptr[r] <= 32 ? m->short_rows : m->long_rows).push_back(r);
-  if (metalMalloc(&m->d_short, m->short_rows.size() * sizeof(int)) ||
-      metalMalloc(&m->d_long, m->long_rows.size() * sizeof(int)))
+  if (metalMalloc(&m->d_short, m->short_rows.size() * sizeof(int))) {
+    delete m;
     return 1;
+  }
+  if (metalMalloc(&m->d_long, m->long_rows.size() * sizeof(int))) {
+    metalFree(m->d_short);
+    delete m;
+    return 1;
+  }
   memcpy(m->d_short, m->short_rows.data(), m->short_rows.size() * sizeof(int));
   memcpy(m->d_long, m->long_rows.data(), m->long_rows.size() * sizeof(int));
   *mat = m;
@@ -1087,55 +888,6 @@ void launchCheckConvergenceKernels_wrapper(
                  sumPartials(part_dual + 1, g, 3),
                  sumPartials(part + 1, g, 2) + sumPartials(part_dual + 2, g, 3)};
   metalMemcpy(d_results, r, sizeof(r), metalMemcpyHostToDevice);
-}
-
-void launchKernelHalpernPrimalMinor_wrapper(
-    const double* d_current_primal, double* d_reflected_primal, const double* d_dual_product,
-    const double* d_objective, const double* d_var_lb, const double* d_var_ub,
-    const double* d_step_size, int n, gpuStream_t) {
-  metalHalpernPrimal(false, const_cast<double*>(d_current_primal), nullptr, d_reflected_primal,
-                     d_dual_product, d_objective, d_var_lb, d_var_ub, d_step_size,
-                     nullptr, nullptr, nullptr, 0, 0.0, n);
-}
-
-void launchKernelHalpernPrimalMajor_wrapper(
-    const double* d_current_primal, double* d_pdhg_primal, double* d_reflected_primal,
-    const double* d_dual_product, const double* d_objective, const double* d_var_lb,
-    const double* d_var_ub, const double* d_step_size, int n, double* d_dual_slack,
-    gpuStream_t) {
-  metalHalpernPrimal(true, const_cast<double*>(d_current_primal), d_pdhg_primal, d_reflected_primal,
-                     d_dual_product, d_objective, d_var_lb, d_var_ub, d_step_size,
-                     d_dual_slack, nullptr, nullptr, 0, 0.0, n);
-}
-
-void launchKernelHalpernDualMinor_wrapper(const double* d_current_dual,
-                                          double* d_reflected_dual,
-                                          const double* d_primal_product,
-                                          const double* d_rhs, const bool* d_is_equality,
-                                          const double* d_step_size, int n,
-                                          gpuStream_t) {
-  metalHalpernDual(false, const_cast<double*>(d_current_dual), nullptr, d_reflected_dual, d_primal_product,
-                   d_rhs, d_is_equality, d_step_size, nullptr, nullptr, 0, 0.0, n);
-}
-
-void launchKernelHalpernDualMajor_wrapper(const double* d_current_dual, double* d_pdhg_dual,
-                                          double* d_reflected_dual,
-                                          const double* d_primal_product,
-                                          const double* d_rhs, const bool* d_is_equality,
-                                          const double* d_step_size, int n,
-                                          gpuStream_t) {
-  metalHalpernDual(true, const_cast<double*>(d_current_dual), d_pdhg_dual, d_reflected_dual,
-                   d_primal_product, d_rhs, d_is_equality, d_step_size, nullptr,
-                   nullptr, 0, 0.0, n);
-}
-
-void launchKernelHalpernBlend_wrapper(double* d_current, const double* d_reflected,
-                                      const double* d_initial,
-                                      const int* d_halpern_iteration, int k_offset,
-                                      double reflection_coeff, int n, gpuStream_t) {
-  HalpArgs a{n, 0, 1, k_offset, toDf(reflection_coeff)};
-  launch("halpern_blend_k", n, {d_current, d_reflected, d_initial, d_halpern_iteration},
-         &a, sizeof(a));
 }
 
 }  // extern "C"

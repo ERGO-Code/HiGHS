@@ -13,6 +13,17 @@
 #include <cusparse.h>
 #endif
 
+#ifdef METALDLP_GPU
+#include "pdlp/metal/metal_linalg.h"
+// A Metal build on a Mac whose Metal finds no GPU (a VM, some CI runners)
+// reports "no device" and returns kError by design. Only that case may
+// skip the checks; any other error must fail the test.
+static bool metalHasDevice() {
+  int n = 0;
+  return metalGetDeviceCount(&n) == 0 && n > 0;
+}
+#endif
+
 const bool dev_run = false;
 const double kkt_tolerance = 1e-4;
 
@@ -27,17 +38,12 @@ TEST_CASE("hi-pdlp", "[hipdlp]") {
   h.setOptionValue("kkt_tolerance", kkt_tolerance);
   HighsStatus run_status = h.run();
 #ifdef METALDLP_GPU
-  // A Metal build on a Mac whose Metal finds no GPU (a VM, some CI runners)
-  // reports "no device" and returns an error by design; only a solve that
-  // ran is checked.
+  if (run_status == HighsStatus::kError) REQUIRE(!metalHasDevice());
+#endif
   if (run_status != HighsStatus::kError) {
     REQUIRE(run_status == HighsStatus::kOk);
     REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
   }
-#else
-  REQUIRE(run_status == HighsStatus::kOk);
-  REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
-#endif
 
   const bool cupdlp_test = true;
   if (cupdlp_test) {
@@ -76,9 +82,9 @@ TEST_CASE("hi-pdlp-feasibility-tolerances", "[hipdlp]") {
       h.setOptionValue("dual_feasibility_tolerance", feasibility_tolerance);
       const HighsStatus run_status = h.run();
 #ifdef METALDLP_GPU
-      // As in hi-pdlp above, a Metal build with no GPU reports "no device"
-      // for HiPDLP by design; that solver is then skipped.
+      // As in hi-pdlp above: only a genuine no-device error is tolerated.
       if (run_status == HighsStatus::kError && solver == kHiPdlpString) {
+        REQUIRE(!metalHasDevice());
         ran = false;
         h.resetThreadScheduler(true);
         break;

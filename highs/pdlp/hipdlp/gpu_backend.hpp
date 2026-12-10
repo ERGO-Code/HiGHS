@@ -55,8 +55,10 @@ using gpuGraphExec_t = void*;
 #define gpuGetErrorString metalGetErrorString
 #define gpuGetLastError metalGetLastError
 #define gpuDeviceSynchronize metalSynchronize
-#define gpuStreamCreate(s) (*(s) = (void*)1, 0)
-#define gpuStreamDestroy(s) metalSynchronize()
+// One solve per process: the Metal context is not reentrant, so stream
+// create/destroy (once per solve) take and release the solver lock.
+#define gpuStreamCreate(s) ((*(s) = (void*)1), metalSolverAcquire())
+#define gpuStreamDestroy(s) (metalSolverRelease(), metalSynchronize())
 #define gpuGraphExecDestroy(ge) 0
 
 #define gpuBlasCreate(h) (*(h) = (void*)1, 0)
