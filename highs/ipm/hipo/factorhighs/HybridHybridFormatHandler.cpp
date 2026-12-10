@@ -26,14 +26,10 @@ HybridHybridFormatHandler::HybridHybridFormatHandler(
   initFrontal();
 }
 
-Int64 HybridHybridFormatHandler::frontalEntries(Int ldf, Int sn_size, Int nb) {
-  return blockedEntries(ldf, sn_size, nb);
-}
-
 void HybridHybridFormatHandler::initFrontal() {
   // frontal_ points to the storage of the supernode within the factor, which
   // Factorise allocates; here it is only initialised.
-  zeroFill(frontal_, frontalEntries(ldf_, sn_size_, nb_), parallel_, data_);
+  zeroFill(frontal_, blockedEntries(ldf_, sn_size_, nb_), parallel_, data_);
 }
 
 void HybridHybridFormatHandler::assembleOriginal(const Int* ptr, const Int* src,
@@ -58,8 +54,7 @@ void HybridHybridFormatHandler::assembleOriginal(const Int* ptr, const Int* src,
 
 Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
                                               const double* static_reg,
-                                              ScratchArena& scratch,
-                                              bool parallel_node) {
+                                              ScratchArena& scratch) {
   // either clique is valid, or clique is not needed
   assert(clique_ptr_ || ldf_ == sn_size_);
 
@@ -69,7 +64,7 @@ Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
 
   return denseFactFH(ldf_, sn_size_, frontal_, clique_ptr_, pivot_sign,
                      static_reg, reg_thresh, reg_, unreg_pivots_, swaps_,
-                     pivot_2x2_, scratch, data_, FH_opt_, parallel_node);
+                     pivot_2x2_, scratch, data_, FH_opt_, parallel_);
 }
 
 HybridHybridFormatHandler::Target HybridHybridFormatHandler::frontalTarget()

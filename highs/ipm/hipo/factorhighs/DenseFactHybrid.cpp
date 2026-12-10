@@ -34,10 +34,6 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
   // number of blocks of columns
   const Int n_blocks = (k - 1) / nb + 1;
 
-  // size of blocks
-  const Int diag_size = nb * nb;
-  const Int full_size = nb * nb;
-
   // Scratch buffers, uninitialised. The buffers are declared before any
   // parallel gemm, so they outlive its tasks.
   // Two copies of the block column, each fully written before being read, used
@@ -89,7 +85,7 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
     std::copy_n(&static_reg[j * nb], jb_j, static_reg_current.data());
     Int* swaps_current = &swaps[j * nb];
     double* pivot_2x2_current = &pivot_2x2[j * nb];
-    Int info = denseFactK('U', jb_j, D_j, jb_j, pivot_sign_current.data(),
+    Int info = denseFactK(jb_j, D_j, jb_j, pivot_sign_current.data(),
                           static_reg_current.data(), thresh, regul_current,
                           unreg_pivots_current, swaps_current,
                           pivot_2x2_current, scratch, data, options);

@@ -287,7 +287,7 @@ void Factorise::processSupernodeTask(Int sn, const NodeContext& node) {
   const double reg_thresh = M_norm1_ * kDynamicDiagCoeff;
 
   if (Int flag = FH.denseFactorise(reg_thresh, &static_reg_[S_.snStart(sn)],
-                                   scratch_, parallel_node)) {
+                                   scratch_)) {
     flag_stop_.store(true, std::memory_order_relaxed);
 
     if (flag == kRetInvalidInput)
@@ -454,7 +454,7 @@ Int Factorise::run() {
   factor_.setLayout(S_.sn(), [&](Int sn) {
     const Int sn_size = S_.snStart(sn + 1) - S_.snStart(sn);
     const Int ldf = (Int)(S_.ptr(sn + 1) - S_.ptr(sn));
-    return HybridHybridFormatHandler::frontalEntries(ldf, sn_size, FH_opt_.nb);
+    return blockedEntries(ldf, sn_size, FH_opt_.nb);
   });
 
   if (FH_opt_.parallel_tree) {

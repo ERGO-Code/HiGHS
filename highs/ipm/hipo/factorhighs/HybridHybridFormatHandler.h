@@ -9,8 +9,8 @@ namespace hipo {
 class HybridHybridFormatHandler final : public FormatHandler {
   DataCollector& data_;
   const Int nb_;
-  // split the zeroing of the frontal matrix and the assembly of large child
-  // cliques among tasks
+  // node parallelism: split the zeroing of the frontal matrix, the assembly of
+  // large child cliques and the dense factorisation among tasks
   const bool parallel_;
 
   // A matrix that a child clique is assembled into: the frontal matrix or the
@@ -50,10 +50,6 @@ class HybridHybridFormatHandler final : public FormatHandler {
                          ScratchArena& scratch, TimeItems item);
 
  public:
-  // number of entries of the frontal matrix of a supernode with sn_size
-  // columns and ldf rows, stored in blocks of nb columns
-  static Int64 frontalEntries(Int ldf, Int sn_size, Int nb);
-
   HybridHybridFormatHandler(const Symbolic& S, Int sn, DataCollector& data,
                             double* frontal, double* clique_ptr,
                             const FHoptions& FH_opt,
@@ -65,7 +61,7 @@ class HybridHybridFormatHandler final : public FormatHandler {
   void assembleChild(Int child_sn, const double* child,
                      ScratchArena& scratch) override;
   Int denseFactorise(double reg_thresh, const double* static_reg,
-                     ScratchArena& scratch, bool parallel_node) override;
+                     ScratchArena& scratch) override;
 };
 
 }  // namespace hipo
