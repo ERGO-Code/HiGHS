@@ -105,6 +105,8 @@ class Factorise {
   void processGroup(Int group);
   void processSupernode(Int sn, CliqueStack* stack, bool head_of_subtree,
                         Int group, highs::parallel::TaskGroup* children_tg);
+  void processSupernodeTask(Int sn, CliqueStack* stack, bool head_of_subtree,
+                            Int group, highs::parallel::TaskGroup* children_tg);
 
  public:
   Factorise(const Symbolic& S, Numeric& num, Int n, Int nz, const Int* rows,

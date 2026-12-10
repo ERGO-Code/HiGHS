@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <new>
 
 #include "DataCollector.h"
 #include "DenseKernels.h"
@@ -98,6 +99,7 @@ double* Factorise::getClique(Int sn, CliqueStack* stack, bool head_of_subtree,
   // - CliquePool, for a single node.
   // The clique is zeroed, split among tasks if parallel; the buffer of a group
   // is zeroed when taken.
+  HIPO_TIME_SCOPE(data_, kTimeFactorisePrepare);
 
   const bool clique_on_stack = stack && !head_of_subtree;
   const FactoriseSchedule& schedule = S_.factoriseSchedule();
@@ -169,6 +171,18 @@ void Factorise::freeChildClique(Int child_sn, CliqueStack* stack) {
 void Factorise::processSupernode(Int sn, CliqueStack* stack,
                                  bool head_of_subtree, Int group,
                                  highs::parallel::TaskGroup* children_tg) {
+  // A failed allocation must not leave a task
+  try {
+    processSupernodeTask(sn, stack, head_of_subtree, group, children_tg);
+  } catch (const std::bad_alloc&) {
+    out_of_memory_.store(true, std::memory_order_relaxed);
+    flag_stop_.store(true, std::memory_order_relaxed);
+  }
+}
+
+void Factorise::processSupernodeTask(Int sn, CliqueStack* stack,
+                                     bool head_of_subtree, Int group,
+                                     highs::parallel::TaskGroup* children_tg) {
   // Assemble frontal matrix for supernode sn, perform partial factorisation and
   // store the result.
   // A single node of the parallel tree has no stack: the tasks of its children
@@ -229,20 +243,15 @@ void Factorise::processSupernode(Int sn, CliqueStack* stack,
   const bool parallel_node =
       FH_opt_.parallel_node && (single_node || !FH_opt_.parallel_tree);
 
-  HIPO_TIME_BEGIN(data_, kTimeFactorisePrepare);
   double* clique_ptr =
       getClique(sn, stack, head_of_subtree, group, parallel_node);
-  if (flag_stop_.load(std::memory_order_relaxed)) {
-    HIPO_TIME_END(data_);
-    return;
-  }
+  if (flag_stop_.load(std::memory_order_relaxed)) return;
 
   // Initialise the frontal matrix
   const FactoriseOutputs outputs{total_reg_.data(), unreg_pivots_.data(),
                                  swaps_.data(), pivot_2x2_.data()};
   HybridHybridFormatHandler FH(S_, sn, data_, factor_[sn], clique_ptr, FH_opt_,
                                outputs, parallel_node);
-  HIPO_TIME_END(data_);
 
   // ===================================================
   // Assemble original matrix M into frontal
