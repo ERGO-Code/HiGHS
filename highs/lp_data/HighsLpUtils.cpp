@@ -328,13 +328,33 @@ HighsStatus assessBounds(const HighsOptions& options, const std::string& type,
 HighsStatus assessSemiVariables(HighsLp& lp, const HighsOptions& options,
                                 bool& made_semi_variable_mods) {
   made_semi_variable_mods = false;
-  // Unconstrained problems with semi-variables are solved directly
-  const bool unconstrained = lp.numNz() == 0;
-  if (unconstrained) return HighsStatus::kOk;
+  if (!lp.integrality_.size()) return HighsStatus::kOk;
+  assert((HighsInt)lp.integrality_.size() == lp.num_col_);
+  // Unconstrained problems with semi-variables are solved directly,
+  // but negative lower bounds are still illegal.
+  if (lp.numNz() == 0) {
+    HighsInt num_illegal_lower = 0;
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
+      if ((lp.integrality_[iCol] == HighsVarType::kSemiContinuous ||
+           lp.integrality_[iCol] == HighsVarType::kSemiInteger) &&
+          lp.col_lower_[iCol] <= lp.col_upper_[iCol] &&
+          lp.col_lower_[iCol] < 0) {
+        num_illegal_lower++;
+      }
+    }
+    if (num_illegal_lower) {
+      highsLogUser(
+          options.log_options, HighsLogType::kError,
+          "%" HIGHSINT_FORMAT
+          " semi-continuous/integer variable%s %s negative lower bound\n",
+          num_illegal_lower, highsIntToPlural(num_illegal_lower).c_str(),
+          highsIntToHave(num_illegal_lower).c_str());
+      return HighsStatus::kError;
+    }
+    return HighsStatus::kOk;
+  }
 
   HighsStatus return_status = HighsStatus::kOk;
-  if (!lp.integrality_.size()) return return_status;
-  assert((HighsInt)lp.integrality_.size() == lp.num_col_);
   HighsInt num_illegal_lower = 0;
   HighsInt num_illegal_upper = 0;
   HighsInt num_tightened_upper = 0;

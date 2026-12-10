@@ -1187,7 +1187,7 @@ HighsStatus Highs::presolve() {
   HighsStatus return_status = HighsStatus::kOk;
   this->reportModelStats();
   clearPresolve();
-  if (model_.isEmpty()) {
+  if (model_.isEmpty() || model_.lp_.numNz() == 0) {
     model_presolve_status_ = HighsPresolveStatus::kNotReduced;
     reportPresolveReductions(log_options, model_presolve_status_, model_.lp_,
                              presolve_.getReducedProblem());
@@ -4303,9 +4303,9 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
   if (options_.presolve == kHighsOffString && !force_presolve)
     return HighsPresolveStatus::kNotPresolved;
 
-  if (lp.isEmpty()) {
-    // Empty models shouldn't reach here, but this status would cause
-    // no harm if one did
+  if (lp.isEmpty() || lp.numNz() == 0) {
+    // Empty or unconstrained models shouldn't reach here, but this status
+    // would cause no harm if one did
     assert(1 == 0);
     return HighsPresolveStatus::kNotReduced;
   }
