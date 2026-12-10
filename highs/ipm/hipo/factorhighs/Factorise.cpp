@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <new>
 
 #include "DataCollector.h"
 #include "FactorHighsSettings.h"
@@ -88,6 +89,20 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
 }
 
 void Factorise::processSupernode(Int sn) {
+  // A failed allocation must not leave a task: the task scheduler handles only
+  // its own interrupt, and a std::bad_alloc thrown in a parallel tree leaves
+  // the solve waiting forever in ~TaskGroup. It is reported as running out of
+  // memory instead, which the caller handles as a reached memory limit:
+  // retry with a serial tree, then stop with HighsMemoryLimitReached.
+  try {
+    processSupernodeTask(sn);
+  } catch (const std::bad_alloc&) {
+    out_of_memory_.store(true, std::memory_order_relaxed);
+    flag_stop_.store(true, std::memory_order_relaxed);
+  }
+}
+
+void Factorise::processSupernodeTask(Int sn) {
   // Assemble frontal matrix for supernode sn, perform partial factorisation and
   // store the result.
 

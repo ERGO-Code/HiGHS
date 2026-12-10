@@ -93,6 +93,7 @@ class Factorise {
   void processTreeSerial();
   void processTreeParallel();
   void processSupernode(Int sn);
+  void processSupernodeTask(Int sn);
 
  public:
   Factorise(const Symbolic& S, Numeric& num, Int n, Int nz, const Int* rows,
