@@ -23,17 +23,21 @@ enum class RecoveryAction {
 };
 
 // Properties of each action.
-// Following next from an action gives the chains of actions that recovery
-// escalates through:
-//   drop   -> reg+ -> switch -> stop             (numerical issues)
-//   centre ->         switch -> (reg+) -> stop   (stagnation)
-//   lreg-                                        (absorbed rows or columns)
-// proposeAction chooses reg+ instead of stop while reg+ is not used up, so that
-// reg+ is always tried before stopping.
-// After reg+, reg- lowers the primal regularisation again by
-// kRegDecreaseFactor, once enough "clean" iterations have been observed, and
-// can be repeated down to the base value; reg-undo raises it back by the same
-// factor if the steps collapse afterwards.
+//
+// Escalation chains, following next:
+//   numerical issues:     drop   -> reg+ -> switch -> --------> stop
+//   stagnation:           centre ---------> switch -> (reg+) -> stop
+//   absorbed rows/cols:   lreg-
+//
+// Primal regularisation scale:
+//   reg+      x kRegIncreaseFactor, Rp and Rd, at most kMaxRegChanges times
+//               1 -> 1e2 -> 1e4
+//   reg-      / kRegDecreaseFactor, Rp only, after kCleanIterBeforeRegDecrease
+//             clean iterations, while a reg-undo is left; stops at 1
+//               1e4 -> 1e3 -> 1e2 -> 1e1 -> 1
+//   reg-undo  x kRegDecreaseFactor, Rp only, if no step of at least
+//             kRegUndoAlpha follows a reg-; at most kMaxRegUndos times
+//               reverts the last reg-, e.g. 1e2 -> 1e3
 struct ActionProperties {
   const char* name;
   bool reset_to_best;
