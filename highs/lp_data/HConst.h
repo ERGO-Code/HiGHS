@@ -48,6 +48,7 @@ const double kExcessivelyLargeIntegerBoundValue = 1e5;
 const HighsInt kNoThreadInstance = -1;
 const bool kAllowDeveloperAssert = false;
 const bool kExtendInvertWhenAddingRows = false;
+const HighsInt kSimplexCallbackFrequencyDefault = 100;
 
 enum class HighsLogType { kInfo = 1, kDetailed, kVerbose, kWarning, kError };
 
@@ -387,9 +388,9 @@ const double kDefaultKktTolerance = 1e-7;
 const double kMinimumMipTolerance = 1e-10;
 const double kDefaultMipTolerance = 1e-6;
 
-// Minimum and default IPM optimality tolerance
-const double kMinimumIpmTolerance = 1e-12;
-const double kDefaultIpmTolerance = 1e-1 * kDefaultKktTolerance;
+// Minimum and default optimality tolerance
+const double kMinimumOptimalityTolerance = 1e-12;
+const double kDefaultOptimalityTolerance = 1e-1 * kDefaultKktTolerance;
 
 // Default QP Hessian regularization value
 const double kHessianRegularizationValue = 1e-7;

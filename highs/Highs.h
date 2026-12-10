@@ -285,8 +285,7 @@ class Highs {
    * valid, integral or feasible is false, then assessPrimalSolution
    * returns HighsStatus::kWarning.
    */
-  HighsStatus assessPrimalSolution(bool& valid, bool& integral,
-                                   bool& feasible) const;
+  HighsStatus assessPrimalSolution(bool& valid, bool& integral, bool& feasible);
 
   /**
    * Methods for HiGHS option input/output
@@ -1363,6 +1362,15 @@ class Highs {
    * threads to wake-up which is usually not necessary.
    */
   static void resetThreadScheduler(bool blocking = false);
+
+  /**
+   * @brief Returns the number of threads used by the scheduler of the calling
+   * thread, or 0 if the calling thread has no scheduler. If the
+   * threads option is nonzero and differs from this value,
+   * resetThreadScheduler() must be called before the next run() or presolve().
+   * A threads option of 0 accepts a scheduler of any size.
+   */
+  static HighsInt getThreadSchedulerNumThreads();
 
   /**
    * @brief Initialize optional extras and cache the result.

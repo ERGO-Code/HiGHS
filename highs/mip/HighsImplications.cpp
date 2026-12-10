@@ -213,11 +213,10 @@ bool HighsImplications::computeImplications(HighsInt col, bool val) {
 static constexpr bool kSkipBadVbds = true;
 static constexpr bool kUseDualsForBreakingTies = true;
 
-std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVub(
+HighsImplications::ColVarBound HighsImplications::getBestVub(
     HighsInt col, const HighsSolution& lpSolution, double& bestUb,
     const HighsDomain& globaldom) const {
-  std::pair<HighsInt, VarBound> bestVub =
-      std::make_pair(-1, VarBound{0.0, kHighsInf, -1});
+  ColVarBound bestVub{-1, VarBound{0.0, kHighsInf, -1}};
   double minbestUb = bestUb;
   double bestUbDist = kHighsInf;
   int64_t bestvubnodes = 0;
@@ -231,7 +230,7 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVub(
     if (kUseDualsForBreakingTies) {
       if (minVubVal > minbestUb + mipsolver.mipdata_->feastol) return false;
       if (lpSolution.col_dual[vubCol] / vub.coef -
-              lpSolution.col_dual[bestVub.first] / bestVub.second.coef >
+              lpSolution.col_dual[bestVub.col] / bestVub.bound.coef >
           mipsolver.mipdata_->feastol)
         return true;
     }
@@ -276,7 +275,7 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVub(
       if (isVubBetter(ubDist, vubnodes, minvubval, vubCol, vub)) {
         bestUb = vubval;
         minbestUb = minvubval;
-        bestVub = std::make_pair(vubCol, vub);
+        bestVub = ColVarBound{vubCol, vub};
         bestvubnodes = vubnodes;
         bestUbDist = ubDist;
       }
@@ -286,11 +285,10 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVub(
   return bestVub;
 }
 
-std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVlb(
+HighsImplications::ColVarBound HighsImplications::getBestVlb(
     HighsInt col, const HighsSolution& lpSolution, double& bestLb,
     const HighsDomain& globaldom) const {
-  std::pair<HighsInt, VarBound> bestVlb =
-      std::make_pair(-1, VarBound{0.0, -kHighsInf, -1});
+  ColVarBound bestVlb{-1, VarBound{0.0, -kHighsInf, -1}};
   double maxbestlb = bestLb;
   double bestLbDist = kHighsInf;
   int64_t bestvlbnodes = 0;
@@ -304,7 +302,7 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVlb(
     if (kUseDualsForBreakingTies) {
       if (maxVlbVal < maxbestlb - mipsolver.mipdata_->feastol) return false;
       if (lpSolution.col_dual[vlbCol] / vlb.coef -
-              lpSolution.col_dual[bestVlb.first] / bestVlb.second.coef <
+              lpSolution.col_dual[bestVlb.col] / bestVlb.bound.coef <
           -mipsolver.mipdata_->feastol)
         return true;
     }
@@ -344,7 +342,7 @@ std::pair<HighsInt, HighsImplications::VarBound> HighsImplications::getBestVlb(
       if (isVlbBetter(lbDist, vlbnodes, maxvlbval, vlbCol, vlb)) {
         bestLb = vlbval;
         maxbestlb = maxvlbval;
-        bestVlb = std::make_pair(vlbCol, vlb);
+        bestVlb = ColVarBound{vlbCol, vlb};
         bestvlbnodes = vlbnodes;
         bestLbDist = lbDist;
       }
@@ -822,8 +820,13 @@ void HighsImplications::separateImpliedBounds(
     if (nextCleanupCall < 0) {
       // HighsInt oldNumEntries =
       // mipsolver.mipdata_->cliquetable.getNumEntries();
-      if (!mipsolver.mipdata_->parallelLockActive())
+      if (!mipsolver.mipdata_->parallelLockActive()) {
+        // clique merging requires that the clique table processed the fixings
+        // (e.g. those found by probing)
+        mipsolver.mipdata_->cliquetable.cleanupFixed(globaldom);
+        if (globaldom.infeasible()) return;
         mipsolver.mipdata_->cliquetable.runCliqueMerging(globaldom);
+      }
 
       // printf("numEntries: %d, beforeMerging: %d\n",
       //        mipsolver.mipdata_->cliquetable.getNumEntries(), oldNumEntries);

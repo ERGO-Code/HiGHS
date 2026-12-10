@@ -246,6 +246,7 @@ void HEkk::clearEkkDataInfo() {
   info.updated_dual_objective_value = 0;
   info.updated_primal_objective_value = 0;
   info.num_basic_logicals = 0;
+  info.last_callback_iteration_count = -1;
 }
 
 void HEkk::clearEkkControlInfo() {
@@ -2923,13 +2924,31 @@ void HEkk::fullPrice(const HVector& full_col, HVector& full_row) {
   analysis_.simplexTimerStop(PriceFullClock);
 }
 
+// Set up the buffer only if its dimension has changed
+static void setupBufferForDim(HVector& buffer, const HighsInt dim) {
+  if (buffer.array.empty() || buffer.array.size() != static_cast<size_t>(dim))
+    buffer.setup(dim);
+}
+
+// Returns the kept buffer, or a fresh vector if diagnostics are on
+static HVector& workVector(HVector& kept, HVector& fresh, const HighsInt dim,
+                           const bool diagnostics) {
+  if (diagnostics) {
+    fresh.setup(dim);
+    return fresh;
+  }
+  setupBufferForDim(kept, dim);
+  return kept;
+}
+
 void HEkk::computePrimal() {
   analysis_.simplexTimerStart(ComputePrimalClock);
   const HighsInt num_row = lp_.num_row_;
   const HighsInt num_col = lp_.num_col_;
-  // Setup a local buffer for the values of basic variables
-  HVector primal_col;
-  primal_col.setup(num_row);
+  // Buffer for the values of basic variables
+  HVector fresh_primal_col;
+  HVector& primal_col = workVector(compute_primal_col_, fresh_primal_col,
+                                   num_row, options_->diagnostics());
   primal_col.clear();
   for (HighsInt i = 0; i < num_col + num_row; i++) {
     if (basis_.nonbasicFlag_[i] && info_.workValue_[i] != 0) {
@@ -2962,9 +2981,11 @@ void HEkk::computePrimal() {
 
 void HEkk::computeDual() {
   analysis_.simplexTimerStart(ComputeDualClock);
-  // Create a local buffer for the pi vector
-  HVector dual_col;
-  dual_col.setup(lp_.num_row_);
+  // Buffer for the pi vector
+  const bool diagnostics = options_->diagnostics();
+  HVector fresh_dual_col;
+  HVector& dual_col =
+      workVector(compute_dual_col_, fresh_dual_col, lp_.num_row_, diagnostics);
   dual_col.clear();
   for (HighsInt iRow = 0; iRow < lp_.num_row_; iRow++) {
     const double value = info_.workCost_[basis_.basicIndex_[iRow]] +
@@ -2987,9 +3008,10 @@ void HEkk::computeDual() {
 
   if (dual_col.count) {
     fullBtran(dual_col);
-    // Create a local buffer for the values of reduced costs
-    HVector dual_row;
-    dual_row.setup(lp_.num_col_);
+    // Buffer for the values of reduced costs, cleared by fullPrice()
+    HVector fresh_dual_row;
+    HVector& dual_row = workVector(compute_dual_row_, fresh_dual_row,
+                                   lp_.num_col_, diagnostics);
     fullPrice(dual_col, dual_row);
     for (HighsInt i = 0; i < lp_.num_col_; i++)
       info_.workDual_[i] -= dual_row.array[i];
@@ -3105,7 +3127,9 @@ void HEkk::updateFactor(HVector* column, HVector* row_ep, HighsInt* iRow,
   // Forced expensive debug for development work
   //  if (debug_solve_report_) alt_debug_level = kHighsDebugLevelExpensive;
   HighsDebugStatus debug_status =
-      debugNlaCheckInvert("HEkk::updateFactor", alt_debug_level);
+      options_->diagnostics()
+          ? debugNlaCheckInvert("HEkk::updateFactor", alt_debug_level)
+          : HighsDebugStatus::kNotChecked;
   if (debug_status == HighsDebugStatus::kError) {
     *hint = kRebuildReasonPossiblySingularBasis;
   }
@@ -3467,14 +3491,18 @@ bool HEkk::bailout() {
     model_status_ = HighsModelStatus::kIterationLimit;
   } else if (callback_->user_callback &&
              callback_->active[kCallbackSimplexInterrupt]) {
-    callback_->clearHighsCallbackOutput();
-    callback_->data_out.simplex_iteration_count = iteration_count_;
-    if (callback_->callbackAction(kCallbackSimplexInterrupt,
-                                  "Simplex interrupt")) {
-      highsLogDev(options_->log_options, HighsLogType::kInfo,
-                  "User interrupt\n");
-      solve_bailout_ = true;
-      model_status_ = HighsModelStatus::kInterrupt;
+    if (iteration_count_ > info_.last_callback_iteration_count &&
+        iteration_count_ % options_->simplex_callback_frequency == 0) {
+      callback_->clearHighsCallbackOutput();
+      callback_->data_out.simplex_iteration_count = iteration_count_;
+      if (callback_->callbackAction(kCallbackSimplexInterrupt,
+                                    "Simplex interrupt")) {
+        highsLogDev(options_->log_options, HighsLogType::kInfo,
+                    "User interrupt\n");
+        solve_bailout_ = true;
+        model_status_ = HighsModelStatus::kInterrupt;
+      }
+      info_.last_callback_iteration_count = iteration_count_;
     }
   }
   return solve_bailout_;

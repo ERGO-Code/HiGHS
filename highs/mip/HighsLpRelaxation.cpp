@@ -194,6 +194,13 @@ HighsLpRelaxation::HighsLpRelaxation(const HighsMipSolver& mipsolver)
   lpsolver.setOptionValue(
       "dual_feasibility_tolerance",
       mipsolver.options_mip_->getMipDualFeasibilityTolerance());
+  // Pass on HiPO's memory options, so that an LP solved by HiPO respects
+  // the user's memory limit
+  lpsolver.setOptionValue("hipo_memory_limit",
+                          mipsolver.options_mip_->hipo_memory_limit);
+  lpsolver.setOptionValue(
+      "hipo_limit_to_available_memory",
+      mipsolver.options_mip_->hipo_limit_to_available_memory);
   status = Status::kNotSet;
   numlpiters = 0;
   avgSolveIters = 0;
@@ -1442,6 +1449,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::run(bool resolve_on_error) {
         const std::string ipm_solver = use_hipo ? kHipoString : kIpxString;
         ipm.setOptionValue("solver", ipm_solver);
         ipm.setOptionValue("ipm_iteration_limit", kMipIpmIterationLimit);
+        ipm.setOptionValue("hipo_memory_limit",
+                           mipsolver.options_mip_->hipo_memory_limit);
+        ipm.setOptionValue(
+            "hipo_limit_to_available_memory",
+            mipsolver.options_mip_->hipo_limit_to_available_memory);
         ipm.passModel(lpsolver.getLp());
         // todo @ Julian : If you remove this you can see the looping on
         // istanbul-no-cutoff
@@ -1510,6 +1522,11 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
       case Status::kOptimal: {
         HighsHashTable<HighsInt, std::pair<double, int>> fracints(
             maxNumFractional);
+        std::unique_ptr<HighsHashTable<HighsInt, std::pair<double, int>>>
+            roundints;
+        const bool symBranchingCol =
+            adjustSymBranchingCol &&
+            mipsolver.mipdata_->symmetries.columnToOrbitope.size() != 0;
         const HighsSolution& sol = lpsolver.getSolution();
 
         HighsCDouble objsum = 0;
@@ -1570,9 +1587,26 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
               subst = mipsolver.mipdata_->cliquetable.getSubstitution(col);
             }
 
-            if (adjustSymBranchingCol)
+            if (symBranchingCol) {
+              const HighsInt roundCol = col;
               col = mipsolver.mipdata_->symmetries.getBranchingColumn(
                   getLp().col_lower_, getLp().col_upper_, col);
+              if (roundable && (roundints || col != roundCol)) {
+                if (!roundints) {
+                  // Initialise the data structure with previous
+                  // entries that require no symmetry
+                  roundints.reset(
+                      new HighsHashTable<HighsInt, std::pair<double, int>>(
+                          maxNumFractional));
+                  for (const auto& entry : fracints) {
+                    roundints->insert(entry.key(), entry.value());
+                  }
+                }
+                auto& pair = (*roundints)[roundCol];
+                pair.first += val;
+                pair.second += 1;
+              }
+            }
 
             auto& pair = fracints[col];
             pair.first += val;
@@ -1631,28 +1665,38 @@ HighsLpRelaxation::Status HighsLpRelaxation::resolveLp(HighsDomain* domain) {
         if (roundable && !fractionalints.empty()) {
           std::vector<double> roundsol = sol.col_value;
 
-          for (const std::pair<HighsInt, double>& fracint : fractionalints) {
-            // get column index
-            HighsInt col = fracint.first;
+          auto roundColumn = [&](HighsInt col, double val) {
             // round based on locks and sign of objective coefficient
             if (mipsolver.mipdata_->uplocks[col] == 0 &&
                 (mipsolver.colCost(col) < 0 ||
                  mipsolver.mipdata_->downlocks[col] != 0)) {
               // round up
-              roundsol[col] = std::min(
-                  std::ceil(fracint.second - mipsolver.mipdata_->feastol),
-                  lpsolver.getLp().col_upper_[col] == kHighsInf
-                      ? kHighsInf
-                      : std::floor(lpsolver.getLp().col_upper_[col] +
-                                   mipsolver.mipdata_->feastol));
+              roundsol[col] =
+                  std::min(std::ceil(val - mipsolver.mipdata_->feastol),
+                           lpsolver.getLp().col_upper_[col] == kHighsInf
+                               ? kHighsInf
+                               : std::floor(lpsolver.getLp().col_upper_[col] +
+                                            mipsolver.mipdata_->feastol));
             } else {
               // round down
-              roundsol[col] = std::max(
-                  std::floor(fracint.second + mipsolver.mipdata_->feastol),
-                  lpsolver.getLp().col_lower_[col] == -kHighsInf
-                      ? -kHighsInf
-                      : std::ceil(lpsolver.getLp().col_lower_[col] -
-                                  mipsolver.mipdata_->feastol));
+              roundsol[col] =
+                  std::max(std::floor(val + mipsolver.mipdata_->feastol),
+                           lpsolver.getLp().col_lower_[col] == -kHighsInf
+                               ? -kHighsInf
+                               : std::ceil(lpsolver.getLp().col_lower_[col] -
+                                           mipsolver.mipdata_->feastol));
+            }
+          };
+
+          if (roundints) {
+            for (const auto& entry : *roundints) {
+              roundColumn(entry.key(),
+                          entry.value().first /
+                              static_cast<double>(entry.value().second));
+            }
+          } else {
+            for (const auto& fracint : fractionalints) {
+              roundColumn(fracint.first, fracint.second);
             }
           }
 

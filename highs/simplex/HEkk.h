@@ -260,6 +260,11 @@ class HEkk {
   std::vector<HighsSimplexBadBasisChangeRecord> bad_basis_change_;
   std::vector<double> primal_phase1_dual_;
 
+  // Buffers kept between calls to computePrimal() and computeDual()
+  HVector compute_primal_col_;
+  HVector compute_dual_col_;
+  HVector compute_dual_row_;
+
   HighsSimplexStats simplex_stats_;
 
  private:
