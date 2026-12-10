@@ -339,7 +339,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     if (lp.numNz() > 0) return HighsStatus::kError;
   }
   double total = -timer.read();
-  const bool is_lp = !lp.isMip();
+  const bool is_lp = !lp.isMip() || options.solve_relaxation;
   const std::string lp_type = is_lp ? "LP" : "MIP";
   const std::string row_string =
       lp.num_row_ == 0 ? ""
@@ -422,8 +422,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
       if (is_lp) status = HighsBasisStatus::kLower;
     } else {
       if (integer) {
-        value =
-            std::min(std::ceil(lower - primal_feasibility_tolerance), upper);
+        value = std::ceil(lower - primal_feasibility_tolerance);
       } else {
         assert(semi_variable);
         // Semi-variable, so set to zero
@@ -438,7 +437,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
       value = upper;
       if (is_lp) status = HighsBasisStatus::kUpper;
     } else {
-      value = std::max(std::floor(upper + primal_feasibility_tolerance), lower);
+      value = std::floor(upper + primal_feasibility_tolerance);
     }
   };
 
@@ -473,18 +472,18 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
           value = 0;
           if (is_lp) status = HighsBasisStatus::kZero;
           primal_infeasibility = kHighsInf;
-          dual_infeasibility = std::fabs(dual);
+          dual_infeasibility = 0;
         } else {
           // Finite upper bound - since lower exceeds it
           setUpper(value);
           primal_infeasibility = lower - value;
-          dual_infeasibility = std::max(dual, 0.);
+          dual_infeasibility = 0;
         }
       } else {
         // Finite lower bound
         setLower(value);
         primal_infeasibility = value - upper;
-        dual_infeasibility = std::max(-dual, 0.);
+        dual_infeasibility = 0;
       }
       if (semi_variable) {
         // Simplest to set a semi-variable to zero
@@ -601,8 +600,8 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
   if (!is_lp) {
     // Correct info.(num/max/sum)_dual_infeasibilities
     info.num_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
-    info.max_dual_infeasibility = kHighsIllegalInfeasibilityCount;
-    info.sum_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
+    info.max_dual_infeasibility = kHighsIllegalInfeasibilityMeasure;
+    info.sum_dual_infeasibilities = kHighsIllegalInfeasibilityMeasure;
     info.num_semi_infeasibilities = 0;
     info.max_semi_infeasibility = 0;
     info.sum_semi_infeasibilities = 0;
