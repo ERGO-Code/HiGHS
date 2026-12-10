@@ -337,6 +337,17 @@ if (CUPDLP_GPU OR HIPDLP_GPU)
   elseif (HIPDLP_METAL)
     message(NOTICE "Set build HiPDLP with Metal (Apple GPUs)")
 
+    # file(CONFIGURE) embeds the kernel source in the library
+    if(CMAKE_VERSION VERSION_LESS "3.18.0")
+      message(FATAL_ERROR "Metal support requires CMake >= 3.18")
+    endif()
+
+    # The backend is Objective-C++ (with ARC), which GCC cannot compile; and
+    # it shares the C++ standard library with the rest of HiGHS
+    if (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      message(FATAL_ERROR "HIPDLP_METAL needs Clang as the C++ compiler")
+    endif()
+
     # The backend is Objective-C++. Its kernels are compiled at run time, so
     # the Metal toolchain of Xcode is not needed.
     enable_language(OBJCXX)
@@ -773,6 +784,9 @@ if(NOT BUILD_SHARED_LIBS)
     else()
       set(HIGHS_PC_REQUIRES_PRIVATE "zlib")
     endif()
+  endif()
+  if(HIPDLP_METAL)
+    string(APPEND HIGHS_PC_LIBS_PRIVATE " -framework Metal -framework Foundation")
   endif()
 endif()
 

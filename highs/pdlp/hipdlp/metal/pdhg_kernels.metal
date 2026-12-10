@@ -303,41 +303,46 @@ kernel void blas_dot_partials(device const ulong* x [[buffer(0)]],
 
 // ============================================================================
 // Sparse matrix-vector product y = A * x, with A in CSR format. The values of
-// A are converted to df64 once, when the matrix is created.
+// A are converted to df64 once, when the matrix is created. Rows are split
+// by length when the matrix is created: short rows get one thread each, long
+// rows one SIMD-group each, so that a few dense rows do not leave one thread
+// with most of the work.
 // ============================================================================
 struct SpmvArgs {
-  uint n_rows;
+  uint n_rows;  // Rows in the list
 };
 
-// One thread per row
-kernel void spmv_csr_scalar(device const idx_t* row_ptr [[buffer(0)]],
-                            device const idx_t* col_ind [[buffer(1)]],
-                            device const df64* values [[buffer(2)]],
-                            device const ulong* x [[buffer(3)]],
-                            device ulong* y [[buffer(4)]],
-                            constant SpmvArgs& a [[buffer(5)]],
-                            uint gid [[thread_position_in_grid]]) {
+kernel void spmv_csr_short_rows(device const idx_t* row_ptr [[buffer(0)]],
+                                device const idx_t* col_ind [[buffer(1)]],
+                                device const df64* values [[buffer(2)]],
+                                device const ulong* x [[buffer(3)]],
+                                device ulong* y [[buffer(4)]],
+                                device const uint* rows [[buffer(5)]],
+                                constant SpmvArgs& a [[buffer(6)]],
+                                uint gid [[thread_position_in_grid]]) {
   if (gid >= a.n_rows) return;
+  const uint row = rows[gid];
   df64 sum = df64(0.0f);
-  const idx_t end = row_ptr[gid + 1];
-  for (idx_t k = row_ptr[gid]; k < end; k++)
+  const idx_t end = row_ptr[row + 1];
+  for (idx_t k = row_ptr[row]; k < end; k++)
     sum = df_fma(values[k], ld(x, uint(col_ind[k])), sum);
-  st(y, gid, sum);
+  st(y, row, sum);
 }
 
-// One SIMD-group per row, for rows with many nonzeros
-kernel void spmv_csr_vector(device const idx_t* row_ptr [[buffer(0)]],
-                            device const idx_t* col_ind [[buffer(1)]],
-                            device const df64* values [[buffer(2)]],
-                            device const ulong* x [[buffer(3)]],
-                            device ulong* y [[buffer(4)]],
-                            constant SpmvArgs& a [[buffer(5)]],
-                            uint gid [[thread_position_in_grid]],
-                            uint lane [[thread_index_in_simdgroup]],
-                            uint simd_width [[threads_per_simdgroup]]) {
-  const uint row = gid / simd_width;
+kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
+                               device const idx_t* col_ind [[buffer(1)]],
+                               device const df64* values [[buffer(2)]],
+                               device const ulong* x [[buffer(3)]],
+                               device ulong* y [[buffer(4)]],
+                               device const uint* rows [[buffer(5)]],
+                               constant SpmvArgs& a [[buffer(6)]],
+                               uint gid [[thread_position_in_grid]],
+                               uint lane [[thread_index_in_simdgroup]],
+                               uint simd_width [[threads_per_simdgroup]]) {
+  const uint slot = gid / simd_width;
   // A whole SIMD-group shares the row, so it leaves or stays together
-  if (row >= a.n_rows) return;
+  if (slot >= a.n_rows) return;
+  const uint row = rows[slot];
   df64 sum = df64(0.0f);
   const idx_t end = row_ptr[row + 1];
   for (idx_t k = row_ptr[row] + idx_t(lane); k < end; k += idx_t(simd_width))

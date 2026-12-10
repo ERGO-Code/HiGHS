@@ -77,9 +77,10 @@ Command Line Tools. Metal has no double precision, so on Apple GPUs
 HiPDLP stores its data in double precision but computes with pairs of
 single precision numbers. This gives about 48 bits of precision,
 rather than the 53 bits of double precision, and the range of single
-precision: values beyond about `1e38` overflow, and values below about
-`1e-22` lose precision. This is ample for the tolerances that PDLP is
-used with.
+precision: values below about `1e-22` lose precision, and since norms
+square the entries of vectors, entries beyond about `1e19` make them
+overflow. This is ample for the scaled LPs and the tolerances that
+PDLP is used with.
 
 ### Build HiGHS with GPU support
 

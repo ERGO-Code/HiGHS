@@ -221,10 +221,12 @@ else()
       # runtime, and the Metal kernels are compiled from source at run time.
       target_compile_definitions(highs PRIVATE HIPDLP_GPU USE_METAL CUPDLP_CPU)
 
-      set(metal_backend pdlp/hipdlp/metal/metal_backend.mm)
-      set_source_files_properties(${metal_backend}
+      set(metal_sources
+        pdlp/hipdlp/metal/metal_backend.mm
+        pdlp/hipdlp/metal/pdhg_metal.mm)
+      set_source_files_properties(${metal_sources}
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-      target_sources(highs PRIVATE ${metal_backend})
+      target_sources(highs PRIVATE ${metal_sources})
 
       # Embed the kernel source in the library
       set(metal_kernels
