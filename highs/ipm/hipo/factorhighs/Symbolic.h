@@ -68,6 +68,8 @@ struct FactoriseSchedule {
   Int chains{};
   Int recursion_depth{};
 
+  bool hasTask(Int sn) const { return task[sn] != kNoTask; }
+  bool isSingle(Int sn) const { return task[sn] == kSingleTask; }
   Int groups() const { return group_ptr.empty() ? 0 : group_ptr.size() - 1; }
   Int subtrees() const { return group_heads.size(); }
 };

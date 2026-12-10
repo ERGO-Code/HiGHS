@@ -92,10 +92,25 @@ class Factorise {
   // true if holding extra_bytes more would exceed the memory limit
   bool exceedsMemoryLimit(Int64 extra_bytes) const;
 
-  double* getClique(Int sn, CliqueStack* stack, bool head_of_subtree, Int group,
-                    bool parallel);
-  const double* getChildClique(Int child_sn, CliqueStack* stack);
-  void freeChildClique(Int child_sn, CliqueStack* stack);
+  enum class NodeKind { kSerial, kSingle, kGroupMember, kGroupHead };
+  struct NodeContext {
+    NodeKind kind;
+    CliqueStack* stack;
+    Int group;
+    highs::parallel::TaskGroup* children_tg;
+
+    bool single() const { return kind == NodeKind::kSingle; }
+    bool inGroup() const {
+      return kind == NodeKind::kGroupMember || kind == NodeKind::kGroupHead;
+    }
+    bool cliqueOnStack() const {
+      return kind == NodeKind::kSerial || kind == NodeKind::kGroupMember;
+    }
+  };
+
+  double* getClique(Int sn, const NodeContext& node, bool parallel);
+  const double* getChildClique(Int child_sn, const NodeContext& node);
+  void freeChildClique(Int child_sn, const NodeContext& node);
 
   void processTreeSerial();
   bool initGroupStacks();
@@ -103,10 +118,8 @@ class Factorise {
   void processTask(Int sn);
   void processSingleChain(Int top);
   void processGroup(Int group);
-  void processSupernode(Int sn, CliqueStack* stack, bool head_of_subtree,
-                        Int group, highs::parallel::TaskGroup* children_tg);
-  void processSupernodeTask(Int sn, CliqueStack* stack, bool head_of_subtree,
-                            Int group, highs::parallel::TaskGroup* children_tg);
+  void processSupernode(Int sn, const NodeContext& node);
+  void processSupernodeTask(Int sn, const NodeContext& node);
 
  public:
   Factorise(const Symbolic& S, Numeric& num, Int n, Int nz, const Int* rows,
