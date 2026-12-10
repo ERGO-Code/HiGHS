@@ -57,6 +57,7 @@ Int FHsolver::factorise(const Symbolic& S, Int n, Int nz, const Int* rows,
 void FHsolver::releaseReusableMemory() {
   memory_.scratch.releaseAll();
   memory_.parallel_cliques.releaseFree();
+  memory_.stacks.clear();
 }
 
 Int FHsolver::solve(double* x, Int k) const { return N_.solve(x, k); }
