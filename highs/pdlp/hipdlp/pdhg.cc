@@ -611,7 +611,7 @@ void PDLPSolver::solve(std::vector<double>& x, std::vector<double>& y) {
     // -- Step 1 (Major, isolated for restart-FPE check) --
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
     GpuStepParams h_step_params{stepsize_.primal_step, stepsize_.dual_step,
-                                halpern_iteration_};
+                                static_cast<int>(halpern_iteration_)};
     GPU_CHECK(gpuMemcpyAsync(d_step_params_, &h_step_params,
                              sizeof(GpuStepParams), gpuMemcpyHostToDevice,
                              gpu_stream_));
@@ -1584,10 +1584,12 @@ bool PDLPSolver::checkConvergence(const HighsInt iter,
 double PDLPSolver::powerMethod() {
   const HighsLp& lp = lp_;
   double op_norm_sq = 1.0;
-  if (lp.num_col_ == 0 || lp.num_row_ == 0) return op_norm_sq;
+  // Without nonzeros the step size would be infinite
+  if (lp.num_col_ == 0 || lp.num_row_ == 0 || lp.a_matrix_.numNz() == 0)
+    return op_norm_sq;
 
   // Parameters for the power method
-  const HighsInt max_iter = 20;
+  HighsInt max_iter = 20;
   const double tol = 1e-6;
 
   // initialize a random vector x
@@ -1644,7 +1646,13 @@ double PDLPSolver::powerMethod() {
     // Start from a vector
     x_vec.assign(lp.num_col_, 1);
   } else if (power_method == kCuPdlpAATPowerMethod) {
-    x_vec.assign(lp.num_row_, 1);
+    // As in powerMethodGpu(). A vector of ones can be in the null space of
+    // A', for instance with flow conservation rows.
+    x_vec.resize(lp.num_row_);
+    std::mt19937 engine_aat(12345);
+    for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
+      x_vec[iRow] = dis(engine_aat);
+    max_iter = 5000;
   }
   const HighsSparseMatrix& matrix = lp.a_matrix_;
   double lambda = 0.0;
@@ -1692,25 +1700,26 @@ double PDLPSolver::powerMethod() {
           x_vec[iCol] = z_vec[iCol] / z_norm;
 
       } else {
-        // cuPDLP-C power method
-        //
-        // Compute z = AA'x = A(A'x)
+        // cuPDLP-C power method on AA', as in powerMethodGpu()
+        double x_norm = std::sqrt(linalg::dot(x_vec, x_vec));
+        if (!(x_norm > 0) || !std::isfinite(x_norm)) break;
+        for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
+          x_vec[iRow] /= x_norm;
         matrix.productTranspose(y_vec, x_vec);
         matrix.product(z_vec, y_vec);
-        // q = z / norm(z)
-        double z_norm = std::sqrt(linalg::dot(z_vec, z_vec));
-        for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
-          z_vec[iRow] /= z_norm;
-        // Compute the Rayleigh quotient of q which, since q'q=1, is
-        //
-        // lambda = q'AA'q = w^Tw = ||w||_2
-        //
-        // where w = A'q
-        //
-        // y_vec is no longer needed, so w is stored in it
-        matrix.productTranspose(y_vec, z_vec);
-        lambda = linalg::dot(y_vec, y_vec);
+        lambda = linalg::dot(x_vec, z_vec);
+        double residual_sq = 0;
+        for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++) {
+          const double r = z_vec[iRow] - lambda * x_vec[iRow];
+          residual_sq += r * r;
+        }
         x_vec = z_vec;
+        if (std::sqrt(residual_sq) < 1e-4) {
+          if (log_iters)
+            highsLogUser(params_.log_options_, HighsLogType::kInfo,
+                         "%2d %12.6g\n", HighsInt(iter), lambda);
+          break;
+        }
       }
       double dl_lambda = std::fabs(lambda - previous_lambda);
       previous_lambda = lambda;
@@ -1726,7 +1735,8 @@ double PDLPSolver::powerMethod() {
 
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
 double PDLPSolver::powerMethodGpu() {
-  if (a_num_rows_ == 0 || a_num_cols_ == 0) return 1.0;
+  // Without nonzeros the step size would be infinite
+  if (a_num_rows_ == 0 || a_num_cols_ == 0 || a_nnz_ == 0) return 1.0;
 
   const int max_iter = 5000;
   const double tolerance = 1e-4;
@@ -2472,6 +2482,8 @@ void PDLPSolver::closeDebugLog() {
 // =============================================================================
 #if defined(CUPDLP_GPU) || defined(HIPDLP_GPU)
 void PDLPSolver::setupGpu() {
+  // The CSR arrays below hold HighsInt, which is 64-bit with HIGHSINT64.
+  const auto kGpuIndex = sizeof(HighsInt) == 8 ? GPU_INDEX_64I : GPU_INDEX_32I;
   GPU_CHECK(gpuStreamCreate(&gpu_stream_));
 
   // 1. initialize cuSPARSE
@@ -2507,7 +2519,7 @@ void PDLPSolver::setupGpu() {
 
   GPU_SPARSE_CHECK(gpuSparseCreateCsr(
       &mat_a_csr_, a_num_rows_, a_num_cols_, a_nnz_, d_a_row_ptr_, d_a_col_ind_,
-      d_a_val_, GPU_INDEX_32I, GPU_INDEX_32I, GPU_INDEX_BASE_ZERO, GPU_R_64F));
+      d_a_val_, kGpuIndex, kGpuIndex, GPU_INDEX_BASE_ZERO, GPU_R_64F));
 
   // 4. Create matrix AT in CSR format = A in CSC
   const std::vector<HighsInt>& h_at_row_ptr = lp_.a_matrix_.start_;
@@ -2535,7 +2547,7 @@ void PDLPSolver::setupGpu() {
   // Create AT descriptor with swapped dimensions
   GPU_SPARSE_CHECK(gpuSparseCreateCsr(
       &mat_a_T_csr_, a_num_cols_, a_num_rows_, a_nnz_,  // Dimensions swapped!
-      d_at_row_ptr_, d_at_col_ind_, d_at_val_, GPU_INDEX_32I, GPU_INDEX_32I,
+      d_at_row_ptr_, d_at_col_ind_, d_at_val_, kGpuIndex, kGpuIndex,
       GPU_INDEX_BASE_ZERO, GPU_R_64F));
 
   GPU_CHECK(gpuMalloc(&d_col_cost_, a_num_cols_ * sizeof(double)));
@@ -2677,11 +2689,15 @@ void PDLPSolver::setupGpu() {
 }
 
 void PDLPSolver::cleanupGpu() {
-  if (gpu_stream_) GPU_CHECK(gpuStreamDestroy(gpu_stream_));
-  if (cusparse_handle_) GPU_SPARSE_CHECK(gpuSparseDestroy(cusparse_handle_));
-  if (cublas_handle_) GPU_BLAS_CHECK(gpuBlasDestroy(cublas_handle_));
+  // The stream goes last, after the handles bound to it
+  if (vec_x_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_x_desc_));
+  if (vec_y_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_y_desc_));
+  if (vec_ax_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_ax_desc_));
+  if (vec_aty_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_aty_desc_));
   if (mat_a_csr_) GPU_SPARSE_CHECK(gpuSparseDestroySpMat(mat_a_csr_));
   if (mat_a_T_csr_) GPU_SPARSE_CHECK(gpuSparseDestroySpMat(mat_a_T_csr_));
+  if (cusparse_handle_) GPU_SPARSE_CHECK(gpuSparseDestroy(cusparse_handle_));
+  if (cublas_handle_) GPU_BLAS_CHECK(gpuBlasDestroy(cublas_handle_));
   GPU_CHECK(gpuFree(d_a_row_ptr_));
   GPU_CHECK(gpuFree(d_a_col_ind_));
   GPU_CHECK(gpuFree(d_a_val_));
@@ -2717,6 +2733,8 @@ void PDLPSolver::cleanupGpu() {
   GPU_CHECK(gpuFree(d_aty_next_));
   GPU_CHECK(gpuFree(d_x_sum_));
   GPU_CHECK(gpuFree(d_y_sum_));
+  GPU_CHECK(gpuFree(d_x_avg_));
+  GPU_CHECK(gpuFree(d_y_avg_));
   GPU_CHECK(gpuFree(d_spmv_buffer_ax_));
   GPU_CHECK(gpuFree(d_spmv_buffer_aty_));
   GPU_CHECK(gpuFree(d_convergence_results_));
@@ -2728,10 +2746,7 @@ void PDLPSolver::cleanupGpu() {
   if (d_row_scale_) GPU_CHECK(gpuFree(d_row_scale_));
   GPU_CHECK(gpuFree(d_buffer_));
   GPU_CHECK(gpuFree(d_buffer2_));
-  if (vec_x_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_x_desc_));
-  if (vec_y_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_y_desc_));
-  if (vec_ax_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_ax_desc_));
-  if (vec_aty_desc_) GPU_SPARSE_CHECK(gpuSparseDestroyDnVec(vec_aty_desc_));
+  if (gpu_stream_) GPU_CHECK(gpuStreamDestroy(gpu_stream_));
 }
 
 void PDLPSolver::linalgGpuAx(const double* d_x_in, double* d_ax_out) {
@@ -2802,7 +2817,7 @@ void PDLPSolver::launchKernelUpdateAverages(double weight) {
 }
 
 void PDLPSolver::launchKernelScaleVector(double* d_out, const double* d_in,
-                                         double Scale, int n) {
+                                         double Scale, HighsInt n) {
   launchKernelScaleVector_wrapper(d_out, d_in, Scale, n, gpu_stream_);
   GPU_CHECK(gpuGetLastError());
 }

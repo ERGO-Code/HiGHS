@@ -326,7 +326,8 @@ class PDLPSolver {
   double computeNonlinearityGpu(const double* d_x_new, const double* d_x_old,
                                 const double* d_aty_new,
                                 const double* d_aty_old);
-  double computeDiffNormCuBLAS(const double* d_a, const double* d_b, int n);
+  double computeDiffNormCuBLAS(const double* d_a, const double* d_b,
+                               HighsInt n);
   void performHalpernPdhgStepGpu(bool is_major, int k_offset);
   double computeFixedPointErrorGpu();
 
