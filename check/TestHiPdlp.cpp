@@ -242,10 +242,10 @@ static void checkMetalSpmv(const HighsInt num_row, const HighsInt num_col,
               metalMemcpyHostToDevice);
   metalMemcpy(d_index, index.data(), index.size() * sizeof(HighsInt),
               metalMemcpyHostToDevice);
-  metalMemcpy(d_value, value.data(), num_nz * sizeof(double),
-              metalMemcpyHostToDevice);
-  metalMemcpy(d_v, v.data(), num_col * sizeof(double),
-              metalMemcpyHostToDevice);
+  metalMemcpyDf(d_value, value.data(), num_nz * sizeof(double),
+                metalMemcpyHostToDevice, true);
+  metalMemcpyDf(d_v, v.data(), num_col * sizeof(double),
+                metalMemcpyHostToDevice, true);
 
   const metalIndexType_t index_type =
       sizeof(HighsInt) == 8 ? METAL_INDEX_64I : METAL_INDEX_32I;
@@ -269,8 +269,8 @@ static void checkMetalSpmv(const HighsInt num_row, const HighsInt num_col,
                           METAL_SPMV_ALG_DEFAULT,
                           nullptr) == METAL_STATUS_SUCCESS);
   std::vector<double> av(num_row);
-  REQUIRE(metalMemcpy(av.data(), d_av, num_row * sizeof(double),
-                      metalMemcpyDeviceToHost) == metalSuccess);
+  REQUIRE(metalMemcpyDf(av.data(), d_av, num_row * sizeof(double),
+                        metalMemcpyDeviceToHost, true) == metalSuccess);
   for (HighsInt i = 0; i < num_row; i++) {
     double reference = 0.0;
     for (HighsInt k = start[i]; k < start[i + 1]; k++)
@@ -290,18 +290,20 @@ static void checkMetalSpmv(const HighsInt num_row, const HighsInt num_col,
 // The Metal kernels compute with float-float numbers (about 48 bits) on
 // IEEE doubles: check the conversions in both directions, including the
 // special values, and the BLAS and SpMV operations, against double results
+// Device vectors hold float-floats, so double copies convert (metalMemcpyDf
+// with df64 = true), as gpuMemcpy does
 TEST_CASE("hi-pdlp-metal-arithmetic", "[hipdlp]") {
   if (!metalDeviceAvailable()) return;
   const double inf = std::numeric_limits<double>::infinity();
-  const std::vector<double> x = {0.0,    -0.0,    1.0 / 3.0, -2.5e-7, 3.0e15,
-                                 1e-20,  -7.25,   inf,       -inf,    1234.5};
+  const std::vector<double> x = {0.0,   -0.0,  1.0 / 3.0, -2.5e-7, 3.0e15,
+                                 1e-20, -7.25, inf,       -inf,    1234.5};
   const int n = static_cast<int>(x.size());
   const size_t bytes = n * sizeof(double);
   double* d_x = nullptr;
   double* d_y = nullptr;
   REQUIRE(metalMalloc(&d_x, bytes) == metalSuccess);
   REQUIRE(metalMalloc(&d_y, bytes) == metalSuccess);
-  REQUIRE(metalMemcpy(d_x, x.data(), bytes, metalMemcpyHostToDevice) ==
+  REQUIRE(metalMemcpyDf(d_x, x.data(), bytes, metalMemcpyHostToDevice, true) ==
           metalSuccess);
   metalBlasHandle_t blas = nullptr;
   REQUIRE(metalBlasCreate(&blas) == METAL_STATUS_SUCCESS);
@@ -310,8 +312,8 @@ TEST_CASE("hi-pdlp-metal-arithmetic", "[hipdlp]") {
   const double one = 1.0;
   REQUIRE(metalBlasDscal(blas, n, &one, d_x, 1) == METAL_STATUS_SUCCESS);
   std::vector<double> result(n);
-  REQUIRE(metalMemcpy(result.data(), d_x, bytes, metalMemcpyDeviceToHost) ==
-          metalSuccess);
+  REQUIRE(metalMemcpyDf(result.data(), d_x, bytes, metalMemcpyDeviceToHost,
+                        true) == metalSuccess);
   for (int i = 0; i < n; i++) {
     if (std::isinf(x[i])) {
       REQUIRE(result[i] == x[i]);
@@ -323,12 +325,12 @@ TEST_CASE("hi-pdlp-metal-arithmetic", "[hipdlp]") {
   // axpy and dot on the finite values
   const int n_finite = 7;
   const double alpha = 0.3;
-  REQUIRE(metalMemcpy(d_y, x.data(), bytes, metalMemcpyHostToDevice) ==
+  REQUIRE(metalMemcpyDf(d_y, x.data(), bytes, metalMemcpyHostToDevice, true) ==
           metalSuccess);
   REQUIRE(metalBlasDaxpy(blas, n_finite, &alpha, d_x, 1, d_y, 1) ==
           METAL_STATUS_SUCCESS);
-  REQUIRE(metalMemcpy(result.data(), d_y, bytes, metalMemcpyDeviceToHost) ==
-          metalSuccess);
+  REQUIRE(metalMemcpyDf(result.data(), d_y, bytes, metalMemcpyDeviceToHost,
+                        true) == metalSuccess);
   double dot_reference = 0.0;
   for (int i = 0; i < n_finite; i++) {
     const double y = alpha * x[i] + x[i];
@@ -364,7 +366,7 @@ TEST_CASE("hi-pdlp-metal-arithmetic", "[hipdlp]") {
 }
 
 // The Metal backend has one context per process: HiPDLP solves in parallel
-// threads share it, and must each get their own result
+// threads take turns on it, and must each get their own result
 TEST_CASE("hi-pdlp-metal-concurrent-solves", "[hipdlp]") {
   if (!metalDeviceAvailable()) return;
   // Models whose solves take long enough to overlap

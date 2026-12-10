@@ -1,11 +1,13 @@
 // Metal kernels of the Apple GPU backend of HiPDLP.
 //
 // Metal Shading Language has no double type, but HiPDLP keeps its data as
-// IEEE doubles. The device buffers therefore hold the raw bits of doubles
-// (ulong), and each kernel decodes them into a float-float ("df64") pair,
-// computes with float-float arithmetic, and encodes the result back. This
-// gives about 48 bits of precision, against 53 for double, and the exponent
-// range of float. The host side never sees the float-float format.
+// IEEE doubles. Device vectors therefore hold float-float ("df64") pairs
+// directly, converted once by the typed copy (gpuMemcpy), so the kernels
+// read them without a per-access decode. This gives about 48 bits of
+// precision, against 53 for double, and the exponent range of float. The
+// host side never sees the float-float format. Range: squared sums overflow
+// the float exponent above ~1.8e19, and values below ~1e-30 lose their low
+// word.
 //
 // The float-float algorithms need IEEE-exact float arithmetic: the library
 // must be compiled with fast math disabled (see metal_backend.mm).
@@ -110,6 +112,7 @@ inline df64 df_from_int(int k) {
   return df64(hi, float(k - int(hi)));
 }
 
+
 // ============================================================================
 // Conversion between the bits of an IEEE double and df64
 // ============================================================================
@@ -132,75 +135,8 @@ inline df64 df_from_bits(ulong bits) {
   return df_fix(quick_two_sum(sgn * hi, sgn * lo));
 }
 
-// Position of the leading one of a non-zero ulong
-inline int leading_bit(ulong v) {
-  const uint high = uint(v >> 32);
-  return high != 0 ? 63 - int(clz(high)) : 31 - int(clz(uint(v)));
-}
-
-inline ulong df_to_bits(df64 a) {
-  if (isnan(a.x)) return 0x7FF8000000000000ul;
-  a = quick_two_sum(a.x, a.y);
-  const uint hb = as_type<uint>(a.x);
-  const ulong sign = ulong(hb >> 31) << 63;
-  if (isinf(a.x)) return sign | 0x7FF0000000000000ul;
-  if (a.x == 0.0f) return sign;
-
-  // |hi| = hm * 2^hexp and |lo| = lm * 2^lexp
-  const uint he = (hb >> 23) & 0xFFu;
-  ulong hm = hb & 0x7FFFFFu;
-  int hexp = -149;
-  if (he != 0) {
-    hm |= 0x800000u;
-    hexp = int(he) - 150;
-  }
-  const uint lb = as_type<uint>(a.y);
-  const uint le = (lb >> 23) & 0xFFu;
-  ulong lm = lb & 0x7FFFFFu;
-  int lexp = -149;
-  if (le != 0) {
-    lm |= 0x800000u;
-    lexp = int(le) - 150;
-  }
-
-  // Exact sum hi + lo as an integer in units of 2^(hexp - kShift). Since
-  // |lo| <= ulp(hi) / 2, the bits of lo below 2^(hexp - kShift) are beyond
-  // double precision.
-  const int kShift = 30;
-  ulong v = hm << kShift;
-  if (lm != 0) {
-    const int sh = lexp - (hexp - kShift);
-    ulong l = 0;
-    if (sh >= 0)
-      l = lm << min(sh, kShift);
-    else if (sh > -64)
-      l = lm >> (-sh);
-    v = ((hb ^ lb) >> 31) == 0 ? v + l : v - l;
-  }
-
-  // Round v to a 53-bit significand
-  int p = leading_bit(v);
-  ulong mant;
-  if (p > 52) {
-    const int shift = p - 52;
-    mant = v >> shift;
-    const ulong rem = v & ((1ul << shift) - 1);
-    const ulong halfway = 1ul << (shift - 1);
-    if (rem > halfway || (rem == halfway && (mant & 1ul) != 0)) mant++;
-    if (mant == (1ul << 53)) {
-      mant >>= 1;
-      p++;
-    }
-  } else {
-    mant = v << (52 - p);
-  }
-  // Within the range of normal doubles, since hi is a float
-  const long biased = long(p + hexp - kShift + 1023);
-  return sign | (ulong(biased) << 52) | (mant & kMantissaMask);
-}
-
-inline df64 ld(device const ulong* p, uint i) { return df_from_bits(p[i]); }
-inline void st(device ulong* p, uint i, df64 v) { p[i] = df_to_bits(v); }
+inline df64 ld(device const df64* p, uint i) { return p[i]; }
+inline void st(device df64* p, uint i, df64 v) { p[i] = v; }
 
 // ============================================================================
 // Reductions: each threadgroup writes K partial sums (as doubles) to
@@ -220,7 +156,7 @@ inline df64 simd_df_sum(df64 v, uint simd_width) {
 template <int K>
 inline void threadgroup_reduce_store(thread df64* v,
                                      threadgroup df64* scratch,
-                                     device ulong* partials, uint group,
+                                     device df64* partials, uint group,
                                      uint lane, uint simd_id, uint n_simd,
                                      uint simd_width) {
   for (int k = 0; k < K; k++) v[k] = simd_df_sum(v[k], simd_width);
@@ -233,7 +169,7 @@ inline void threadgroup_reduce_store(thread df64* v,
       v[k] = simd_df_sum(t, simd_width);
     }
     if (lane == 0)
-      for (int k = 0; k < K; k++) partials[group * K + k] = df_to_bits(v[k]);
+      for (int k = 0; k < K; k++) partials[group * K + k] = v[k];
   }
 }
 
@@ -269,15 +205,15 @@ struct AxpyArgs {
 };
 
 // y = alpha * x + y
-kernel void blas_axpy(device const ulong* x [[buffer(0)]],
-                      device ulong* y [[buffer(1)]],
+kernel void blas_axpy(device const df64* x [[buffer(0)]],
+                      device df64* y [[buffer(1)]],
                       constant AxpyArgs& a [[buffer(2)]],
                       uint gid [[thread_position_in_grid]]) {
   if (gid < a.n) st(y, gid, df_fma(a.alpha, ld(x, gid), ld(y, gid)));
 }
 
 // x = alpha * x
-kernel void blas_scal(device ulong* x [[buffer(0)]],
+kernel void blas_scal(device df64* x [[buffer(0)]],
                       constant AxpyArgs& a [[buffer(1)]],
                       uint gid [[thread_position_in_grid]]) {
   if (gid < a.n) st(x, gid, df_mul(a.alpha, ld(x, gid)));
@@ -288,9 +224,9 @@ struct DotArgs {
 };
 
 // Partial sums of x . y (x . x for a norm)
-kernel void blas_dot_partials(device const ulong* x [[buffer(0)]],
-                              device const ulong* y [[buffer(1)]],
-                              device ulong* partials [[buffer(2)]],
+kernel void blas_dot_partials(device const df64* x [[buffer(0)]],
+                              device const df64* y [[buffer(1)]],
+                              device df64* partials [[buffer(2)]],
                               constant DotArgs& a [[buffer(3)]],
                               REDUCTION_ATTRIBUTES) {
   threadgroup df64 scratch[MAX_SIMDGROUPS];
@@ -312,28 +248,40 @@ struct SpmvArgs {
   uint n_rows;  // Rows in the list
 };
 
+// Graded unroll: four independent df64 accumulators, so the dependency
+// chain through df_fma (several dependent float ops each) is broken into
+// four parallel chains; the row loop is unrolled by 4 for the tail.
 kernel void spmv_csr_short_rows(device const idx_t* row_ptr [[buffer(0)]],
                                 device const idx_t* col_ind [[buffer(1)]],
                                 device const df64* values [[buffer(2)]],
-                                device const ulong* x [[buffer(3)]],
-                                device ulong* y [[buffer(4)]],
+                                device const df64* x [[buffer(3)]],
+                                device df64* y [[buffer(4)]],
                                 device const uint* rows [[buffer(5)]],
                                 constant SpmvArgs& a [[buffer(6)]],
                                 uint gid [[thread_position_in_grid]]) {
   if (gid >= a.n_rows) return;
   const uint row = rows[gid];
-  df64 sum = df64(0.0f);
+  df64 s0 = df64(0.0f), s1 = s0, s2 = s0, s3 = s0;
   const idx_t end = row_ptr[row + 1];
-  for (idx_t k = row_ptr[row]; k < end; k++)
-    sum = df_fma(values[k], ld(x, uint(col_ind[k])), sum);
-  st(y, row, sum);
+  idx_t k = row_ptr[row];
+  for (; k + 4 <= end; k += 4) {
+    s0 = df_fma(values[k], ld(x, uint(col_ind[k])), s0);
+    s1 = df_fma(values[k + 1], ld(x, uint(col_ind[k + 1])), s1);
+    s2 = df_fma(values[k + 2], ld(x, uint(col_ind[k + 2])), s2);
+    s3 = df_fma(values[k + 3], ld(x, uint(col_ind[k + 3])), s3);
+  }
+  for (; k < end; k++) s0 = df_fma(values[k], ld(x, uint(col_ind[k])), s0);
+  st(y, row, df_add(df_add(s0, s1), df_add(s2, s3)));
 }
 
+// The warp kernel is graded 4*sw/2*sw/sw/tail (sw = SIMD-group width, 32 on
+// Apple GPUs): each lane keeps four independent accumulators, so long rows
+// do not serialize on one df_fma chain.
 kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
                                device const idx_t* col_ind [[buffer(1)]],
                                device const df64* values [[buffer(2)]],
-                               device const ulong* x [[buffer(3)]],
-                               device ulong* y [[buffer(4)]],
+                               device const df64* x [[buffer(3)]],
+                               device df64* y [[buffer(4)]],
                                device const uint* rows [[buffer(5)]],
                                constant SpmvArgs& a [[buffer(6)]],
                                uint gid [[thread_position_in_grid]],
@@ -343,11 +291,35 @@ kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
   // A whole SIMD-group shares the row, so it leaves or stays together
   if (slot >= a.n_rows) return;
   const uint row = rows[slot];
-  df64 sum = df64(0.0f);
-  const idx_t end = row_ptr[row + 1];
-  for (idx_t k = row_ptr[row] + idx_t(lane); k < end; k += idx_t(simd_width))
-    sum = df_fma(values[k], ld(x, uint(col_ind[k])), sum);
-  sum = simd_df_sum(sum, simd_width);
+  idx_t k = row_ptr[row];
+  idx_t len = row_ptr[row + 1] - k;
+  const idx_t l = idx_t(lane);
+  const idx_t sw = idx_t(simd_width);
+  df64 a0 = df64(0.0f), a1 = a0, a2 = a0, a3 = a0;
+  for (; len >= 4 * sw; k += 4 * sw, len -= 4 * sw) {
+    const idx_t b0 = k + l, b1 = b0 + sw, b2 = b0 + 2 * sw, b3 = b0 + 3 * sw;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    a1 = df_fma(values[b1], ld(x, uint(col_ind[b1])), a1);
+    a2 = df_fma(values[b2], ld(x, uint(col_ind[b2])), a2);
+    a3 = df_fma(values[b3], ld(x, uint(col_ind[b3])), a3);
+  }
+  if (len >= 2 * sw) {
+    const idx_t b0 = k + l, b1 = b0 + sw;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    a1 = df_fma(values[b1], ld(x, uint(col_ind[b1])), a1);
+    k += 2 * sw; len -= 2 * sw;
+  }
+  if (len >= sw) {
+    const idx_t b0 = k + l;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+    k += sw; len -= sw;
+  }
+  if (l < len) {
+    const idx_t b0 = k + l;
+    a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
+  }
+  const df64 sum =
+      simd_df_sum(df_add(df_add(a0, a1), df_add(a2, a3)), simd_width);
   if (lane == 0) st(y, row, sum);
 }
 
@@ -360,12 +332,12 @@ struct StepArgs {
 };
 
 // x_new = proj_[l, u](x_old + step * (aty - c))
-kernel void update_x(device ulong* x_new [[buffer(0)]],
-                     device const ulong* x_old [[buffer(1)]],
-                     device const ulong* aty [[buffer(2)]],
-                     device const ulong* cost [[buffer(3)]],
-                     device const ulong* lower [[buffer(4)]],
-                     device const ulong* upper [[buffer(5)]],
+kernel void update_x(device df64* x_new [[buffer(0)]],
+                     device const df64* x_old [[buffer(1)]],
+                     device const df64* aty [[buffer(2)]],
+                     device const df64* cost [[buffer(3)]],
+                     device const df64* lower [[buffer(4)]],
+                     device const df64* upper [[buffer(5)]],
                      constant StepArgs& a [[buffer(6)]],
                      uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
@@ -373,11 +345,11 @@ kernel void update_x(device ulong* x_new [[buffer(0)]],
   st(x_new, i, df_min(df_max(x, ld(lower, i)), ld(upper, i)));
 }
 
-kernel void update_y(device ulong* y_new [[buffer(0)]],
-                     device const ulong* y_old [[buffer(1)]],
-                     device const ulong* ax_old [[buffer(2)]],
-                     device const ulong* ax_new [[buffer(3)]],
-                     device const ulong* rhs [[buffer(4)]],
+kernel void update_y(device df64* y_new [[buffer(0)]],
+                     device const df64* y_old [[buffer(1)]],
+                     device const df64* ax_old [[buffer(2)]],
+                     device const df64* ax_new [[buffer(3)]],
+                     device const df64* rhs [[buffer(4)]],
                      device const uchar* is_equality [[buffer(5)]],
                      constant StepArgs& a [[buffer(6)]],
                      uint j [[thread_position_in_grid]]) {
@@ -394,10 +366,10 @@ struct AveragesArgs {
   uint n_rows;
 };
 
-kernel void update_averages(device ulong* x_sum [[buffer(0)]],
-                            device ulong* y_sum [[buffer(1)]],
-                            device const ulong* x_next [[buffer(2)]],
-                            device const ulong* y_next [[buffer(3)]],
+kernel void update_averages(device df64* x_sum [[buffer(0)]],
+                            device df64* y_sum [[buffer(1)]],
+                            device const df64* x_next [[buffer(2)]],
+                            device const df64* y_next [[buffer(3)]],
                             constant AveragesArgs& a [[buffer(4)]],
                             uint i [[thread_position_in_grid]]) {
   if (i < a.n_cols)
@@ -411,8 +383,8 @@ struct ScaleArgs {
   uint n;
 };
 
-kernel void scale_vector(device ulong* out [[buffer(0)]],
-                         device const ulong* in [[buffer(1)]],
+kernel void scale_vector(device df64* out [[buffer(0)]],
+                         device const df64* in [[buffer(1)]],
                          constant ScaleArgs& a [[buffer(2)]],
                          uint i [[thread_position_in_grid]]) {
   if (i < a.n) st(out, i, df_mul(ld(in, i), a.scale));
@@ -429,11 +401,11 @@ struct CheckArgs {
 };
 
 // Partials: [primal feasibility squared, dual objective]
-kernel void check_primal(device ulong* partials [[buffer(0)]],
-                         device const ulong* ax [[buffer(1)]],
-                         device const ulong* y [[buffer(2)]],
-                         device const ulong* row_lower [[buffer(3)]],
-                         device const ulong* row_scale [[buffer(4)]],
+kernel void check_primal(device df64* partials [[buffer(0)]],
+                         device const df64* ax [[buffer(1)]],
+                         device const df64* y [[buffer(2)]],
+                         device const df64* row_lower [[buffer(3)]],
+                         device const df64* row_scale [[buffer(4)]],
                          device const uchar* is_equality [[buffer(5)]],
                          constant CheckArgs& a [[buffer(6)]],
                          REDUCTION_ATTRIBUTES) {
@@ -453,15 +425,15 @@ kernel void check_primal(device ulong* partials [[buffer(0)]],
 
 // Partials: [dual feasibility squared, primal objective, dual objective]
 // slack_pos is the raw Halpern slack on input when use_halpern_slack is set
-kernel void check_dual(device ulong* partials [[buffer(0)]],
-                       device ulong* slack_pos [[buffer(1)]],
-                       device ulong* slack_neg [[buffer(2)]],
-                       device const ulong* aty [[buffer(3)]],
-                       device const ulong* x [[buffer(4)]],
-                       device const ulong* cost [[buffer(5)]],
-                       device const ulong* col_lower [[buffer(6)]],
-                       device const ulong* col_upper [[buffer(7)]],
-                       device const ulong* col_scale [[buffer(8)]],
+kernel void check_dual(device df64* partials [[buffer(0)]],
+                       device df64* slack_pos [[buffer(1)]],
+                       device df64* slack_neg [[buffer(2)]],
+                       device const df64* aty [[buffer(3)]],
+                       device const df64* x [[buffer(4)]],
+                       device const df64* cost [[buffer(5)]],
+                       device const df64* col_lower [[buffer(6)]],
+                       device const df64* col_upper [[buffer(7)]],
+                       device const df64* col_scale [[buffer(8)]],
                        constant CheckArgs& a [[buffer(9)]],
                        REDUCTION_ATTRIBUTES) {
   threadgroup df64 scratch[MAX_SIMDGROUPS * 3];
@@ -507,44 +479,44 @@ struct CountArgs {
   uint n;
 };
 
-inline df64 halpern_primal_temp(device const ulong* current,
-                                device const ulong* dual_product,
-                                device const ulong* objective, df64 step,
+inline df64 halpern_primal_temp(device const df64* current,
+                                device const df64* dual_product,
+                                device const df64* objective, df64 step,
                                 uint i) {
   return df_fma(-step, df_sub(ld(objective, i), ld(dual_product, i)),
                 ld(current, i));
 }
 
-kernel void halpern_primal_minor(device const ulong* current [[buffer(0)]],
-                                 device ulong* reflected [[buffer(1)]],
-                                 device const ulong* dual_product [[buffer(2)]],
-                                 device const ulong* objective [[buffer(3)]],
-                                 device const ulong* var_lb [[buffer(4)]],
-                                 device const ulong* var_ub [[buffer(5)]],
+kernel void halpern_primal_minor(device const df64* current [[buffer(0)]],
+                                 device df64* reflected [[buffer(1)]],
+                                 device const df64* dual_product [[buffer(2)]],
+                                 device const df64* objective [[buffer(3)]],
+                                 device const df64* var_lb [[buffer(4)]],
+                                 device const df64* var_ub [[buffer(5)]],
                                  device const ulong* step_size [[buffer(6)]],
                                  constant CountArgs& a [[buffer(7)]],
                                  uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
-  const df64 step = ld(step_size, 0);
+  const df64 step = df_from_bits(step_size[0]);
   const df64 temp =
       halpern_primal_temp(current, dual_product, objective, step, i);
   const df64 proj = df_max(ld(var_lb, i), df_min(temp, ld(var_ub, i)));
   st(reflected, i, df_fma(df64(2.0f, 0.0f), proj, -ld(current, i)));
 }
 
-kernel void halpern_primal_major(device const ulong* current [[buffer(0)]],
-                                 device ulong* pdhg [[buffer(1)]],
-                                 device ulong* reflected [[buffer(2)]],
-                                 device const ulong* dual_product [[buffer(3)]],
-                                 device const ulong* objective [[buffer(4)]],
-                                 device const ulong* var_lb [[buffer(5)]],
-                                 device const ulong* var_ub [[buffer(6)]],
+kernel void halpern_primal_major(device const df64* current [[buffer(0)]],
+                                 device df64* pdhg [[buffer(1)]],
+                                 device df64* reflected [[buffer(2)]],
+                                 device const df64* dual_product [[buffer(3)]],
+                                 device const df64* objective [[buffer(4)]],
+                                 device const df64* var_lb [[buffer(5)]],
+                                 device const df64* var_ub [[buffer(6)]],
                                  device const ulong* step_size [[buffer(7)]],
-                                 device ulong* dual_slack [[buffer(8)]],
+                                 device df64* dual_slack [[buffer(8)]],
                                  constant CountArgs& a [[buffer(9)]],
                                  uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
-  const df64 step = ld(step_size, 0);
+  const df64 step = df_from_bits(step_size[0]);
   const df64 inv_step = df_div(df64(1.0f, 0.0f), step);
   const df64 temp =
       halpern_primal_temp(current, dual_product, objective, step, i);
@@ -554,9 +526,9 @@ kernel void halpern_primal_major(device const ulong* current [[buffer(0)]],
   st(reflected, i, df_fma(df64(2.0f, 0.0f), proj, -ld(current, i)));
 }
 
-inline df64 halpern_dual_pdhg(device const ulong* current,
-                              device const ulong* primal_product,
-                              device const ulong* rhs,
+inline df64 halpern_dual_pdhg(device const df64* current,
+                              device const df64* primal_product,
+                              device const df64* rhs,
                               device const uchar* is_equality, df64 step,
                               uint i) {
   const df64 update = df_fma(step, df_sub(ld(rhs, i), ld(primal_product, i)),
@@ -564,32 +536,34 @@ inline df64 halpern_dual_pdhg(device const ulong* current,
   return is_equality[i] ? update : df_max(df64(0.0f), update);
 }
 
-kernel void halpern_dual_minor(device const ulong* current [[buffer(0)]],
-                               device ulong* reflected [[buffer(1)]],
-                               device const ulong* primal_product [[buffer(2)]],
-                               device const ulong* rhs [[buffer(3)]],
+kernel void halpern_dual_minor(device const df64* current [[buffer(0)]],
+                               device df64* reflected [[buffer(1)]],
+                               device const df64* primal_product [[buffer(2)]],
+                               device const df64* rhs [[buffer(3)]],
                                device const uchar* is_equality [[buffer(4)]],
                                device const ulong* step_size [[buffer(5)]],
                                constant CountArgs& a [[buffer(6)]],
                                uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
-  const df64 pdhg = halpern_dual_pdhg(current, primal_product, rhs,
-                                      is_equality, ld(step_size, 0), i);
+  const df64 step = df_from_bits(step_size[0]);
+  const df64 pdhg =
+      halpern_dual_pdhg(current, primal_product, rhs, is_equality, step, i);
   st(reflected, i, df_fma(df64(2.0f, 0.0f), pdhg, -ld(current, i)));
 }
 
-kernel void halpern_dual_major(device const ulong* current [[buffer(0)]],
-                               device ulong* pdhg_out [[buffer(1)]],
-                               device ulong* reflected [[buffer(2)]],
-                               device const ulong* primal_product [[buffer(3)]],
-                               device const ulong* rhs [[buffer(4)]],
+kernel void halpern_dual_major(device const df64* current [[buffer(0)]],
+                               device df64* pdhg_out [[buffer(1)]],
+                               device df64* reflected [[buffer(2)]],
+                               device const df64* primal_product [[buffer(3)]],
+                               device const df64* rhs [[buffer(4)]],
                                device const uchar* is_equality [[buffer(5)]],
                                device const ulong* step_size [[buffer(6)]],
                                constant CountArgs& a [[buffer(7)]],
                                uint i [[thread_position_in_grid]]) {
   if (i >= a.n) return;
-  const df64 pdhg = halpern_dual_pdhg(current, primal_product, rhs,
-                                      is_equality, ld(step_size, 0), i);
+  const df64 step = df_from_bits(step_size[0]);
+  const df64 pdhg =
+      halpern_dual_pdhg(current, primal_product, rhs, is_equality, step, i);
   st(pdhg_out, i, pdhg);
   st(reflected, i, df_fma(df64(2.0f, 0.0f), pdhg, -ld(current, i)));
 }
@@ -603,9 +577,9 @@ struct BlendArgs {
 
 // current = w * (rho * reflected + (1 - rho) * current) + (1 - w) * initial
 // with w = k / (k + 1)
-kernel void halpern_blend(device ulong* current [[buffer(0)]],
-                          device const ulong* reflected [[buffer(1)]],
-                          device const ulong* initial [[buffer(2)]],
+kernel void halpern_blend(device df64* current [[buffer(0)]],
+                          device const df64* reflected [[buffer(1)]],
+                          device const df64* initial [[buffer(2)]],
                           device const int* halpern_iteration [[buffer(3)]],
                           constant BlendArgs& a [[buffer(4)]],
                           uint i [[thread_position_in_grid]]) {
