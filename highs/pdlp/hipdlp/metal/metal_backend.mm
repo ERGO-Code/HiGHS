@@ -2,6 +2,7 @@
 // in metal_runtime.h. The PDHG kernel launchers are in pdhg_metal.mm, and the
 // kernels in pdhg_kernels.metal, compiled at run time.
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -205,12 +206,23 @@ metalError_t metalMemsetAsync(void* ptr, int value, size_t size,
   return metalSuccess;
 }
 
+// One HiPDLP solve per process: the context (device, queue, partials, buffer
+// map) is shared, so a second concurrent solve would interleave dispatches
+// and corrupt them. Stream create/destroy (once per solve) take the lock.
+static std::atomic<int> g_solver_active{0};
+
 metalError_t metalStreamCreate(metalStream_t* stream) {
   MetalContext& context = MetalContext::get();
   std::lock_guard<std::recursive_mutex> lock(context.mutex);
   *stream = nullptr;
+  int expected = 0;
+  if (!g_solver_active.compare_exchange_strong(expected, 1))
+    return metalErrorNotSupported;
   const metalError_t error = context.initialise();
-  if (error != metalSuccess) return error;
+  if (error != metalSuccess) {
+    g_solver_active.store(0);
+    return error;
+  }
   *stream = new MetalStream();
   return metalSuccess;
 }
@@ -218,7 +230,9 @@ metalError_t metalStreamCreate(metalStream_t* stream) {
 metalError_t metalStreamDestroy(metalStream_t stream) {
   MetalContext& context = MetalContext::get();
   std::lock_guard<std::recursive_mutex> lock(context.mutex);
+  // Only the solve that holds the lock (a non-null stream) releases it.
   if (stream == nullptr) return metalSuccess;
+  g_solver_active.store(0);
   delete stream;
   return context.synchronize();
 }

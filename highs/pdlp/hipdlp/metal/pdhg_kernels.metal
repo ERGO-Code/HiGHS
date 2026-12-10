@@ -5,7 +5,9 @@
 // directly, converted once by the typed copy (gpuMemcpy), so the kernels
 // read them without a per-access decode. This gives about 48 bits of
 // precision, against 53 for double, and the exponent range of float. The
-// host side never sees the float-float format.
+// host side never sees the float-float format. Range: squared sums overflow
+// the float exponent above ~1.8e19, and values below ~1e-30 lose their low
+// word.
 //
 // The float-float algorithms need IEEE-exact float arithmetic: the library
 // must be compiled with fast math disabled (see metal_backend.mm).
@@ -272,9 +274,9 @@ kernel void spmv_csr_short_rows(device const idx_t* row_ptr [[buffer(0)]],
   st(y, row, df_add(df_add(s0, s1), df_add(s2, s3)));
 }
 
-// The warp kernel is graded 128/64/32/tail: each lane keeps four independent
-// accumulators covering 128 nonzeros per iteration, so long rows do not
-// serialize on one df_fma chain.
+// The warp kernel is graded 4*sw/2*sw/sw/tail (sw = SIMD-group width, 32 on
+// Apple GPUs): each lane keeps four independent accumulators, so long rows
+// do not serialize on one df_fma chain.
 kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
                                device const idx_t* col_ind [[buffer(1)]],
                                device const df64* values [[buffer(2)]],
@@ -292,24 +294,25 @@ kernel void spmv_csr_long_rows(device const idx_t* row_ptr [[buffer(0)]],
   idx_t k = row_ptr[row];
   idx_t len = row_ptr[row + 1] - k;
   const idx_t l = idx_t(lane);
+  const idx_t sw = idx_t(simd_width);
   df64 a0 = df64(0.0f), a1 = a0, a2 = a0, a3 = a0;
-  for (; len >= 128; k += 128, len -= 128) {
-    const idx_t b0 = k + l, b1 = b0 + 32, b2 = b0 + 64, b3 = b0 + 96;
+  for (; len >= 4 * sw; k += 4 * sw, len -= 4 * sw) {
+    const idx_t b0 = k + l, b1 = b0 + sw, b2 = b0 + 2 * sw, b3 = b0 + 3 * sw;
     a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
     a1 = df_fma(values[b1], ld(x, uint(col_ind[b1])), a1);
     a2 = df_fma(values[b2], ld(x, uint(col_ind[b2])), a2);
     a3 = df_fma(values[b3], ld(x, uint(col_ind[b3])), a3);
   }
-  if (len >= 64) {
-    const idx_t b0 = k + l, b1 = b0 + 32;
+  if (len >= 2 * sw) {
+    const idx_t b0 = k + l, b1 = b0 + sw;
     a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
     a1 = df_fma(values[b1], ld(x, uint(col_ind[b1])), a1);
-    k += 64; len -= 64;
+    k += 2 * sw; len -= 2 * sw;
   }
-  if (len >= 32) {
+  if (len >= sw) {
     const idx_t b0 = k + l;
     a0 = df_fma(values[b0], ld(x, uint(col_ind[b0])), a0);
-    k += 32; len -= 32;
+    k += sw; len -= sw;
   }
   if (l < len) {
     const idx_t b0 = k + l;
