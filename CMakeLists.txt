@@ -235,12 +235,18 @@ endif()
 # OFF. AUTO (the default) builds it on Apple with FAST_BUILD and neither
 # CUDA nor HIP requested; ON requires those and fails otherwise. On a Mac
 # whose Metal finds no GPU, HiPDLP reports "no device" and returns an error.
+# Two more conditions come from CI: HIGHSINT64=ON builds get the CPU HiPDLP
+# (the shim asserts a 32-bit HighsInt), and so does a non-Clang toolchain --
+# the macOS gcc job's g++ cannot compile Objective-C++ at all (-fobjc-arc is
+# unknown to it).
 set(METAL_GPU "AUTO" CACHE STRING "Build HiPDLP with Apple Metal: AUTO, ON or OFF")
 set_property(CACHE METAL_GPU PROPERTY STRINGS AUTO ON OFF)
 string(TOUPPER "${METAL_GPU}" METAL_GPU_MODE)
 set(METALDLP_GPU OFF)
 if (METAL_GPU_MODE STREQUAL "AUTO")
-  if (APPLE AND FAST_BUILD AND NOT CUPDLP_GPU AND NOT HIPDLP_GPU)
+  if (APPLE AND FAST_BUILD AND NOT CUPDLP_GPU AND NOT HIPDLP_GPU
+      AND NOT HIGHSINT64
+      AND CMAKE_CXX_COMPILER_ID MATCHES "AppleClang|Clang")
     set(METALDLP_GPU ON)
   endif()
 elseif (METAL_GPU)
@@ -252,6 +258,12 @@ elseif (METAL_GPU)
   endif()
   if (NOT FAST_BUILD)
     message(FATAL_ERROR "METAL_GPU=ON needs FAST_BUILD=ON")
+  endif()
+  if (HIGHSINT64)
+    message(FATAL_ERROR "METAL_GPU=ON needs 32-bit HighsInt (HIGHSINT64=OFF)")
+  endif()
+  if (NOT CMAKE_CXX_COMPILER_ID MATCHES "AppleClang|Clang")
+    message(FATAL_ERROR "METAL_GPU=ON needs Clang: the shim is Objective-C++ (-fobjc-arc)")
   endif()
   set(METALDLP_GPU ON)
 endif()
@@ -758,7 +770,16 @@ endif()
 # because a missing Requires.private module makes every pkg-config query fail.
 # For the same reason macOS uses -lz: its SDK has zlib but may have no zlib.pc
 set(HIGHS_PC_LIBS_PRIVATE "")
+set(HIGHS_PC_LIBS "")
 set(HIGHS_PC_REQUIRES_PRIVATE "")
+# A static consumer of libhighs must link the frameworks itself, and
+# pkg-config readers that do not ask for --static never see Libs.private
+# (the Rust highs-sys build is one): so a Metal build puts them in Libs,
+# where they are harmless to shared consumers, which already have them
+# through the dylib.
+if(METALDLP_GPU)
+  string(APPEND HIGHS_PC_LIBS " -framework Metal -framework Foundation")
+endif()
 if(NOT BUILD_SHARED_LIBS)
   if(FAST_BUILD AND NOT BUILD_SHARED_EXTRAS_LIB)
     set(HIGHS_PC_LIBS_PRIVATE "-lhighs_extras")

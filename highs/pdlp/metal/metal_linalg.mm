@@ -1,26 +1,39 @@
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/*                                                                       */
-/*    This file is part of the HiGHS linear optimization suite           */
-/*                                                                       */
-/*    Available as open-source under the MIT License                     */
-/*                                                                       */
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file pdlp/metal/metal_linalg.mm
- * @brief Native Apple Metal backend for the HiPDLP GPU path (METAL_GPU=ON).
- *
- * Contributed by Roberto Avanzi <roberto.avanzi@gmail.com>
- * (https://github.com/mocenigo) under the MIT license.
- *
- * MSL has no double: device vectors are double-float (float2 hi+lo,
- * ~48 mantissa bits). Error-free transforms after Knuth (TAOCP vol. 2,
- * 4.2.2), Dekker (Numer. Math. 18, 1971) and Shewchuk (DCG 18, 1997),
- * made inf-safe. Kernels mirror pdlp/hipdlp/pdhg.cu; reductions write one
- * partial per threadgroup, summed on the host in double. Compiled without
- * fast math, which would cancel the error-free transforms.
- *
- * One process-wide context (device, queue, open command buffer): not
- * reentrant, so one HiPDLP solve at a time per process.
- */
+// Native Apple Metal backend for the HiPDLP GPU path (METAL_GPU=ON).
+//
+// Objective-C++ (ARC) implementation of pdlp/metal/metal_linalg.h. Sources
+// and steps:
+//   1. Double-float arithmetic (a value is an unevaluated float pair hi+lo):
+//      two_sum is Knuth's error-free sum (D. E. Knuth, The Art of Computer
+//      Programming, vol. 2, 1969, section 4.2.2), quick_two_sum Dekker's
+//      fast sum for |a| >= |b| and two_prod the error-free product (T. J.
+//      Dekker, "A floating-point technique for extending the available
+//      precision", Numer. Math. 18, 1971), here through fma; df add/mul/div
+//      follow the double-double scheme of J. R. Shewchuk, "Adaptive
+//      precision floating-point arithmetic and fast robust geometric
+//      predicates", Discrete Comput. Geom. 18, 1997, section 2. The df64 CSR
+//      SpMV kernels spmv_tpr4_list_df and spmv_warp_list_df were tuned on an
+//      Apple M3. Both gain inf-safe add/mul here: HiGHS bounds are +-inf,
+//      and an inf hi word would otherwise turn the lo word, then the value,
+//      into NaN.
+//   2. SpMV dispatch: rows of length <= 32 go to the thread-per-row kernel
+//      (four df accumulators), longer rows to the simdgroup-per-row kernel;
+//      either list may be empty, so the same pair covers "all short", "all
+//      long" and the hybrid case. A^T y uses the CSR of A^T (= CSC of A).
+//   3. The PDHG kernels are hand-written MSL twins of pdlp/hipdlp/pdhg.cu,
+//      same formulas; MSL has no 64-bit atomics, so the reductions (dot,
+//      convergence sums) write one df partial per threadgroup and the host
+//      adds the partials in double.
+//   4. The library is compiled with safe math (no fast math): fast math
+//      reassociates the error-free transforms away and leaves fp32 accuracy.
+//   5. One process-wide context (device, queue, one open command buffer):
+//      the shim is not reentrant, so one HiPDLP solve may run at a time per
+//      process. Two Highs objects solving with solver=hipdlp on two threads
+//      at once would interleave their dispatches.
+//   6. Errors: a failed command buffer sets a sticky error that every later
+//      copy, reduction and synchronize returns (GPU_CHECK then stops, as on
+//      CUDA); a kernel library that fails to compile leaves the context
+//      without a device, so HiPDLP reports "no device" instead of exiting.
+
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
@@ -32,9 +45,14 @@
 #include <vector>
 
 #include "HConfig.h"
+// The indirect command buffer replay (metalIcb*) is compiled in by default;
+// define HIGHERS_METAL_ICB=0 to build the pipelines without ICB support.
+#ifndef HIGHERS_METAL_ICB
+#define HIGHERS_METAL_ICB 1
+#endif
+#include "util/HighsInt.h"
 #include "pdlp/hipdlp/pdhg_kernels.hpp"
 #include "pdlp/metal/metal_linalg.h"
-#include "util/HighsInt.h"
 
 static const char* kMetalSource = R"MSL(
 #include <metal_stdlib>
@@ -351,6 +369,24 @@ struct Ctx {
   double gpu_seconds = 0;
   long command_buffers = 0;
   long dispatches = 0;
+  // Recorded table of one interval's dispatches, Metal's counterpart of
+  // the CUDA graph in pdhg.cu. Recording bakes each command's pipeline,
+  // buffers and argument bytes, so a table is valid only while those stay put:
+  // alloc_gen counts device allocations, and a table recorded at another
+  // generation is stale and must be recorded again.
+  id<MTLIndirectCommandBuffer> icb = nil;
+  id<MTLBuffer> icb_argbuf = nil;  // one slot per recorded command
+  // Every buffer the table binds, argbuf included: an executed table's
+  // resources are neither made resident nor hazard-tracked by the encoder
+  // unless declared with useResources before executeCommandsInBuffer.
+  std::vector<id<MTLResource>> icb_resources;
+  int icb_capacity = 0;
+  int icb_commands = 0;
+  bool icb_recording = false;
+  bool icb_ready = false;
+  bool icb_overflow = false;
+  unsigned long alloc_gen = 0;
+  unsigned long icb_gen = 0;
 };
 
 Ctx* makeCtx() {
@@ -360,6 +396,8 @@ Ctx* makeCtx() {
     if (!c->dev) return c;
     c->queue = [c->dev newCommandQueue];
     MTLCompileOptions* opts = [MTLCompileOptions new];
+#if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && \
+    __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
     if (@available(macOS 15.0, *)) {
       opts.mathMode = MTLMathModeSafe;
     } else {
@@ -368,6 +406,14 @@ Ctx* makeCtx() {
       opts.fastMathEnabled = NO;
 #pragma clang diagnostic pop
     }
+#else
+    // An older SDK has no mathMode (the aarch64-apple-darwin20 cross build);
+    // fast math off is what safe math means here.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    opts.fastMathEnabled = NO;
+#pragma clang diagnostic pop
+#endif
     NSError* err = nil;
     c->lib = [c->dev newLibraryWithSource:@(kMetalSource) options:opts error:&err];
     if (!c->lib) {
@@ -376,6 +422,26 @@ Ctx* makeCtx() {
       c->queue = nil;
       c->dev = nil;  // reported as "no device" by metalGetDeviceCount
       return c;
+    }
+    // The reductions and the warp SpMV assume a SIMD group of exactly
+    // kSimdWidth lanes (shuffle offsets 16..1, gid / 32, sh[32]). Apple
+    // GPUs have it; another width would give wrong sums with no error, so
+    // such a device is reported as "no device" and HiPDLP runs on the CPU.
+    {
+      const NSUInteger kSimdWidth = 32;
+      id<MTLFunction> f = [c->lib newFunctionWithName:@"dot_partial_df"];
+      id<MTLComputePipelineState> p =
+          f ? [c->dev newComputePipelineStateWithFunction:f error:&err] : nil;
+      if (!p || p.threadExecutionWidth != kSimdWidth) {
+        fprintf(stderr,
+                "Metal: SIMD-group width %lu, kernels need %lu; GPU not used\n",
+                (unsigned long)(p ? p.threadExecutionWidth : 0),
+                (unsigned long)kSimdWidth);
+        c->lib = nil;
+        c->queue = nil;
+        c->dev = nil;  // reported as "no device" by metalGetDeviceCount
+        return c;
+      }
     }
     c->pso = [NSMutableDictionary new];
     c->dummy = [c->dev newBufferWithLength:16 options:MTLResourceStorageModeShared];
@@ -396,7 +462,20 @@ id<MTLComputePipelineState> pipeline(const char* name) {
   if (p) return p;
   NSError* err = nil;
   id<MTLFunction> f = [c.lib newFunctionWithName:key];
-  if (f) p = [c.dev newComputePipelineStateWithFunction:f error:&err];
+  if (f) {
+    // supportIndirectCommandBuffers is what lets a recorded ICB table replay
+    // this kernel; recording a pipeline built without it crashes the driver
+    // inside setComputePipelineState, with no error code.
+    MTLComputePipelineDescriptor* d = [MTLComputePipelineDescriptor new];
+    d.computeFunction = f;
+#if HIGHERS_METAL_ICB
+    if (@available(macOS 11.0, *)) d.supportIndirectCommandBuffers = YES;
+#endif
+    p = [c.dev newComputePipelineStateWithDescriptor:d
+                                          options:0
+                                       reflection:nil
+                                            error:&err];
+  }
   if (!p) {
     fprintf(stderr, "Metal: no pipeline for kernel %s\n", name);
     exit(EXIT_FAILURE);
@@ -430,7 +509,8 @@ void bufferOf(const void* ptr, id<MTLBuffer>* buf, NSUInteger* offset) {
 void flush() {
   Ctx& c = ctx();
   if (!c.cb) return;
-  // No run loop on a CLI thread: drain autoreleased objects here.
+  // The pool drains the autoreleased objects the commit creates: a CLI
+  // thread has no run loop, so they would otherwise live until it exits.
   @autoreleasepool {
     [c.enc endEncoding];
     [c.cb commit];
@@ -447,13 +527,86 @@ void flush() {
   }
 }
 
-// Encode one dispatch: buffers at indices 0.., then the argument struct.
-// The encoder is serial, so each dispatch sees the previous one's writes.
+// Remember a buffer the recorded table binds, once (the table binds a few
+// dozen distinct buffers, so a linear scan is cheap).
+void noteIcbResource(Ctx& c, id<MTLBuffer> b) {
+  for (id<MTLResource> r : c.icb_resources)
+    if (r == b) return;
+  c.icb_resources.push_back(b);
+}
+
+// Append one dispatch to the recording table. An indirect
+// compute command has no setBytes, so the argument bytes go into a 32-byte
+// slot of icb_argbuf, bound after the kernel's own buffers.
+void recordCommand(const char* name, size_t threads,
+                   std::initializer_list<const void*> bufs, const void* args,
+                   size_t arg_bytes, size_t tg) {
+  Ctx& c = ctx();
+  if (c.icb_commands >= c.icb_capacity) {
+    c.icb_overflow = true;
+    return;
+  }
+  id<MTLIndirectComputeCommand> cmd =
+      [c.icb indirectComputeCommandAtIndex:(NSUInteger)c.icb_commands];
+  if (!cmd) {
+    c.icb_overflow = true;
+    return;
+  }
+  [cmd setComputePipelineState:pipeline(name)];
+  NSUInteger index = 0;
+  for (const void* p : bufs) {
+    id<MTLBuffer> b;
+    NSUInteger off;
+    bufferOf(p, &b, &off);
+    noteIcbResource(c, b);
+    [cmd setKernelBuffer:b offset:off atIndex:index++];
+  }
+  if (arg_bytes) {
+    // All argument structs live in one backing buffer, one 32-byte slot per
+    // command, so the table references a single extra resource however long
+    // the interval is (a table of ~100 commands with one buffer per command
+    // diverges: the driver keeps only a bounded set of referenced resources).
+    const NSUInteger slot = 32;
+    if (c.icb_argbuf == nil || c.icb_argbuf.length < (NSUInteger)c.icb_capacity * slot) {
+      c.icb_argbuf = [c.dev newBufferWithLength:(NSUInteger)c.icb_capacity * slot
+                                        options:MTLResourceStorageModeShared];
+    }
+    if (c.icb_argbuf == nil || arg_bytes > slot) {
+      c.icb_overflow = true;
+      return;
+    }
+    noteIcbResource(c, c.icb_argbuf);
+    memcpy((char*)c.icb_argbuf.contents + (NSUInteger)c.icb_commands * slot, args,
+           arg_bytes);
+    [cmd setKernelBuffer:c.icb_argbuf
+                  offset:(NSUInteger)c.icb_commands * slot
+                 atIndex:index];
+  }
+  [cmd concurrentDispatchThreadgroups:MTLSizeMake((threads + tg - 1) / tg, 1, 1)
+                threadsPerThreadgroup:MTLSizeMake(tg, 1, 1)];
+  // Dependent dispatches need the barrier; without it the table has no
+  // ordering at all (results diverge without it).
+  if ([cmd respondsToSelector:@selector(setBarrier)]) [cmd setBarrier];
+  c.icb_commands++;
+}
+
+// Encode one dispatch of `threads` threads (rounded up to whole threadgroups
+// of `tg`) with the given buffers at indices 0.. and the argument struct after
+// them. The encoder is serial, so each dispatch sees the previous one's writes.
+// While a table is being recorded the dispatch is recorded, not executed.
 void launch(const char* name, size_t threads, std::initializer_list<const void*> bufs,
             const void* args, size_t arg_bytes, size_t tg = 256) {
   if (threads == 0) return;
   Ctx& c = ctx();
-  // One pool per dispatch: a long solve encodes millions of them.
+  if (c.icb_recording) {
+    @autoreleasepool {
+      recordCommand(name, threads, bufs, args, arg_bytes, tg);
+    }
+    return;
+  }
+  // One pool per dispatch: the command buffer, encoder (both kept alive by
+  // the strong Ctx members) and key strings are autoreleased, and a long
+  // solve encodes millions of dispatches.
   @autoreleasepool {
     if (!c.cb) {
       c.cb = [c.queue commandBufferWithUnretainedReferences];
@@ -483,6 +636,7 @@ int reductionGroups(int n, int per_group) {
   if (!c.partials || c.partials.length < need) {
     flush();
     if (c.partials) c.allocs.erase((uintptr_t)c.partials.contents);
+    c.alloc_gen++;  // a recorded table may bind the old partials: stale now
     c.partials = [c.dev newBufferWithLength:need options:MTLResourceStorageModeShared];
     c.allocs[(uintptr_t)c.partials.contents] = c.partials;
   }
@@ -570,9 +724,118 @@ void metalStats(double* gpu_seconds, long* command_buffers, long* dispatches) {
   *dispatches = c.dispatches;
 }
 
+// -- recorded table of one interval's dispatches (indirect command buffer) --
+// The minor-step loop of pdhg.cc is the same sequence of dispatches every
+// outer iteration, with only device-buffer contents changing in between: that
+// is exactly what MTLIndirectCommandBuffer replays, and it is Metal's
+// equivalent of the CUDA graph pdhg.cu captures. Recording bakes each
+// command's pipeline, buffer bindings and argument bytes, so a table stays
+// valid only while those are unchanged: an allocation or a free bumps
+// alloc_gen and the next execute reports the table stale.
+static const int kIcbUnsupported = -1;
+
+bool metalIcbBegin(int max_commands) {
+  Ctx& c = ctx();
+  if (!c.dev || max_commands <= 0) return false;
+  if (c.icb_capacity == kIcbUnsupported) return false;
+  // Recording resets command slots a command buffer may still be executing.
+  flush();
+  @autoreleasepool {
+    if (c.icb == nil || c.icb_capacity < max_commands) {
+      MTLIndirectCommandBufferDescriptor* desc =
+          [MTLIndirectCommandBufferDescriptor new];
+      desc.commandTypes = MTLIndirectCommandTypeConcurrentDispatch;
+      desc.inheritPipelineState = NO;
+      desc.inheritBuffers = NO;
+      // maxKernelBufferBindCount defaults to 0, and recording a kernel buffer
+      // past it walks off the driver's slot array: the crash lands later, in
+      // setComputePipelineState. Our widest kernel binds 10 buffers + args.
+      desc.maxKernelBufferBindCount = 16;
+      desc.maxKernelThreadgroupMemoryBindCount = 0;
+      // ICBs take MTLResourceOptions; private storage is what works here.
+      // Shared storage: the table is encoded from the CPU, and the Metal
+      // validation layer rejects CPU access to a private-storage table
+      // (MTL_DEBUG_LAYER=1 aborts in indirectComputeCommandAtIndex).
+      id<MTLIndirectCommandBuffer> icb =
+          [c.dev newIndirectCommandBufferWithDescriptor:desc
+                                        maxCommandCount:(NSUInteger)max_commands
+                                                options:MTLResourceStorageModeShared];
+      if (!icb) {
+        fprintf(stderr,
+                "Metal: no indirect command buffer on this device; the "
+                "minor-step loop stays unrecorded\n");
+        c.icb_capacity = kIcbUnsupported;
+        return false;
+      }
+      c.icb = icb;
+      c.icb_capacity = max_commands;
+    }
+    // An ICB arrives with uninitialized commands; recording without a reset
+    // crashes in the driver.
+    [c.icb resetWithRange:NSMakeRange(0, (NSUInteger)c.icb_capacity)];
+    c.icb_commands = 0;
+    c.icb_resources.clear();
+    c.icb_overflow = false;
+    c.icb_ready = false;
+    c.icb_recording = true;
+  }
+  return true;
+}
+
+bool metalIcbEnd() {
+  Ctx& c = ctx();
+  c.icb_recording = false;
+  if (c.icb_overflow || c.icb_commands == 0) {
+    // Nothing recorded that can be replayed: the caller runs the interval
+    // plainly. A partially recorded table is discarded, never executed.
+    if (c.icb_overflow) {
+      fprintf(stderr,
+              "Metal: interval needs more than %d commands; not recorded\n",
+              c.icb_capacity);
+      // The interval does not change between outer iterations, so
+      // it would overflow again: stop recording for this process instead of
+      // re-recording (and re-printing) every outer iteration.
+      c.icb_capacity = kIcbUnsupported;
+    }
+    c.icb_ready = false;
+    return false;
+  }
+  c.icb_ready = true;
+  c.icb_gen = c.alloc_gen;
+
+  return true;
+}
+
+bool metalIcbExecute() {
+  Ctx& c = ctx();
+  if (!c.icb_ready || c.icb == nil) return false;
+  if (c.icb_gen != c.alloc_gen) {  // a device buffer came or went: stale
+    c.icb_ready = false;
+    return false;
+  }
+  if (!c.cb) {
+    c.cb = [c.queue commandBufferWithUnretainedReferences];
+    c.enc = [c.cb computeCommandEncoder];
+  }
+  // Declare what the table binds, so the encoder makes it resident and orders
+  // it, and fence the table against the plain dispatches before and after it
+  // (the serial encoder's implicit ordering covers only what it binds itself).
+  [c.enc useResources:c.icb_resources.data()
+                count:(NSUInteger)c.icb_resources.size()
+                usage:MTLResourceUsageRead | MTLResourceUsageWrite];
+  [c.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+  [c.enc executeCommandsInBuffer:c.icb
+                       withRange:NSMakeRange(0, (NSUInteger)c.icb_commands)];
+  [c.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+  c.dispatches += c.icb_commands;
+  return true;
+}
+
+
 metalError_t metalMallocBytes(void** ptr, size_t bytes) {
   Ctx& c = ctx();
   if (!c.dev) return 1;
+  c.alloc_gen++;  // a recorded table may hold this address range: stale now
   id<MTLBuffer> b = [c.dev newBufferWithLength:(bytes < 16 ? 16 : bytes)
                                        options:MTLResourceStorageModeShared];
   if (!b) return 1;
@@ -584,7 +847,13 @@ metalError_t metalMallocBytes(void** ptr, size_t bytes) {
 metalError_t metalFree(void* ptr) {
   if (!ptr) return 0;
   flush();
-  return ctx().allocs.erase((uintptr_t)ptr) ? 0 : 1;
+  Ctx& c = ctx();
+  c.alloc_gen++;  // a recorded table may still bind what this frees: stale now
+  // Drop the table's strong references too, or the freed buffers (the matrix
+  // and every iterate) stay allocated until the next Metal solve re-records.
+  c.icb_resources.clear();
+  c.icb_ready = false;
+  return c.allocs.erase((uintptr_t)ptr) ? 0 : 1;
 }
 
 metalError_t metalMemset(void* ptr, int value, size_t bytes) {
@@ -593,7 +862,8 @@ metalError_t metalMemset(void* ptr, int value, size_t bytes) {
   return ctx().last_error;
 }
 
-metalError_t metalMemcpyBytes(void* dst, const void* src, size_t bytes, int kind, bool df64) {
+metalError_t metalMemcpyBytes(void* dst, const void* src, size_t bytes, int kind,
+                              bool df64) {
   if (kind == metalMemcpyDeviceToDevice && bytes % 4 == 0) {
     int n = (int)(bytes / 4);
     launch("copy_u32", n, {dst, src}, &n, sizeof(n));
@@ -611,27 +881,29 @@ metalError_t metalMemcpyBytes(void* dst, const void* src, size_t bytes, int kind
     double* d = (double*)dst;
     for (size_t k = 0; k < bytes / sizeof(double); k++) d[k] = fromDf(s[k]);
   }
-  // Sticky: a failed command buffer stops the solve at the next copy.
+  // Sticky: a failed command buffer must stop the solve at the next copy,
+  // never let it read stale results.
   return ctx().last_error;
 }
 
-metalError_t metalDaxpy(metalHandle_t, int n, const double* alpha, const double* x, int incx,
-                        double* y, int incy) {
+metalError_t metalDaxpy(metalHandle_t, int n, const double* alpha, const double* x,
+                        int incx, double* y, int incy) {
   if (incx != 1 || incy != 1) return 1;
   VecArgs a{n, toDf(*alpha)};
   launch("axpy_df", n, {x, y}, &a, sizeof(a));
   return 0;
 }
 
-metalError_t metalDscal(metalHandle_t, int n, const double* alpha, double* x, int incx) {
+metalError_t metalDscal(metalHandle_t, int n, const double* alpha, double* x,
+                        int incx) {
   if (incx != 1) return 1;
   VecArgs a{n, toDf(*alpha)};
   launch("scal_df", n, {x}, &a, sizeof(a));
   return 0;
 }
 
-metalError_t metalDdot(metalHandle_t, int n, const double* x, int incx, const double* y, int incy,
-                       double* result) {
+metalError_t metalDdot(metalHandle_t, int n, const double* x, int incx,
+                       const double* y, int incy, double* result) {
   if (incx != 1 || incy != 1) return 1;
   int g = reductionGroups(n, 1);
   launch("dot_partial_df", (size_t)g * 256, {x, y, partials()}, &n, sizeof(n));
@@ -640,15 +912,18 @@ metalError_t metalDdot(metalHandle_t, int n, const double* x, int incx, const do
   return ctx().last_error;
 }
 
-metalError_t metalDnrm2(metalHandle_t h, int n, const double* x, int incx, double* result) {
-  // Unscaled sum of squares: overflows the float exponent for |x_i| > ~1e19.
+metalError_t metalDnrm2(metalHandle_t h, int n, const double* x, int incx,
+                        double* result) {
+  // shortcut: unscaled sum of squares, so |x_i| above ~1e19 overflows the
+  // float exponent; scale by max|x_i| first if PDLP iterates ever get there.
   metalError_t e = metalDdot(h, n, x, incx, x, incx, result);
   *result = std::sqrt(*result);
   return e;
 }
 
-metalError_t metalCreateCsr(metalSpMat** mat, int64_t rows, int64_t, int64_t, void* row_ptr,
-                            void* col_ind, void* values, int, int, int, int) {
+metalError_t metalCreateCsr(metalSpMat** mat, int64_t rows, int64_t, int64_t,
+                            void* row_ptr, void* col_ind, void* values, int, int,
+                            int, int) {
   static_assert(sizeof(HighsInt) == sizeof(int),
                 "METAL_GPU needs 32-bit HighsInt (HIGHSINT64 off)");
   flush();
@@ -657,7 +932,8 @@ metalError_t metalCreateCsr(metalSpMat** mat, int64_t rows, int64_t, int64_t, vo
   m->row_ptr = (const int*)row_ptr;
   m->col_ind = (const int*)col_ind;
   m->values = (const double*)values;
-  // Split the rows once into thread-per-row and simdgroup-per-row lists.
+  // The row pointers are already on the (shared) device: split the rows into
+  // the thread-per-row and simdgroup-per-row lists once.
   for (int r = 0; r < m->rows; r++)
     (m->row_ptr[r + 1] - m->row_ptr[r] <= 32 ? m->short_rows : m->long_rows).push_back(r);
   if (metalMalloc(&m->d_short, m->short_rows.size() * sizeof(int)) ||
@@ -692,89 +968,104 @@ metalError_t metalDestroyDnVec(metalDnVec* vec) {
   return 0;
 }
 
-metalError_t metalSpMV(metalHandle_t, int op, const void* alpha, metalSpMat* m, metalDnVec* x,
-                       const void* beta, metalDnVec* y, int, int, void*) {
+metalError_t metalSpMV(metalHandle_t, int op, const void* alpha, metalSpMat* m,
+                       metalDnVec* x, const void* beta, metalDnVec* y, int, int,
+                       void*) {
   // Only y = A x is implemented: pdhg.cc never asks for anything else.
-  if (op != 0 || *(const double*)alpha != 1.0 || *(const double*)beta != 0.0) return 1;
+  if (op != 0 || *(const double*)alpha != 1.0 || *(const double*)beta != 0.0)
+    return 1;
   int ns = (int)m->short_rows.size(), nl = (int)m->long_rows.size();
   launch("spmv_tpr4_list_df", ns,
-         {m->row_ptr, m->col_ind, m->values, x->values, y->values, m->d_short}, &ns, sizeof(ns));
+         {m->row_ptr, m->col_ind, m->values, x->values, y->values, m->d_short}, &ns,
+         sizeof(ns));
   launch("spmv_warp_list_df", (size_t)nl * 32,
-         {m->row_ptr, m->col_ind, m->values, x->values, y->values, m->d_long}, &nl, sizeof(nl));
+         {m->row_ptr, m->col_ind, m->values, x->values, y->values, m->d_long}, &nl,
+         sizeof(nl));
   return 0;
 }
 
-metalError_t metalSpMVBufferSize(metalHandle_t, int, const void*, metalSpMat*, metalDnVec*,
-                                 const void*, metalDnVec*, int, int, size_t* size) {
+metalError_t metalSpMVBufferSize(metalHandle_t, int, const void*, metalSpMat*,
+                                 metalDnVec*, const void*, metalDnVec*, int, int,
+                                 size_t* size) {
   *size = 16;
   return 0;
 }
 
-metalError_t metalSpMVPreprocess(metalHandle_t, int, const void*, metalSpMat*, metalDnVec*,
-                                 const void*, metalDnVec*, int, int, void*) {
+metalError_t metalSpMVPreprocess(metalHandle_t, int, const void*, metalSpMat*,
+                                 metalDnVec*, const void*, metalDnVec*, int, int,
+                                 void*) {
   return 0;
 }
 
 void metalHalpernPrimal(bool major, double* cur, double* pdhg, double* refl,
-                        const double* dual_product, const double* obj, const double* lb,
-                        const double* ub, const double* step, double* dual_slack,
-                        const double* anchor, const int* halpern_iteration, int k_offset,
-                        double rho, int n) {
+                        const double* dual_product, const double* obj,
+                        const double* lb, const double* ub, const double* step,
+                        double* dual_slack, const double* anchor,
+                        const int* halpern_iteration, int k_offset, double rho,
+                        int n) {
   HalpArgs a{n, major, anchor != nullptr, k_offset, toDf(rho)};
   launch("halpern_primal", n,
-         {cur, pdhg, refl, dual_product, obj, lb, ub, step, dual_slack, anchor, halpern_iteration},
+         {cur, pdhg, refl, dual_product, obj, lb, ub, step, dual_slack, anchor,
+          halpern_iteration},
          &a, sizeof(a));
 }
 
 void metalHalpernDual(bool major, double* cur, double* pdhg, double* refl,
-                      const double* primal_product, const double* rhs, const bool* is_equality,
-                      const double* step, const double* anchor, const int* halpern_iteration,
+                      const double* primal_product, const double* rhs,
+                      const bool* is_equality, const double* step,
+                      const double* anchor, const int* halpern_iteration,
                       int k_offset, double rho, int n) {
   HalpArgs a{n, major, anchor != nullptr, k_offset, toDf(rho)};
   launch("halpern_dual", n,
-         {cur, pdhg, refl, primal_product, rhs, is_equality, step, anchor, halpern_iteration}, &a,
-         sizeof(a));
+         {cur, pdhg, refl, primal_product, rhs, is_equality, step, anchor,
+          halpern_iteration},
+         &a, sizeof(a));
 }
 
 // pdhg_kernels.hpp wrappers: same arguments as the CUDA/HIP ones in pdhg.cu.
 extern "C" {
 
-void launchKernelUpdateX_wrapper(double* d_x_new, const double* d_x_old, const double* d_aty,
-                                 const double* d_cost, const double* d_lower, const double* d_upper,
+void launchKernelUpdateX_wrapper(double* d_x_new, const double* d_x_old,
+                                 const double* d_aty, const double* d_cost,
+                                 const double* d_lower, const double* d_upper,
                                  double primal_step, int n_cols, gpuStream_t) {
   StepArgs a{n_cols, toDf(primal_step)};
-  launch("update_x", n_cols, {d_x_new, d_x_old, d_aty, d_cost, d_lower, d_upper}, &a, sizeof(a));
-}
-
-void launchKernelUpdateY_wrapper(double* d_y_new, const double* d_y_old, const double* d_ax_old,
-                                 const double* d_ax_new, const double* d_row_lower,
-                                 const bool* d_is_equality, double dual_step, int n_rows,
-                                 gpuStream_t) {
-  StepArgs a{n_rows, toDf(dual_step)};
-  launch("update_y", n_rows, {d_y_new, d_y_old, d_ax_old, d_ax_new, d_row_lower, d_is_equality}, &a,
+  launch("update_x", n_cols, {d_x_new, d_x_old, d_aty, d_cost, d_lower, d_upper}, &a,
          sizeof(a));
 }
 
-void launchKernelUpdateAverages_wrapper(double* d_x_sum, double* d_y_sum, const double* d_x_current,
-                                        const double* d_y_current, double weight, int n_cols,
-                                        int n_rows, gpuStream_t) {
+void launchKernelUpdateY_wrapper(double* d_y_new, const double* d_y_old,
+                                 const double* d_ax_old, const double* d_ax_new,
+                                 const double* d_row_lower, const bool* d_is_equality,
+                                 double dual_step, int n_rows, gpuStream_t) {
+  StepArgs a{n_rows, toDf(dual_step)};
+  launch("update_y", n_rows,
+         {d_y_new, d_y_old, d_ax_old, d_ax_new, d_row_lower, d_is_equality}, &a,
+         sizeof(a));
+}
+
+void launchKernelUpdateAverages_wrapper(double* d_x_sum, double* d_y_sum,
+                                        const double* d_x_current,
+                                        const double* d_y_current, double weight,
+                                        int n_cols, int n_rows, gpuStream_t) {
   AvgArgs a{n_cols, n_rows, toDf(weight)};
   launch("update_averages", n_cols > n_rows ? n_cols : n_rows,
          {d_x_sum, d_y_sum, d_x_current, d_y_current}, &a, sizeof(a));
 }
 
-void launchKernelScaleVector_wrapper(double* d_out, const double* d_in, double scale, int n,
-                                     gpuStream_t) {
+void launchKernelScaleVector_wrapper(double* d_out, const double* d_in, double scale,
+                                     int n, gpuStream_t) {
   VecArgs a{n, toDf(scale)};
   launch("scale_df", n, {d_out, d_in}, &a, sizeof(a));
 }
 
 void launchCheckConvergenceKernels_wrapper(
     double* d_results, double* d_slack_pos, double* d_slack_neg, const double* d_x,
-    const double* d_y, const double* d_ax, const double* d_aty, const double* d_col_cost,
-    const double* d_row_lower, const double* d_col_lower, const double* d_col_upper,
-    const bool* d_is_equality, const double* d_col_scale, const double* d_row_scale, int n_cols,
-    int n_rows, bool use_halpern_slack, gpuStream_t) {
+    const double* d_y, const double* d_ax, const double* d_aty,
+    const double* d_col_cost, const double* d_row_lower, const double* d_col_lower,
+    const double* d_col_upper, const bool* d_is_equality, const double* d_col_scale,
+    const double* d_row_scale, int n_cols, int n_rows, bool use_halpern_slack,
+    gpuStream_t) {
   int g = reductionGroups(n_rows > n_cols ? n_rows : n_cols, 3);
   Df* part = partials();
   Df* part_dual = part + 2 * g;  // after the primal kernel's 2 * g partials
@@ -783,12 +1074,13 @@ void launchCheckConvergenceKernels_wrapper(
          {part, d_ax, d_y, d_row_lower, d_row_scale, d_is_equality}, &ap, sizeof(ap));
   CheckArgs ad{n_cols, d_col_scale != nullptr, use_halpern_slack};
   launch("check_dual", (size_t)g * 256,
-         {part_dual, d_slack_pos, d_slack_neg, d_aty, d_x, d_col_cost, d_col_lower, d_col_upper,
-          d_col_scale},
+         {part_dual, d_slack_pos, d_slack_neg, d_aty, d_x, d_col_cost, d_col_lower,
+          d_col_upper, d_col_scale},
          &ad, sizeof(ad));
   flush();
-  // Stale partials could read as feasible: leave d_results untouched and
-  // let the sticky error stop the solve.
+  // A failed buffer leaves stale partials (often a previous dot product's),
+  // which could read as feasible: leave d_results untouched, and the sticky
+  // error stops the solve at the copy that reads them back.
   if (ctx().last_error) return;
   // [PRIMAL_FEAS, DUAL_FEAS, PRIMAL_OBJ, DUAL_OBJ], as pdhg.cu accumulates them
   double r[4] = {sumPartials(part, g, 2), sumPartials(part_dual, g, 3),
@@ -797,51 +1089,53 @@ void launchCheckConvergenceKernels_wrapper(
   metalMemcpy(d_results, r, sizeof(r), metalMemcpyHostToDevice);
 }
 
-void launchKernelHalpernPrimalMinor_wrapper(const double* d_current_primal,
-                                            double* d_reflected_primal,
-                                            const double* d_dual_product, const double* d_objective,
-                                            const double* d_var_lb, const double* d_var_ub,
-                                            const double* d_step_size, int n, gpuStream_t) {
+void launchKernelHalpernPrimalMinor_wrapper(
+    const double* d_current_primal, double* d_reflected_primal, const double* d_dual_product,
+    const double* d_objective, const double* d_var_lb, const double* d_var_ub,
+    const double* d_step_size, int n, gpuStream_t) {
   metalHalpernPrimal(false, const_cast<double*>(d_current_primal), nullptr, d_reflected_primal,
-                     d_dual_product, d_objective, d_var_lb, d_var_ub, d_step_size, nullptr, nullptr,
-                     nullptr, 0, 0.0, n);
+                     d_dual_product, d_objective, d_var_lb, d_var_ub, d_step_size,
+                     nullptr, nullptr, nullptr, 0, 0.0, n);
 }
 
-void launchKernelHalpernPrimalMajor_wrapper(const double* d_current_primal, double* d_pdhg_primal,
-                                            double* d_reflected_primal,
-                                            const double* d_dual_product, const double* d_objective,
-                                            const double* d_var_lb, const double* d_var_ub,
-                                            const double* d_step_size, int n, double* d_dual_slack,
-                                            gpuStream_t) {
+void launchKernelHalpernPrimalMajor_wrapper(
+    const double* d_current_primal, double* d_pdhg_primal, double* d_reflected_primal,
+    const double* d_dual_product, const double* d_objective, const double* d_var_lb,
+    const double* d_var_ub, const double* d_step_size, int n, double* d_dual_slack,
+    gpuStream_t) {
   metalHalpernPrimal(true, const_cast<double*>(d_current_primal), d_pdhg_primal, d_reflected_primal,
-                     d_dual_product, d_objective, d_var_lb, d_var_ub, d_step_size, d_dual_slack,
-                     nullptr, nullptr, 0, 0.0, n);
+                     d_dual_product, d_objective, d_var_lb, d_var_ub, d_step_size,
+                     d_dual_slack, nullptr, nullptr, 0, 0.0, n);
 }
 
-void launchKernelHalpernDualMinor_wrapper(const double* d_current_dual, double* d_reflected_dual,
-                                          const double* d_primal_product, const double* d_rhs,
-                                          const bool* d_is_equality, const double* d_step_size,
-                                          int n, gpuStream_t) {
-  metalHalpernDual(false, const_cast<double*>(d_current_dual), nullptr, d_reflected_dual,
-                   d_primal_product, d_rhs, d_is_equality, d_step_size, nullptr, nullptr, 0, 0.0,
-                   n);
+void launchKernelHalpernDualMinor_wrapper(const double* d_current_dual,
+                                          double* d_reflected_dual,
+                                          const double* d_primal_product,
+                                          const double* d_rhs, const bool* d_is_equality,
+                                          const double* d_step_size, int n,
+                                          gpuStream_t) {
+  metalHalpernDual(false, const_cast<double*>(d_current_dual), nullptr, d_reflected_dual, d_primal_product,
+                   d_rhs, d_is_equality, d_step_size, nullptr, nullptr, 0, 0.0, n);
 }
 
 void launchKernelHalpernDualMajor_wrapper(const double* d_current_dual, double* d_pdhg_dual,
-                                          double* d_reflected_dual, const double* d_primal_product,
+                                          double* d_reflected_dual,
+                                          const double* d_primal_product,
                                           const double* d_rhs, const bool* d_is_equality,
-                                          const double* d_step_size, int n, gpuStream_t) {
+                                          const double* d_step_size, int n,
+                                          gpuStream_t) {
   metalHalpernDual(true, const_cast<double*>(d_current_dual), d_pdhg_dual, d_reflected_dual,
-                   d_primal_product, d_rhs, d_is_equality, d_step_size, nullptr, nullptr, 0, 0.0,
-                   n);
+                   d_primal_product, d_rhs, d_is_equality, d_step_size, nullptr,
+                   nullptr, 0, 0.0, n);
 }
 
 void launchKernelHalpernBlend_wrapper(double* d_current, const double* d_reflected,
-                                      const double* d_initial, const int* d_halpern_iteration,
-                                      int k_offset, double reflection_coeff, int n, gpuStream_t) {
+                                      const double* d_initial,
+                                      const int* d_halpern_iteration, int k_offset,
+                                      double reflection_coeff, int n, gpuStream_t) {
   HalpArgs a{n, 0, 1, k_offset, toDf(reflection_coeff)};
-  launch("halpern_blend_k", n, {d_current, d_reflected, d_initial, d_halpern_iteration}, &a,
-         sizeof(a));
+  launch("halpern_blend_k", n, {d_current, d_reflected, d_initial, d_halpern_iteration},
+         &a, sizeof(a));
 }
 
 }  // extern "C"

@@ -61,7 +61,8 @@ TEST_CASE("hi-pdlp-feasibility-tolerances", "[hipdlp]") {
   const double tight_tolerance = 1e-6;
   for (const std::string& solver : {kHiPdlpString, kPdlpString}) {
     HighsInt iteration_count[2];
-    for (HighsInt k = 0; k < 2; k++) {
+    bool ran = true;
+    for (HighsInt k = 0; k < 2 && ran; k++) {
       const double feasibility_tolerance =
           k == 0 ? loose_tolerance : tight_tolerance;
       Highs h;
@@ -73,14 +74,24 @@ TEST_CASE("hi-pdlp-feasibility-tolerances", "[hipdlp]") {
               HighsStatus::kOk);
       h.setOptionValue("primal_feasibility_tolerance", feasibility_tolerance);
       h.setOptionValue("dual_feasibility_tolerance", feasibility_tolerance);
-      REQUIRE(h.run() != HighsStatus::kError);
+      const HighsStatus run_status = h.run();
+#ifdef METALDLP_GPU
+      // As in hi-pdlp above, a Metal build with no GPU reports "no device"
+      // for HiPDLP by design; that solver is then skipped.
+      if (run_status == HighsStatus::kError && solver == kHiPdlpString) {
+        ran = false;
+        h.resetThreadScheduler(true);
+        break;
+      }
+#endif
+      REQUIRE(run_status != HighsStatus::kError);
       iteration_count[k] = h.getInfo().pdlp_iteration_count;
       if (dev_run)
         printf("%s: feasibility tolerance %g needs %d iterations\n",
                solver.c_str(), feasibility_tolerance, int(iteration_count[k]));
       h.resetThreadScheduler(true);
     }
-    REQUIRE(iteration_count[1] > iteration_count[0]);
+    if (ran) REQUIRE(iteration_count[1] > iteration_count[0]);
   }
 }
 

@@ -1,25 +1,20 @@
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/*                                                                       */
-/*    This file is part of the HiGHS linear optimization suite           */
-/*                                                                       */
-/*    Available as open-source under the MIT License                     */
-/*                                                                       */
-/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file pdlp/metal/metal_linalg.h
- * @brief Native Apple Metal backend for the HiPDLP GPU path (METAL_GPU=ON).
- *
- * Contributed by Roberto Avanzi <roberto.avanzi@gmail.com>
- * (https://github.com/mocenigo) under the MIT license.
- *
- * C++ interface of the backend.
- *
- * The subset of the CUDA runtime, cuBLAS and cuSPARSE that pdhg.cc uses,
- * mapped onto the gpu* names by pdlp/hipdlp/gpu_backend.hpp. Device
- * vectors of double are stored as double-float; gpuMemcpy converts, chosen
- * from the host pointer's type.
- */
-#ifndef PDLP_METAL_METAL_LINALG_H_
-#define PDLP_METAL_METAL_LINALG_H_
+#pragma once
+// Native Apple Metal backend for the HiPDLP GPU path (METAL_GPU=ON).
+//
+// Plain C++11 surface of the Objective-C++ shim metal_linalg.mm, mapped onto
+// the gpu* names by pdlp/hipdlp/gpu_backend.hpp, so pdhg.cc runs unchanged on
+// Metal as it does on CUDA and HIP. Sources and steps:
+//   - API shape: the CUDA/HIP calls used by pdlp/hipdlp/pdhg.cc (runtime,
+//     cuBLAS daxpy/ddot/dnrm2/dscal, cuSPARSE CSR SpMV), one function each.
+//   - Numbers: MSL has no double, so every device array the host declares as
+//     double is held as a double-float (float2 hi+lo, ~48 mantissa bits, same
+//     8 bytes), see metal_linalg.mm. The conversion happens in gpuMemcpy and
+//     is chosen from the host pointer's static type (double <-> df64, every
+//     other type is copied raw), which is why metalMemcpy is a template.
+//   - Memory: MTLResourceStorageModeShared buffers; the device pointer is the
+//     buffer's CPU address, so host copies are plain memcpy after a flush.
+//   - Stream: one serial compute encoder on one command buffer; anything that
+//     reads results on the host commits and waits (metalSynchronize).
 
 #include <cstddef>
 #include <cstdint>
@@ -68,6 +63,19 @@ metalError_t metalMemcpy(D* dst, const S* src, size_t bytes, int kind) {
 // Accumulated MTLCommandBuffer GPUEndTime - GPUStartTime, and counts.
 void metalStats(double* gpu_seconds, long* command_buffers, long* dispatches);
 
+// A recorded table of one PDHG interval's dispatches, Metal's equivalent of
+// the CUDA graph pdhg.cu captures: BEGIN, run the interval plainly (that
+// records it, it does not execute it), END, then EXECUTE once per outer
+// iteration. Recording bakes pipelines, buffer bindings and argument bytes,
+// so only constants may be passed as kernels' scalar arguments, and an
+// allocation or free makes the table stale: EXECUTE then returns false and the
+// caller records again. BEGIN returns false when the device cannot do it, and
+// END returns false when the interval recorded too many commands; either way
+// the caller runs the interval plainly.
+bool metalIcbBegin(int max_commands);
+bool metalIcbEnd();
+bool metalIcbExecute();
+
 // BLAS subset (unit stride only; scalars are host pointers, as in cuBLAS)
 metalError_t metalDaxpy(metalHandle_t, int n, const double* alpha,
                         const double* x, int incx, double* y, int incy);
@@ -112,5 +120,3 @@ void metalHalpernDual(bool major, double* cur, double* pdhg, double* refl,
                       const bool* is_equality, const double* step,
                       const double* anchor, const int* halpern_iteration,
                       int k_offset, double rho, int n);
-
-#endif  // PDLP_METAL_METAL_LINALG_H_
