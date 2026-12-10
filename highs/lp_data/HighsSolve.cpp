@@ -363,8 +363,12 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
   solution.row_dual.clear();
   basis.row_status.clear();
 
-  double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
-  double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
+  double primal_feasibility_tolerance =
+      is_lp ? options.primal_feasibility_tolerance
+            : options.getMipPrimalFeasibilityTolerance();
+  double dual_feasibility_tolerance =
+      is_lp ? options.dual_feasibility_tolerance
+            : options.getMipDualFeasibilityTolerance();
 
   // Initialise the objective value calculation. Done using
   // HighsSolution so offset is vanilla
@@ -438,7 +442,12 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
       value = upper;
       if (is_lp) status = HighsBasisStatus::kUpper;
     } else {
-      value = std::max(std::floor(upper + primal_feasibility_tolerance), lower);
+      double floor_upper = std::floor(upper + primal_feasibility_tolerance);
+      if (semi_integer && floor_upper < lower - primal_feasibility_tolerance) {
+        value = 0;
+      } else {
+        value = std::max(floor_upper, lower);
+      }
     }
   };
 
@@ -490,7 +499,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
         // Simplest to set a semi-variable to zero
         value = 0;
         primal_infeasibility = 0;
-        dual_infeasibility = std::max(-dual, 0.);
+        dual_infeasibility = 0;
       }
     } else if (lower <= -kHighsInf && upper >= kHighsInf) {
       // Free column: set to zero and record dual infeasibility
@@ -631,8 +640,9 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
                  "  Gap               %g\n",
                  info.objective_function_value, info.mip_dual_bound,
                  info.mip_gap);
-    highsLogUser(log_options, HighsLogType::kInfo, "  P-D integral      %.2f\n",
-                 info.primal_dual_integral);
+    if (!options.timeless_log)
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "  P-D integral      %.2f\n", info.primal_dual_integral);
     highsLogUser(log_options, HighsLogType::kInfo, "  Solution status   %s\n",
                  solution_status.c_str());
     highsLogUser(log_options, HighsLogType::kInfo,
@@ -647,9 +657,11 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
       highsLogUser(log_options, HighsLogType::kInfo,
                    "                    %.12g (integrality violation)\n",
                    info.max_integrality_violation);
-    total += timer.read();
-    highsLogUser(log_options, HighsLogType::kInfo, "  Timing            %.2f\n",
-                 total);
+    if (!options.timeless_log) {
+      total += timer.read();
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "  Timing            %.2f\n", total);
+    }
   }
   return HighsStatus::kOk;
 }

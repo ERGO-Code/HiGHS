@@ -915,3 +915,100 @@ TEST_CASE("issue-3893", "[highs_test_special_lps]") {
 
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("unconstrained-mip-edge-cases", "[highs_test_special_lps]") {
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+
+  // 1. Semi-variable with inconsistent bounds and negative cost must be
+  //    optimal at 0, not unbounded.
+  for (HighsVarType var_type :
+       {HighsVarType::kSemiContinuous, HighsVarType::kSemiInteger}) {
+    h.clearModel();
+    REQUIRE(h.addCol(-1.0, 4.0, 1.0, 0, nullptr, nullptr) == HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, var_type) == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getSolution().col_value[0] == 0.0);
+    REQUIRE(h.getObjectiveValue() == 0.0);
+  }
+
+  // 2. Semi-integer variable whose bounds contain no integer must take value 0.
+  {
+    h.clearModel();
+    REQUIRE(h.addCol(-1.0, 1.5, 1.8, 0, nullptr, nullptr) == HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, HighsVarType::kSemiInteger) ==
+            HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getSolution().col_value[0] == 0.0);
+    REQUIRE(h.getInfo().max_integrality_violation == 0.0);
+  }
+
+  // 3. Unconstrained semi-variable with negative lower bound must return error.
+  for (HighsVarType var_type :
+       {HighsVarType::kSemiContinuous, HighsVarType::kSemiInteger}) {
+    h.clearModel();
+    REQUIRE(h.addCol(-1.0, -5.0, -1.0, 0, nullptr, nullptr) ==
+            HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, var_type) == HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kError);
+  }
+
+  // 4. Integer variable with lower bound within mip_feasibility_tolerance
+  // (1e-6)
+  //    of 1.0, but outside LP primal_feasibility_tolerance (1e-7).
+  {
+    h.clearModel();
+    REQUIRE(h.addCol(1.0, 1.0 + 5e-7, 1.5, 0, nullptr, nullptr) ==
+            HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, HighsVarType::kInteger) ==
+            HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(h.getSolution().col_value[0] == 1.0);
+    REQUIRE(h.getInfo().max_integrality_violation == 0.0);
+  }
+
+  // 5. Highs::presolve() on an unconstrained model (no rows) must not assert.
+  for (bool is_mip : {false, true}) {
+    h.clearModel();
+    REQUIRE(h.addCol(1.0, 0.0, 1.0, 0, nullptr, nullptr) == HighsStatus::kOk);
+    if (is_mip) {
+      REQUIRE(h.changeColIntegrality(0, HighsVarType::kInteger) ==
+              HighsStatus::kOk);
+    }
+    REQUIRE(h.presolve() == HighsStatus::kOk);
+    REQUIRE(h.getModelPresolveStatus() == HighsPresolveStatus::kNotReduced);
+  }
+
+  // 6. Unconstrained MIP report must respect timeless_log.
+  {
+    h.clearModel();
+    h.setOptionValue("output_flag", true);
+    h.setOptionValue("log_to_console", false);
+    h.setOptionValue("timeless_log", true);
+    std::string logged;
+    auto cb = [](const int callback_type, const std::string& message,
+                 const HighsCallbackOutput* data_out,
+                 HighsCallbackInput* data_in, void* user_data) {
+      if (callback_type == kCallbackLogging && user_data != nullptr) {
+        static_cast<std::string*>(user_data)->append(message);
+      }
+    };
+    REQUIRE(h.setCallback(cb, &logged) == HighsStatus::kOk);
+    REQUIRE(h.startCallback(kCallbackLogging) == HighsStatus::kOk);
+    REQUIRE(h.addCol(1.0, 0.0, 1.0, 0, nullptr, nullptr) == HighsStatus::kOk);
+    REQUIRE(h.changeColIntegrality(0, HighsVarType::kInteger) ==
+            HighsStatus::kOk);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(logged.find("Timing") == std::string::npos);
+    REQUIRE(logged.find("P-D integral") == std::string::npos);
+    h.stopCallback(kCallbackLogging);
+    h.setOptionValue("timeless_log", false);
+    h.setOptionValue("log_to_console", true);
+    h.setOptionValue("output_flag", dev_run);
+  }
+
+  h.resetThreadScheduler(true);
+}
