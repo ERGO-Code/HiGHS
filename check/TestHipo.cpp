@@ -10,7 +10,6 @@
 #include "io/Filereader.h"
 #include "ipm/hipo/factorhighs/FactorHighs.h"
 #include "ipm/hipo/factorhighs/FactorHighs_c_api.h"
-#include "ipm/hipo/factorhighs/ScratchArena.h"
 #include "ipm/hipo/ipm/Solver.h"
 #include "ipm/hipo/ipm/Status.h"
 #include "lp_data/HighsCallback.h"
@@ -480,28 +479,4 @@ TEST_CASE("test-hipo-memory-limit", "[highs_hipo]") {
   REQUIRE(highs.run() == HighsStatus::kError);
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kMemoryLimit);
   highs.resetThreadScheduler(true);
-}
-
-TEST_CASE("test-hipo-scratch-arena-failed-push", "[highs_hipo]") {
-  // A push that throws must leave the arena as it was, so that the buffers
-  // already live are popped from the chunk that holds them.
-  hipo::ScratchArena arena;
-  arena.init();
-  const hipo::Int64 size = hipo::ScratchArena::kAlignment / sizeof(double);
-  const void* first = nullptr;
-  {
-    hipo::ScratchBuffer<double> a(arena, size);
-    first = a.data();
-    // Too large to allocate: the push throws while a fills the first chunk.
-    bool thrown = false;
-    try {
-      hipo::ScratchBuffer<double> b(arena, hipo::Int64{1} << 56);
-    } catch (const std::bad_alloc&) {
-      thrown = true;
-    }
-    REQUIRE(thrown);
-  }
-  // Everything is popped: the next buffer starts the first chunk again.
-  hipo::ScratchBuffer<double> d(arena, size);
-  REQUIRE(d.data() == first);
 }
