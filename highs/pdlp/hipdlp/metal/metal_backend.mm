@@ -207,7 +207,7 @@ metalError_t metalMemsetAsync(void* ptr, int value, size_t size,
   return metalSuccess;
 }
 
-// One HiPDLP solve per process: the context (device, queue, partials, buffer
+// One HiPDLP solve at a time: the context (device, queue, partials, buffer
 // map) is shared, so a second concurrent solve would interleave dispatches
 // and corrupt them. Stream creation (once per solve) waits until no other
 // solve holds the GPU, and stream destruction releases it, so concurrent
