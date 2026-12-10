@@ -1,7 +1,9 @@
 #include "HybridHybridFormatHandler.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <new>
 
 #include "DataCollector.h"
 #include "DenseFact.h"
@@ -20,6 +22,7 @@ HybridHybridFormatHandler::HybridHybridFormatHandler(
       nb_{FH_opt_.nb},
       parallel_{parallel} {
   // initialise frontal; Factorise zeroes the clique when it takes it
+  HIPO_TIME_SCOPE(data_, kTimeFactorisePrepare);
   initFrontal();
 }
 
@@ -138,12 +141,22 @@ void HybridHybridFormatHandler::assembleChildInto(
   const Int blocks = (child_size - 1) / nb_ + 1;
   const Int64 child_entries = (Int64)child_size * (child_size + 1) / 2;
   if (parallel_ && blocks > 1 && child_entries >= kParallelSetupMinSize) {
-    HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitNode);
-    highs::parallel::for_each(0, blocks, [&](Int first, Int last) {
-      HIPO_TIME_SCOPE(data_, item);
-      assembleChildBlocks(target, child_sn, child_data, child_size, scratch,
-                          first, last);
-    });
+    // A failed allocation must not leave a task, which may have been stolen;
+    // it is thrown again on this thread
+    std::atomic<bool> failed{false};
+    {
+      HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitNode);
+      highs::parallel::for_each(0, blocks, [&](Int first, Int last) {
+        HIPO_TIME_SCOPE(data_, item);
+        try {
+          assembleChildBlocks(target, child_sn, child_data, child_size, scratch,
+                              first, last);
+        } catch (const std::bad_alloc&) {
+          failed.store(true, std::memory_order_relaxed);
+        }
+      });
+    }
+    if (failed.load(std::memory_order_relaxed)) throw std::bad_alloc();
   } else {
     assembleChildBlocks(target, child_sn, child_data, child_size, scratch, 0,
                         blocks);
