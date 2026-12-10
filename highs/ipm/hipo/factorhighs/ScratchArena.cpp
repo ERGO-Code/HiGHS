@@ -33,15 +33,17 @@ void* ScratchArena::push(Int thread, Int64 bytes) {
   Stack& stack = stacks_[thread];
   if (stack.chunks.empty()) stack.chunks.resize(1);
 
-  // Chunks below top are in use, chunks above top are empty.
-  Chunk* chunk = &stack.chunks[stack.top];
+  // Chunks below top are in use, chunks above top are empty. The new top is
+  // stored only once the memory is there: if resize or new throws, the stack
+  // is left as it was, and the buffers already pushed pop from their chunk.
+  Int top = stack.top;
+  Chunk* chunk = &stack.chunks[top];
   if (chunk->capacity - chunk->used < bytes) {
     // No room: move up if this chunk is in use, then grow the (empty) chunk.
     if (chunk->used > 0) {
-      ++stack.top;
-      if ((Int)stack.chunks.size() == stack.top)
-        stack.chunks.resize(stack.top + 1);
-      chunk = &stack.chunks[stack.top];
+      ++top;
+      if ((Int)stack.chunks.size() == top) stack.chunks.resize(top + 1);
+      chunk = &stack.chunks[top];
     }
     if (chunk->capacity < bytes) {
       // the old chunk is freed first, and capacity is reset so that it is
@@ -60,6 +62,7 @@ void* ScratchArena::push(Int thread, Int64 bytes) {
       held_bytes_ += allocateAlignedSize<unsigned char>(bytes, kAlignment);
     }
   }
+  stack.top = top;
 
   void* ptr = chunk->base + chunk->used;
   chunk->used += bytes;
