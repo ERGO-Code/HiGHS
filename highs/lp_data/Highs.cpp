@@ -2238,7 +2238,7 @@ bool Highs::lpPostsolve(OptimizeModelContext& context,
     presolve.data_.recovered_basis_ = basis_;
 
     if (presolve_status == HighsPresolveStatus::kReduced)
-      this->callLpKktCheck(presolve.getReducedProblem(), "Before postsolve");
+      this->lpKktCheck(presolve.getReducedProblem(), "Before postsolve");
 
     lp_state.postsolve_time = -timer_.read(timer_.postsolve_clock);
     timer_.start(timer_.postsolve_clock);
@@ -2424,7 +2424,7 @@ void Highs::lpFinish(OptimizeModelContext& context, const HighsLp& lp) {
   // Unless the model status was determined using the strictly reduced LP, the
   // HiGHS info is valid
   if (!context.lp_state.no_incumbent_lp_solution_or_basis) {
-    this->callLpKktCheck(lp);
+    this->lpKktCheck(lp);
     info_.valid = true;
   }
 
@@ -4952,7 +4952,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
           return returnFromPostsolveError();
       } else {
         this->basis_.clear();
-        // callLpKktCheck will set LPs with model status
+        // lpKktCheck will set LPs with model status
         // HighsModelStatus::kUnknown; to HighsModelStatus::kOptimal
         // if relative primal and dual infeasibilities, and the
         // relative primal-dual objective error, are acceptable
@@ -4967,7 +4967,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
         this->model_status_ = this->model_.lp_.isMip()
                                   ? HighsModelStatus::kNotset
                                   : HighsModelStatus::kUnknown;
-        this->callLpKktCheck(this->model_.lp_);
+        this->lpKktCheck(this->model_.lp_);
         info_.valid = true;
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "\nPure postsolve yields primal %s basis: model "

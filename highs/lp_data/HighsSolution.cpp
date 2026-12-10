@@ -567,7 +567,7 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
   // is claimed when there are residual errors, or denied when PDLP or
   // IPX without crossover are used, since they are deemed feasible
   // according to relative tolerances. This will be cleaned up in
-  // Highs::callLpKktCheck, when the existence of a basis determines
+  // HighsKktCheck::ok, when the existence of a basis determines
   // whether absolute or relative measures are used.
 
   if (num_primal_infeasibility + num_semi_infeasibility) {

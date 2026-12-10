@@ -423,7 +423,7 @@ const double kHighsIllegalDoubleMeasure = -kHighsInf;
 const HighsInt kHighsIllegalIntMeasure = -1;
 
 // Largest violation of the tolerances, relative to the tolerances, for which
-// a solution is still considered optimal by lpKktCheck
+// a solution is still considered optimal by HighsKktCheck::ok
 const double kKktMaxAllowedRelativeViolation = 1e2;
 
 // Tolerance on asymmetry in square Hessians
