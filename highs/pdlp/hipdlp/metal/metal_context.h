@@ -55,6 +55,11 @@ inline Df64 toDf64(double value) {
   return {hi, static_cast<float>(value - static_cast<double>(hi))};
 }
 
+// Joins a float-float back into a double on the host
+inline double fromDf64(const Df64& v) {
+  return static_cast<double>(v.hi) + static_cast<double>(v.lo);
+}
+
 struct BufferRef {
   id<MTLBuffer> buffer = nil;
   NSUInteger offset = 0;
@@ -355,10 +360,11 @@ class DispatchBuilder {
 inline metalError_t sumPartials(MetalContext& context, NSUInteger groups, NSUInteger count,
                                 double* sums) {
   const metalError_t error = context.synchronize();
-  const double* partials = static_cast<const double*>([context.partials() contents]);
+  const Df64* partials = static_cast<const Df64*>([context.partials() contents]);
   for (NSUInteger k = 0; k < count; k++) sums[k] = 0.0;
   for (NSUInteger g = 0; g < groups; g++)
-    for (NSUInteger k = 0; k < count; k++) sums[k] += partials[g * count + k];
+    for (NSUInteger k = 0; k < count; k++)
+      sums[k] += fromDf64(partials[g * count + k]);
   return error;
 }
 

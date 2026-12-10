@@ -161,11 +161,12 @@ void launchCheckConvergenceKernels_wrapper(
     GPU_CHECK(metalGetLastError());
     GPU_CHECK(sumPartials(context, groups, 3, dual));
   }
-  // Same layout as pdhg.cu
-  d_results[0] = primal[0];
-  d_results[1] = dual[0];
-  d_results[2] = dual[1];
-  d_results[3] = primal[1] + dual[2];
+  // Same layout as pdhg.cu; d_results holds float-floats, so convert
+  Df64* results = reinterpret_cast<Df64*>(d_results);
+  results[0] = toDf64(primal[0]);
+  results[1] = toDf64(dual[0]);
+  results[2] = toDf64(dual[1]);
+  results[3] = toDf64(primal[1] + dual[2]);
 }
 
 void launchKernelHalpernPrimalMinor_wrapper(

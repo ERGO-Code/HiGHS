@@ -154,11 +154,31 @@ metalError_t metalFree(void* ptr) {
 }
 
 metalError_t metalMemcpy(void* dst, const void* src, size_t size,
-                         metalMemcpyKind) {
+                         metalMemcpyKind kind) {
+  return metalMemcpyDf(dst, src, size, kind, /*df64=*/false);
+}
+
+// As metalMemcpy, but converts between host doubles and device float-floats
+// when df64 is set (chosen from the host pointer's type at the call site, see
+// gpu_backend.hpp): device vectors are stored as df64, so a raw copy of
+// double bits would corrupt them.
+metalError_t metalMemcpyDf(void* dst, const void* src, size_t size,
+                           metalMemcpyKind kind, bool df64) {
   MetalContext& context = MetalContext::get();
   std::lock_guard<std::recursive_mutex> lock(context.mutex);
   const metalError_t error = context.synchronize();
-  if (size > 0) std::memcpy(dst, src, size);
+  if (size == 0) return error;
+  if (!df64 || kind == metalMemcpyDeviceToDevice) {
+    std::memcpy(dst, src, size);
+  } else if (kind == metalMemcpyHostToDevice) {
+    const double* s = static_cast<const double*>(src);
+    Df64* d = static_cast<Df64*>(dst);
+    for (size_t k = 0; k < size / sizeof(double); k++) d[k] = toDf64(s[k]);
+  } else {
+    const Df64* s = static_cast<const Df64*>(src);
+    double* d = static_cast<double*>(dst);
+    for (size_t k = 0; k < size / sizeof(double); k++) d[k] = fromDf64(s[k]);
+  }
   return error;
 }
 
@@ -422,16 +442,17 @@ metalStatus_t metalSparseCreateCsr(metalSpMatDescr_t* mat, int64_t rows,
 
   MetalContext& context = MetalContext::get();
   std::lock_guard<std::recursive_mutex> lock(context.mutex);
-  // The values have just been copied to the device: convert them once
+  // The values were converted to float-float by the typed gpuMemcpy that
+  // uploaded them: copy them as Df64, no second conversion.
   if (context.initialise() != metalSuccess ||
       context.synchronize() != metalSuccess)
     return METAL_STATUS_EXECUTION_FAILED;
   id<MTLBuffer> converted =
       context.newSharedBuffer(static_cast<size_t>(nnz) * sizeof(Df64));
   if (converted == nil) return METAL_STATUS_EXECUTION_FAILED;
-  const double* source = static_cast<const double*>(values);
+  const Df64* source = static_cast<const Df64*>(values);
   Df64* target = static_cast<Df64*>([converted contents]);
-  for (int64_t k = 0; k < nnz; k++) target[k] = toDf64(source[k]);
+  for (int64_t k = 0; k < nnz; k++) target[k] = source[k];
 
   MetalSpMat* result = new MetalSpMat();
   result->rows = rows;
