@@ -74,18 +74,14 @@ const double kRecentreSigmaMin = 0.5;
 const Int kRecentreIter = 2;
 const double kCentredProductRatio = 0.1;
 
-// parameters for choice of AS or NE
-const double kSystemSpopsWeight = 30.0;
-const double kSystemRatioOpsThresh = 10.0;
-const double kSystemRatioSnThresh = 1.5;
+// parameters for choice of AS or NE and of the ordering
+const double kCostSpopsWeight = 100.0;
+const double kCostPerSn = 5e4;
 const double kSystemSymbNzMult = 5.0;
 
 // parameters for choice of parallelism
 const double kParallelLargeFlopsThresh = 1e7;
 const Int kParallelMinNumberSn = 10;
-
-// parameters for choice of ordering
-const double kOrderingFlopsThresh = 1.2;
 
 // parameters for choice of factorisation
 const double kUplookFlopsThresh = 1e6;

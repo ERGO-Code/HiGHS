@@ -14,6 +14,11 @@
 
 namespace hipo {
 
+// Estimated cost of a factorisation, used to choose the system and ordering
+double estimatedCost(const Symbolic& S) {
+  return S.flops() + S.spops() * kCostSpopsWeight + S.sn() * kCostPerSn;
+}
+
 FactorHighsSolver::FactorHighsSolver(KktMatrix& kkt, Options& options,
                                      const Model& model,
                                      const SolverControls& controls, Info& info,
@@ -466,23 +471,7 @@ Int FactorHighsSolver::chooseNla() {
 
     printAnalyseFailure("Both NE and AS failed analyse phase\n");
   } else {
-    // Total number of operations, given by dense flops and sparse indexing
-    // operations, weighted with an empirical factor
-    double ops_NE = symb_NE.flops() + symb_NE.spops() * kSystemSpopsWeight;
-    double ops_AS = symb_AS.flops() + symb_AS.spops() * kSystemSpopsWeight;
-
-    double sn_size_NE = (double)symb_NE.size() / symb_NE.sn();
-    double sn_size_AS = (double)symb_AS.size() / symb_AS.sn();
-
-    double ratio_ops = ops_NE / ops_AS;
-    double ratio_sn = sn_size_AS / sn_size_NE;
-
-    bool NE_much_more_expensive = ratio_ops > kSystemRatioOpsThresh;
-    bool AS_not_too_expensive = ratio_ops > 1.0 / kSystemRatioOpsThresh;
-    bool sn_AS_larger_than_NE = ratio_sn > kSystemRatioSnThresh;
-
-    bool choose_AS = NE_much_more_expensive ||
-                     (sn_AS_larger_than_NE && AS_not_too_expensive);
+    bool choose_AS = estimatedCost(symb_AS) < estimatedCost(symb_NE);
 
     // Use the other system if only that one fits in the memory limit
     const double base = baseBytes();
@@ -653,31 +642,12 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
     }
     auto usable = [&](Int i) { return !failure[i] && (!any_fits || fits(i)); };
 
-    // find the ordering with best flops
-    double best_flops = kHighsInf;
-    for (Int i = 0; i < k; ++i) {
-      if (usable(i) && symbolics[i].flops() < best_flops) {
-        best_flops = symbolics[i].flops();
-      }
-    }
-
-    // find orderings with flops within kOrderingFlopsThresh of the best
-    std::vector<Int> consider;
-    for (Int i = 0; i < k; ++i) {
-      if (usable(i) &&
-          symbolics[i].flops() <= kOrderingFlopsThresh * best_flops) {
-        consider.push_back(i);
-      }
-    }
-
-    // among them, find the one with largest supernodes
-    double best_sn_size = 0.0;
+    // find the ordering with the lowest estimated cost
+    double best_cost = kHighsInf;
     Int chosen = -1;
-    for (Int i : consider) {
-      double sn_avg_size =
-          static_cast<double>(symbolics[i].size()) / symbolics[i].sn();
-      if (sn_avg_size > best_sn_size) {
-        best_sn_size = sn_avg_size;
+    for (Int i = 0; i < k; ++i) {
+      if (usable(i) && estimatedCost(symbolics[i]) < best_cost) {
+        best_cost = estimatedCost(symbolics[i]);
         chosen = i;
       }
     }
