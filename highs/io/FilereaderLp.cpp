@@ -21,7 +21,8 @@
 FilereaderRetcode FilereaderLp::readModelFromFile(const HighsOptions& options,
                                                   const std::string filename,
                                                   HighsModel& model) {
-  return readLpFile(options.log_options, filename, model);
+  return readLpFile(options.log_options, filename, model,
+                      options.mip_experimental_sos_order_branching);
 }
 
 void FilereaderLp::writeToFile(FILE* file, const char* format, ...) {

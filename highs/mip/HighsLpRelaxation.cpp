@@ -20,6 +20,7 @@
 #include "util/HighsCDouble.h"
 #include "util/HighsHash.h"
 #include "util/HighsSolverSelect.h"
+#include "mip/HighsSOSOrderBranching.h"
 
 // Cap on IPM iterations in MIP LP solves. Of 1309 IPM solves on the benchmark
 // sets, 3 needed more than this
@@ -250,6 +251,12 @@ void HighsLpRelaxation::loadModel() {
   for (HighsInt i = 0; i != lpmodel.num_row_; ++i)
     lprows.push_back(LpRow::model(i));
   lpmodel.integrality_.clear();
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // the LP relaxation ignores SOS by definition: without this the inner
+  // Highs::run would see isMip() (SOS in the copy) and solve a nested MIP,
+  // which recurses through its own relaxation
+  lpmodel.sos_.clear();
+#endif
   HighsInt num_col = lpmodel.num_col_;
   lpsolver.clearSolver();
   lpsolver.clearModel();

@@ -63,6 +63,7 @@ test_array = [
   ['test_TestRays', 'TestRays.cpp'],
   ['test_TestRunData', 'TestRunData.cpp'],
   ['test_TestSemiVariables', 'TestSemiVariables.cpp'],
+  ['test_TestSOSOrderBranching', 'TestSOSOrderBranching.cpp'],
   ['test_TestSetup', 'TestSetup.cpp'],
   ['test_TestSolverSelect', 'TestSolverSelect.cpp'],
   ['test_TestSort', 'TestSort.cpp'],

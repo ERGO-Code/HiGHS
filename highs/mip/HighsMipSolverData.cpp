@@ -6,6 +6,7 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsMipSolverData.h"
+#include "mip/HighsSOSOrderBranching.h"
 
 #include <random>
 #include <sstream>
@@ -819,6 +820,29 @@ void HighsMipSolverData::init() {
 
 void HighsMipSolverData::runMipPresolve(
     const HighsInt presolve_reduction_limit) {
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // HPresolve is not SOS-aware: it deletes and aggregates columns, which would
+  // leave the sets' member indices dangling. The first version skips MIP
+  // presolve for SOS models and solves the original model.
+  if (mipsolver.model_->hasSos() &&
+      mipsolver.options_mip_->mip_experimental_sos_order_branching) {
+    mipsolver.timer_.start(mipsolver.timer_.presolve_clock);
+    presolvedModel = *mipsolver.model_;
+    // HPresolve would convert the model to minimization here (HPresolve.cpp:
+    // "convert model to minimization problem"); the MIP solver only
+    // minimizes, so the skipped presolve must do the same conversion
+    if (presolvedModel.sense_ == ObjSense::kMaximize) {
+      for (HighsInt i = 0; i != presolvedModel.num_col_; ++i)
+        presolvedModel.col_cost_[i] = -presolvedModel.col_cost_[i];
+      presolvedModel.offset_ = -presolvedModel.offset_;
+      presolvedModel.sense_ = ObjSense::kMinimize;
+    }
+    mipsolver.model_ = &presolvedModel;
+    presolve_status = HighsPresolveStatus::kNotReduced;
+    mipsolver.timer_.stop(mipsolver.timer_.presolve_clock);
+    return;
+  }
+#endif
   mipsolver.timer_.start(mipsolver.timer_.presolve_clock);
   presolve::HPresolve presolve;
   presolve.setInput(mipsolver, presolve_reduction_limit);
@@ -1519,6 +1543,10 @@ double HighsMipSolverData::transformNewIntegerFeasibleSolution(
 }
 
 double HighsMipSolverData::percentageInactiveIntegers() const {
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // an SOS-only model has no integer columns
+  if (numintegercols == 0) return 0.0;
+#endif
   return 100.0 *
          (1.0 - static_cast<double>(integer_cols.size() -
                                     cliquetable.getSubstitutions().size()) /
@@ -1713,6 +1741,15 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
                                       const bool print_display_line,
                                       const bool is_user_solution) {
   assert(!parallelLockActive());
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // SOS funnel: every acceptance path (root LP, workers, heuristics, node
+  // acceptance) goes through here, so one check covers them all
+  if (mipsolver.model_->hasSos() &&
+      mipsolver.options_mip_->mip_experimental_sos_order_branching &&
+      !SOSFeasible(*mipsolver.model_, sol, feastol)) {
+    return false;
+  }
+#endif
   const bool execute_mip_solution_callback =
       !is_user_solution && !mipsolver.submip &&
       (mipsolver.callback_->user_callback
@@ -2200,6 +2237,14 @@ static void clockOff(HighsProfiling* profiling) {
 
 void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   const bool compute_analytic_centre =
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+      // the analytic-centre task solves a nested Highs on a model copy that
+      // still carries the SOS sets: isMip() would turn it into a nested MIP
+      // solve that recurses (stack overflow observed); SOS models run
+      // without the analytic centre
+      (!mipsolver.model_->hasSos() ||
+       !mipsolver.options_mip_->mip_experimental_sos_order_branching) &&
+#endif
       mipsolver.options_mip_->mip_find_analytic_centre;
   HighsInt maxSepaRounds = mipsolver.submip ? 5 : kHighsIInf;
   if (numRestarts == 0)
@@ -2213,6 +2258,13 @@ restart:
 
   if (detectSymmetries) {
     profiling->start(kMipClockStartSymmetryDetection);
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+    // the binary symmetry code may permute SOS members with different
+    // weights: keep it off for SOS models
+    if (mipsolver.model_->hasSos() &&
+        mipsolver.options_mip_->mip_experimental_sos_order_branching)
+      symData = nullptr;
+#endif
     startSymmetryDetection(tg, symData);
     profiling->stop(kMipClockStartSymmetryDetection);
   }

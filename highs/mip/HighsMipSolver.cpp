@@ -25,6 +25,7 @@
 #include "presolve/PresolveComponent.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsIntegers.h"
+#include "mip/HighsSOSOrderBranching.h"
 
 using std::fabs;
 
@@ -45,6 +46,15 @@ HighsMipSolver::HighsMipSolver(HighsCallback& callback,
       implicinit(nullptr) {
   timer_.setPrintfFlag(options_mip_->output_flag, options_mip_->log_to_console);
   assert(!submip || submip_level > 0);
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // membership flag for flushDomain: SOS branches fix continuous columns
+  if (lp.hasSos() && options_mip_->mip_experimental_sos_order_branching) {
+    sos_member_cols_.assign(lp.num_col_, 0);
+    for (const HighsLp::HighsSOS& set : lp.sos_)
+      for (const HighsLp::HighsSOSMember& m : set.members)
+        sos_member_cols_[m.col] = 1;
+  }
+#endif
   max_submip_level = 0;
   // Initialise empty terminator
   initialiseTerminator();
@@ -242,7 +252,19 @@ restart:
       return;
     }
     // Apply the feasibility jump heuristic (if enabled)
-    if (options_mip_->mip_heuristic_run_feasibility_jump) {
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+    // on an SOS-only model (SOS sets, no integer columns) the presolve-time
+    // heuristic chain has nothing to round and its sub-MIPs recurse (stack
+    // overflow observed), so it is skipped; SOS repair heuristics are a
+    // later phase
+    const bool sosOnlySkip =
+        model_->hasSos() &&
+        options_mip_->mip_experimental_sos_order_branching &&
+        mipdata_->numintegercols == 0;
+#else
+    const bool sosOnlySkip = false;
+#endif
+    if (!sosOnlySkip && options_mip_->mip_heuristic_run_feasibility_jump) {
       profiling_->start(kMipClockFeasibilityJump);
       HighsModelStatus returned_model_status = mipdata_->feasibilityJump();
       profiling_->stop(kMipClockFeasibilityJump);

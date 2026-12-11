@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "mip/HighsConflictPool.h"
+#include "mip/HighsSOSOrderBranching.h"
 #include "mip/HighsDebugSol.h"
 #include "mip/HighsDomain.h"
 #include "mip/HighsLpRelaxation.h"
@@ -94,6 +95,12 @@ class HighsSearch {
     HighsInt domgchgStackPos;
     uint8_t skipDepthCount;
     uint8_t opensubtrees;
+    // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: this node was created by an SOS branch
+    // (fix one member of a violated set to zero); the sibling child applies
+    // sos_sibling instead of the up/down flip. The children are single
+    // upper-bound changes, so the rest of the branch record is reused as is.
+    bool is_sos_branch = false;
+    HighsDomainChange sos_sibling{};
 
     NodeData(double parentlb = -kHighsInf, double parentestimate = -kHighsInf,
              std::shared_ptr<const HighsBasis> parentBasis = nullptr,
@@ -145,8 +152,16 @@ class HighsSearch {
 
   bool orbitsValidInChildNode(const HighsDomainChange& branchChg) const;
 
+  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: open the first child of an SOS branch
+  // (fix branch.p to zero) and record the sibling's fixing (branch.q)
+  void openSOSChild(const HighsSOSBranch& branch, double branchpoint);
   void openChildNode(HighsInt col, double boundval, double branchpoint,
                      HighsBoundType boundtype);
+
+  /* This is a new function introduced in HiGHerS */
+#if HIGHERS_CHILD_ADMISSION
+  bool childEstimateCutOff(double childLb, double otherChildLb) const;
+#endif
 
   void stashNodeToProcessed(double lb, double estimate, HighsInt depth);
 

@@ -36,6 +36,7 @@
 #include "util/HighsMatrixPic.h"
 #include "util/HighsSort.h"
 #include "util/HighsUndoStack.h"
+#include "mip/HighsSOSOrderBranching.h"
 
 // State shared by the phases of optimizeModelLp
 struct Highs::LpState {
@@ -1456,6 +1457,16 @@ HighsStatus Highs::calledOptimizeModel(OptimizeModelContext& context) {
   // returnFromOptimizeModel() clears the flag.
   optimize_model_running_ = true;
 
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  if (model_.lp_.hasSos() &&
+      !options_.mip_experimental_sos_order_branching) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "The model has SOS constraints but "
+                 "mip_experimental_sos_order_branching is off\n");
+    context.status = HighsStatus::kError;
+    return context.status;
+  }
+#endif
   if (!optimizeModelPrepare(context)) {
     if (model_.isQp())
       optimizeModelQp(context);
@@ -4731,6 +4742,14 @@ HighsStatus Highs::callSolveMip(HighsLp& lp, const std::string& message) {
 
   // Check that the model is column-wise
   assert(lp.a_matrix_.isColwise());
+
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // an SOS model with no integer section has no integrality_ vector, but the
+  // MIP engine indexes it per column: size it all-continuous
+  if (lp.hasSos() && options_.mip_experimental_sos_order_branching &&
+      lp.integrality_.empty())
+    lp.integrality_.assign(lp.num_col_, HighsVarType::kContinuous);
+#endif
 
   HighsMipSolverObject solver_object(lp, solution_,
                                      saved_objective_and_solution_, info_,

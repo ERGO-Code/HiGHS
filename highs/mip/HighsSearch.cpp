@@ -6,6 +6,7 @@
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 #include "mip/HighsSearch.h"
+#include "mip/HighsSOSOrderBranching.h"
 
 #include <numeric>
 #include <tuple>
@@ -145,6 +146,36 @@ void HighsSearch::branchUpwards(HighsInt col, double newlb,
   openChildNode(col, newlb, branchpoint, HighsBoundType::kLower);
 }
 
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+// Branch on the violated set with the best score (Beale & Tomlin 1969:
+// branching on ordered sets of variables). Both children are single fixings
+// of one member to zero (upper bound 0; members are validated to have
+// non-negative lower bounds at read time), so the existing single-change
+// branch record, backtrack and node-queue machinery are reused: the taken
+// fixing is the parent's branchingdecision, the sibling's fixing replaces
+// the up/down flip.
+void HighsSearch::openSOSChild(const HighsSOSBranch& branch,
+                               double branchpoint) {
+  NodeData& currnode = nodestack.back();
+  assert(currnode.opensubtrees == 2);
+  const HighsLp& lp = *mipsolver.model_;
+  const HighsInt colp = lp.sos_[branch.set].members[branch.p].col;
+  const HighsInt colq = lp.sos_[branch.set].members[branch.q].col;
+
+  currnode.opensubtrees = 1;
+  currnode.branchingdecision = {0.0, colp, HighsBoundType::kUpper};
+  currnode.branching_point = branchpoint;
+  currnode.is_sos_branch = true;
+  currnode.sos_sibling = {0.0, colq, HighsBoundType::kUpper};
+
+  HighsInt domchgPos = localdom.getDomainChangeStack().size();
+  localdom.changeBound(currnode.branchingdecision);
+  nodestack.emplace_back(currnode.lower_bound, currnode.estimate,
+                          currnode.nodeBasis, nullptr);
+  nodestack.back().domgchgStackPos = domchgPos;
+}
+#endif  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+
 void HighsSearch::openChildNode(HighsInt col, double boundval,
                                 double branchpoint, HighsBoundType boundtype) {
   NodeData& currnode = nodestack.back();
@@ -169,6 +200,15 @@ void HighsSearch::openChildNode(HighsInt col, double boundval,
 }
 
 void HighsSearch::flipBranchingDecision(NodeData& currnode) {
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // an SOS branch's sibling is the other member's zero-fixing, not the flip
+  // of a bound: replace the decision and let the caller's changeBound apply it
+  if (currnode.is_sos_branch) {
+    currnode.branchingdecision = currnode.sos_sibling;
+    currnode.is_sos_branch = false;
+    return;
+  }
+#endif  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
   bool fallbackbranch =
       currnode.branchingdecision.boundval == currnode.branching_point;
   if (currnode.branchingdecision.boundtype == HighsBoundType::kLower) {
@@ -982,13 +1022,27 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
       if (lp->unscaledPrimalFeasible(status)) {
         if (lp->getFractionalIntegers().empty()) {
-          double cutoffbnd = getCutoffBound();
-          addIncumbent(lp->getLpSolver().getSolution().col_value,
-                       lp->getObjective(),
-                       inheuristic ? kSolutionSourceHeuristic
-                                   : kSolutionSourceEvaluateNode);
-          if (getUpperLimit() < cutoffbnd)
-            lp->setObjectiveLimit(getUpperLimit());
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+          // an SOS-infeasible point is not a solution: do not accept it, leave
+          // the node kOpen so that branch() takes the SOS candidate
+          const bool sos_ok =
+              !mipsolver.model_->hasSos() ||
+              !mipsolver.options_mip_->mip_experimental_sos_order_branching ||
+              SOSFeasible(*mipsolver.model_,
+                          lp->getLpSolver().getSolution().col_value,
+                          getFeasTol());
+#else
+          const bool sos_ok = true;
+#endif  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+          if (sos_ok) {
+            double cutoffbnd = getCutoffBound();
+            addIncumbent(lp->getLpSolver().getSolution().col_value,
+                         lp->getObjective(),
+                         inheuristic ? kSolutionSourceHeuristic
+                                     : kSolutionSourceEvaluateNode);
+            if (getUpperLimit() < cutoffbnd)
+              lp->setObjectiveLimit(getUpperLimit());
+          }
         }
       }
 
@@ -1100,6 +1154,36 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 }
 
 HighsSearch::NodeResult HighsSearch::branch() {
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // Order-only candidate screen: the SOS bucket is rebuilt from the model's
+  // sets on every branch call and discarded — no per-node state (the scan
+  // measured at ~8-12 ns/member, well under a node LP re-solve). The best
+  // violated set competes with the integer candidates: it wins when there is
+  // no fractional integer candidate, or when its normalized violation is the
+  // larger infeasibility magnitude, inferred from the degradation ranking of
+  // Beale & Forrest (1976) §3.
+  // shortcut: a degradation-weighted product score needs SOS pseudocosts;
+  // this infeasibility-magnitude rule is the documented proxy.
+  if (mipsolver.model_->hasSos() &&
+      mipsolver.options_mip_->mip_experimental_sos_order_branching) {
+    HighsSOSBranch sosbranch;
+    const bool sel =
+        selectSOSBranch(*mipsolver.model_, lp->getSolution().col_value,
+                        getFeasTol(), sosbranch);
+    if (sel) {
+      double maxfrac = 0.0;
+      for (const auto& frac : lp->getFractionalIntegers())
+        maxfrac = std::max(maxfrac, std::min(frac.second, 1.0 - frac.second));
+      if (lp->getFractionalIntegers().empty() || sosbranch.score > maxfrac) {
+        const HighsLp& model = *mipsolver.model_;
+        const HighsInt colp =
+            model.sos_[sosbranch.set].members[sosbranch.p].col;
+        openSOSChild(sosbranch, lp->getSolution().col_value[colp]);
+        return NodeResult::kBranched;
+      }
+    }
+  }
+#endif  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
   assert(localdom.getChangedCols().empty());
 
   assert(nodestack.back().opensubtrees == 2);

@@ -32,6 +32,7 @@
 //    contains something HiGHS cannot handle, in which case `model` is
 //    incomplete
 FilereaderRetcode readLpFile(const HighsLogOptions& log_options,
-                             const std::string& filename, HighsModel& model);
+                             const std::string& filename, HighsModel& model,
+                             bool allow_sos = false);
 
 #endif
