@@ -72,8 +72,8 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       const bool get_residuals = false);
 
 // Inner getKktFailures
-void getKktFailures(const HighsOptions& options, const bool is_qp,
-                    const HighsLp& lp, const std::vector<double>& gradient,
+void getKktFailures(const HighsOptions& options, const HighsLp& lp,
+                    const HighsCDouble* hessian_gradient,
                     const HighsSolution& solution, HighsInfo& highs_info,
                     const bool get_residuals = false);
 
@@ -88,28 +88,11 @@ void getVariableKktFailures(const double primal_feasibility_tolerance,
                             double& semi_infeasibility, uint8_t& at_status,
                             uint8_t& mid_status, const HighsInt index = 0);
 
-// Largest violation of the tolerances, relative to the tolerances, for which
-// a solution is still considered optimal by lpKktCheck
-const double kKktMaxAllowedRelativeViolation = 1e2;
-
-void lpNoBasisKktCheck(HighsModelStatus& model_status, HighsInfo& info,
-                       const HighsLp& lp, const HighsSolution& solution,
-                       const HighsOptions& options, const std::string& message,
-                       const double max_allowed_tolerance_relative_violation =
-                           kKktMaxAllowedRelativeViolation);
-
-void lpKktCheck(HighsModelStatus& model_status, HighsInfo& info,
-                const HighsLp& lp, const HighsSolution& solution,
-                const HighsBasis& basis, const HighsOptions& options,
-                const std::string& message,
-                const double max_allowed_tolerance_relative_violation =
-                    kKktMaxAllowedRelativeViolation);
-
 std::vector<double> getEffectiveCosts(const HighsLp& lp,
                                       const HighsOptions& options);
 
 void getPrimalDualGlpsolErrors(const HighsOptions& options, const HighsLp& lp,
-                               const std::vector<double>& gradient,
+                               const HighsCDouble* hessian_gradient,
                                const HighsSolution& solution,
                                HighsPrimalDualErrors& primal_dual_errors);
 
@@ -124,13 +107,14 @@ bool getComplementarityViolations(const HighsLp& lp,
                                   HighsInt& num_complementarity_violations,
                                   double& max_complementarity_violation);
 
-bool computeDualObjectiveValue(const HighsModel& model,
-                               const HighsSolution& solution,
-                               double& dual_objective_value);
+bool computeDualObjectiveValueQuad(const HighsModel& model,
+                                   const HighsSolution& solution,
+                                   double& dual_objective_value);
 
-bool computeDualObjectiveValue(const double* gradient, const HighsLp& lp,
-                               const HighsSolution& solution,
-                               double& dual_objective_value);
+bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
+                                   const HighsLp& lp,
+                                   const HighsSolution& solution,
+                                   double& dual_objective_value);
 
 double computeObjectiveValue(const HighsLp& lp, const HighsSolution& solution);
 

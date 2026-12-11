@@ -74,87 +74,215 @@ void HighsInfo::invalidateDualKkt() {
   active_cost_norm = kHighsIllegalDoubleMeasure;
 }
 
+void HighsInfo::copyKkt(HighsInfo& info_) const {
+  // Primal
+  info_.primal_solution_status = this->primal_solution_status;
+  info_.num_primal_infeasibilities = this->num_primal_infeasibilities;
+  info_.max_primal_infeasibility = this->max_primal_infeasibility;
+  info_.sum_primal_infeasibilities = this->sum_primal_infeasibilities;
+  info_.num_semi_infeasibilities = this->num_semi_infeasibilities;
+  info_.max_semi_infeasibility = this->max_semi_infeasibility;
+  info_.sum_semi_infeasibilities = this->sum_semi_infeasibilities;
+  info_.num_relative_primal_infeasibilities =
+      this->num_relative_primal_infeasibilities;
+  info_.max_relative_primal_infeasibility =
+      this->max_relative_primal_infeasibility;
+  info_.num_primal_residual_errors = this->num_primal_residual_errors;
+  info_.max_primal_residual_error = this->max_primal_residual_error;
+  info_.num_relative_primal_residual_errors =
+      this->num_relative_primal_residual_errors;
+  info_.max_relative_primal_residual_error =
+      this->max_relative_primal_residual_error;
+  info_.active_bound_norm = this->active_bound_norm;
+  // Dual
+  info_.dual_solution_status = this->dual_solution_status;
+  info_.num_dual_infeasibilities = this->num_dual_infeasibilities;
+  info_.max_dual_infeasibility = this->max_dual_infeasibility;
+  info_.sum_dual_infeasibilities = this->sum_dual_infeasibilities;
+  info_.num_relative_dual_infeasibilities =
+      this->num_relative_dual_infeasibilities;
+  info_.max_relative_dual_infeasibility = this->max_relative_dual_infeasibility;
+  info_.num_dual_residual_errors = this->num_dual_residual_errors;
+  info_.max_dual_residual_error = this->max_dual_residual_error;
+  info_.num_relative_dual_residual_errors =
+      this->num_relative_dual_residual_errors;
+  info_.max_relative_dual_residual_error =
+      this->max_relative_dual_residual_error;
+  info_.active_cost_norm = this->active_cost_norm;
+  // Both
+  info_.num_complementarity_violations = this->num_complementarity_violations;
+  info_.max_complementarity_violation = this->max_complementarity_violation;
+  info_.primal_dual_objective_error = this->primal_dual_objective_error;
+}
+
 bool HighsInfo::equal(const HighsInfo& info_) const {
-  if (info_.valid != this->valid) return false;
-  if (info_.mip_node_count != this->mip_node_count) return false;
-  if (info_.simplex_iteration_count != this->simplex_iteration_count)
+  auto boolEqual = [&](const std::string name, const bool v0, const bool v1) {
+    bool ok = v0 == v1;
+    if (!ok) {
+      printf("HighsInfo::%s %s != %s\n", name.c_str(), v0 ? "T" : "F",
+             v1 ? "T" : "F");
+    }
+    return ok;
+  };
+
+  auto intEqual = [&](const std::string name, const HighsInt v0,
+                      const HighsInt v1) {
+    bool ok = v0 == v1;
+    if (!ok) {
+      printf("HighsInfo::%s %" HIGHSINT_FORMAT " != %" HIGHSINT_FORMAT "\n",
+             name.c_str(), v0, v1);
+    }
+    return ok;
+  };
+
+  auto int64Equal = [&](const std::string name, const int64_t v0,
+                        const int64_t v1) {
+    bool ok = v0 == v1;
+    if (!ok) {
+      printf("HighsInfo::%s %" PRId64 " != %" PRId64 "\n", name.c_str(), v0,
+             v1);
+    }
+    return ok;
+  };
+
+  auto doubleEqual = [&](const std::string name, const double v0,
+                         const double v1) {
+    bool ok = v0 == v1;
+    if (!ok) {
+      printf("HighsInfo::%s %g != %g\n", name.c_str(), v0, v1);
+    }
+    return ok;
+  };
+
+  if (!boolEqual("valid", info_.valid, this->valid)) return false;
+  if (!int64Equal("mip_node_count", info_.mip_node_count, this->mip_node_count))
     return false;
-  if (info_.ipm_iteration_count != this->ipm_iteration_count) return false;
-  if (info_.crossover_iteration_count != this->crossover_iteration_count)
+  if (!intEqual("simplex_iteration_count", info_.simplex_iteration_count,
+                this->simplex_iteration_count))
     return false;
-  if (info_.pdlp_iteration_count != this->pdlp_iteration_count) return false;
-  if (info_.qp_iteration_count != this->qp_iteration_count) return false;
-  if (info_.primal_solution_status != this->primal_solution_status)
+  if (!intEqual("ipm_iteration_count", info_.ipm_iteration_count,
+                this->ipm_iteration_count))
     return false;
-  if (info_.dual_solution_status != this->dual_solution_status) return false;
-  if (info_.basis_validity != this->basis_validity) return false;
-  if (info_.centring_status != this->centring_status) return false;
-  if (info_.objective_function_value != this->objective_function_value)
+  if (!intEqual("crossover_iteration_count", info_.crossover_iteration_count,
+                this->crossover_iteration_count))
     return false;
-  if (info_.mip_dual_bound != this->mip_dual_bound) return false;
-  if (info_.mip_gap != this->mip_gap) return false;
-  if (info_.max_integrality_violation != this->max_integrality_violation)
+  if (!intEqual("pdlp_iteration_count", info_.pdlp_iteration_count,
+                this->pdlp_iteration_count))
     return false;
-  if (info_.num_primal_infeasibilities != this->num_primal_infeasibilities)
+  if (!intEqual("qp_iteration_count", info_.qp_iteration_count,
+                this->qp_iteration_count))
     return false;
-  if (info_.max_primal_infeasibility != this->max_primal_infeasibility)
+  if (!intEqual("primal_solution_status", info_.primal_solution_status,
+                this->primal_solution_status))
     return false;
-  if (info_.sum_primal_infeasibilities != this->sum_primal_infeasibilities)
+  if (!intEqual("dual_solution_status", info_.dual_solution_status,
+                this->dual_solution_status))
     return false;
-  if (info_.num_dual_infeasibilities != this->num_dual_infeasibilities)
+  if (!intEqual("basis_validity", info_.basis_validity, this->basis_validity))
     return false;
-  if (info_.max_dual_infeasibility != this->max_dual_infeasibility)
+  if (!intEqual("centring_status", info_.centring_status,
+                this->centring_status))
     return false;
-  if (info_.sum_dual_infeasibilities != this->sum_dual_infeasibilities)
+  if (!doubleEqual("objective_function_value", info_.objective_function_value,
+                   this->objective_function_value))
     return false;
-  if (info_.num_semi_infeasibilities != this->num_semi_infeasibilities)
+  if (!doubleEqual("mip_dual_bound", info_.mip_dual_bound,
+                   this->mip_dual_bound))
     return false;
-  if (info_.max_semi_infeasibility != this->max_semi_infeasibility)
+  if (!doubleEqual("mip_gap", info_.mip_gap, this->mip_gap)) return false;
+  if (!doubleEqual("max_integrality_violation", info_.max_integrality_violation,
+                   this->max_integrality_violation))
     return false;
-  if (info_.sum_semi_infeasibilities != this->sum_semi_infeasibilities)
+  if (!intEqual("num_primal_infeasibilities", info_.num_primal_infeasibilities,
+                this->num_primal_infeasibilities))
     return false;
-  if (info_.num_relative_primal_infeasibilities !=
-      this->num_relative_primal_infeasibilities)
+  if (!doubleEqual("max_primal_infeasibility", info_.max_primal_infeasibility,
+                   this->max_primal_infeasibility))
     return false;
-  if (info_.max_relative_primal_infeasibility !=
-      this->max_relative_primal_infeasibility)
+  if (!doubleEqual("sum_primal_infeasibilities",
+                   info_.sum_primal_infeasibilities,
+                   this->sum_primal_infeasibilities))
     return false;
-  if (info_.num_relative_dual_infeasibilities !=
-      this->num_relative_dual_infeasibilities)
+  if (!intEqual("num_dual_infeasibilities", info_.num_dual_infeasibilities,
+                this->num_dual_infeasibilities))
     return false;
-  if (info_.max_relative_dual_infeasibility !=
-      this->max_relative_dual_infeasibility)
+  if (!doubleEqual("max_dual_infeasibility", info_.max_dual_infeasibility,
+                   this->max_dual_infeasibility))
     return false;
-  if (info_.num_primal_residual_errors != this->num_primal_residual_errors)
+  if (!doubleEqual("sum_dual_infeasibilities", info_.sum_dual_infeasibilities,
+                   this->sum_dual_infeasibilities))
     return false;
-  if (info_.max_primal_residual_error != this->max_primal_residual_error)
+  if (!intEqual("num_semi_infeasibilities", info_.num_semi_infeasibilities,
+                this->num_semi_infeasibilities))
     return false;
-  if (info_.num_dual_residual_errors != this->num_dual_residual_errors)
+  if (!doubleEqual("max_semi_infeasibility", info_.max_semi_infeasibility,
+                   this->max_semi_infeasibility))
     return false;
-  if (info_.max_dual_residual_error != this->max_dual_residual_error)
+  if (!doubleEqual("sum_semi_infeasibilities", info_.sum_semi_infeasibilities,
+                   this->sum_semi_infeasibilities))
     return false;
-  if (info_.num_relative_primal_residual_errors !=
-      this->num_relative_primal_residual_errors)
+  if (!intEqual("num_relative_primal_infeasibilities",
+                info_.num_relative_primal_infeasibilities,
+                this->num_relative_primal_infeasibilities))
     return false;
-  if (info_.max_relative_primal_residual_error !=
-      this->max_relative_primal_residual_error)
+  if (!doubleEqual("max_relative_primal_infeasibility",
+                   info_.max_relative_primal_infeasibility,
+                   this->max_relative_primal_infeasibility))
     return false;
-  if (info_.num_relative_dual_residual_errors !=
-      this->num_relative_dual_residual_errors)
+  if (!intEqual("num_relative_dual_infeasibilities",
+                info_.num_relative_dual_infeasibilities,
+                this->num_relative_dual_infeasibilities))
     return false;
-  if (info_.max_relative_dual_residual_error !=
-      this->max_relative_dual_residual_error)
+  if (!doubleEqual("max_relative_dual_infeasibility",
+                   info_.max_relative_dual_infeasibility,
+                   this->max_relative_dual_infeasibility))
     return false;
-  if (info_.num_complementarity_violations !=
-      this->num_complementarity_violations)
+  if (!intEqual("num_primal_residual_errors", info_.num_primal_residual_errors,
+                this->num_primal_residual_errors))
     return false;
-  if (info_.max_complementarity_violation !=
-      this->max_complementarity_violation)
+  if (!doubleEqual("max_primal_residual_error", info_.max_primal_residual_error,
+                   this->max_primal_residual_error))
     return false;
-  if (info_.primal_dual_objective_error != this->primal_dual_objective_error)
+  if (!intEqual("num_dual_residual_errors", info_.num_dual_residual_errors,
+                this->num_dual_residual_errors))
     return false;
-  if (info_.active_cost_norm != this->active_cost_norm) return false;
-  if (info_.active_bound_norm != this->active_bound_norm) return false;
+  if (!doubleEqual("max_dual_residual_error", info_.max_dual_residual_error,
+                   this->max_dual_residual_error))
+    return false;
+  if (!intEqual("num_relative_primal_residual_errors",
+                info_.num_relative_primal_residual_errors,
+                this->num_relative_primal_residual_errors))
+    return false;
+  if (!doubleEqual("max_relative_primal_residual_error",
+                   info_.max_relative_primal_residual_error,
+                   this->max_relative_primal_residual_error))
+    return false;
+  if (!intEqual("num_relative_dual_residual_errors",
+                info_.num_relative_dual_residual_errors,
+                this->num_relative_dual_residual_errors))
+    return false;
+  if (!doubleEqual("max_relative_dual_residual_error",
+                   info_.max_relative_dual_residual_error,
+                   this->max_relative_dual_residual_error))
+    return false;
+  if (!intEqual("num_complementarity_violations",
+                info_.num_complementarity_violations,
+                this->num_complementarity_violations))
+    return false;
+  if (!doubleEqual("max_complementarity_violation",
+                   info_.max_complementarity_violation,
+                   this->max_complementarity_violation))
+    return false;
+  if (!doubleEqual("primal_dual_objective_error",
+                   info_.primal_dual_objective_error,
+                   this->primal_dual_objective_error))
+    return false;
+  if (!doubleEqual("active_cost_norm", info_.active_cost_norm,
+                   this->active_cost_norm))
+    return false;
+  if (!doubleEqual("active_bound_norm", info_.active_bound_norm,
+                   this->active_bound_norm))
+    return false;
   return true;
 }
 

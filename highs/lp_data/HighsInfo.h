@@ -176,6 +176,7 @@ class HighsInfo : public HighsInfoStruct {
   void invalidatePrimalKkt();
   void invalidateDualKkt();
 
+  void copyKkt(HighsInfo& info_) const;
   bool equal(const HighsInfo& info_) const;
 
  private:

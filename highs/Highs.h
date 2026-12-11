@@ -15,7 +15,10 @@
 
 #include "lp_data/HighsCallback.h"
 #include "lp_data/HighsIis.h"
+#include "lp_data/HighsKktCheck.h"
 #include "lp_data/HighsLpUtils.h"
+#include "lp_data/HighsMipSolverObject.h"
+#include "lp_data/HighsQpSolverObject.h"
 #include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
 #include "lp_data/HighsSolutionDebug.h"
@@ -680,7 +683,8 @@ class Highs {
   double getObjectiveValue() const { return info_.objective_function_value; }
 
   /**
-   * @brief Try to get the current dual objective function value
+   * @brief Try to get the current dual objective function value -
+   * which is only computed in quad precision
    */
   HighsStatus getDualObjectiveValue(double& dual_objective_value) const;
 
@@ -1507,6 +1511,15 @@ class Highs {
     return HighsStatus::kOk;
   }
 
+  HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
+                                        const std::string& message = "",
+                                        HighsKktCheck* kkt_check = nullptr);
+  HighsQpSolverObject getQpSolverObject(HighsModel& model,
+                                        const std::string& message = "",
+                                        HighsKktCheck* kkt_check = nullptr);
+  HighsMipSolverObject getMipSolverObject(HighsLp& lp,
+                                          const std::string& message = "");
+
   // Start of deprecated methods
 
   std::string compilationDate() const { return "deprecated"; }
@@ -1746,17 +1759,22 @@ class Highs {
   bool lpPrepareReducedLp(OptimizeModelContext& context, HighsLp& lp);
   void lpSetReducedToEmptySolution();
   bool lpSolveReduced(OptimizeModelContext& context,
-                      const HighsPresolveStatus presolve_status, HighsLp& lp);
+                      const HighsPresolveStatus presolve_status, HighsLp& lp,
+                      const HighsLp& original_lp, PresolveComponent& presolve);
   bool lpPostsolve(OptimizeModelContext& context, PresolveComponent& presolve,
                    const HighsPresolveStatus presolve_status, HighsLp& lp);
   bool lpCleanupOriginal(OptimizeModelContext& context, HighsLp& incumbent_lp);
   void lpFinish(OptimizeModelContext& context, const HighsLp& lp);
   HighsStatus lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
-                           const std::string& description, double& time);
+                           const std::string& description, double& time,
+                           const HighsLp* original_lp = nullptr,
+                           PresolveComponent* presolve = nullptr);
   HighsStatus lpICrash();
   void lpReportTimes(const LpState& lp_state);
 
-  HighsStatus callSolveLp(HighsLp& lp, const std::string& message);
+  HighsStatus callSolveLp(HighsLp& lp, const std::string& message,
+                          const HighsLp* original_lp = nullptr,
+                          PresolveComponent* presolve = nullptr);
   HighsStatus callSolveMip(HighsLp& lp, const std::string& message);
   HighsStatus callSolveQp(HighsModel& model, const std::string& message);
 
@@ -1774,11 +1792,11 @@ class Highs {
   HighsPresolveStatus runPresolve(PresolveComponent& presolve, HighsLp& lp,
                                   const bool force_lp_presolve,
                                   const bool force_presolve = false);
-  HighsPostsolveStatus runPostsolve() {
-    return runPostsolve(presolve_, model_.lp_);
+  HighsPostsolveStatus callRunPostsolve() {
+    return callRunPostsolve(presolve_, model_.lp_);
   }
-  HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
-                                    const HighsLp& lp);
+  HighsPostsolveStatus callRunPostsolve(PresolveComponent& presolve,
+                                        const HighsLp& lp);
 
   HighsStatus openWriteFile(const std::string& filename,
                             const std::string& method_name, FILE*& file,
@@ -1965,7 +1983,7 @@ class Highs {
   bool aFormatOk(const HighsInt num_nz, const HighsInt format);
   bool qFormatOk(const HighsInt num_nz, const HighsInt format);
   void clearZeroHessian();
-  void callLpKktCheck(const HighsLp& lp, const std::string& message = "");
+  void lpKktCheck(const HighsLp& lp, const std::string& message = "");
   HighsStatus invertRequirementError(const std::string& method_name) const;
 
   HighsStatus handleInfCost();

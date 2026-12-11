@@ -25,7 +25,6 @@
 #include "ipm/IpxWrapper.h"
 #include "lp_data/HighsCallbackStruct.h"
 #include "lp_data/HighsInfoDebug.h"
-#include "lp_data/HighsLpSolverObject.h"
 #include "lp_data/HighsSolve.h"
 #include "mip/HighsMipSolver.h"
 #include "model/HighsHessianUtils.h"
@@ -1750,7 +1749,9 @@ void Highs::optimizeModelLp(OptimizeModelContext& context) {
   } else {
     HighsLp* lp = &incumbent_lp;
     if (lpPresolve(context, presolve_, lp)) return;
-    if (lpSolveReduced(context, model_presolve_status_, *lp)) return;
+    if (lpSolveReduced(context, model_presolve_status_, *lp, incumbent_lp,
+                       presolve_))
+      return;
     if (lpPostsolve(context, presolve_, model_presolve_status_, incumbent_lp))
       return;
     if (lpCleanupOriginal(context, incumbent_lp)) return;
@@ -1903,7 +1904,7 @@ bool Highs::lpSolveOriginal(OptimizeModelContext& context, HighsLp& lp,
       lpTimedSolve(context, lp, message, lp_state.solve_original_lp_time);
   this->run_data_.solve_time = lp_state.solve_original_lp_time;
   context.status = interpretCallStatus(options_.log_options, call_status,
-                                       context.status, "callSolveLp");
+                                       context.status, "lpTimedSolve");
   return context.status == HighsStatus::kError;
 }
 
@@ -1928,10 +1929,7 @@ bool Highs::lpPresolve(OptimizeModelContext& context,
   presolve.info_.presolve_time = lp_state.presolve_time;
   this->run_data_.presolve_time = lp_state.presolve_time;
 
-  // Log the presolve reductions
   HighsLp& reduced_lp = presolve.getReducedProblem();
-  reportPresolveReductions(options_.log_options, presolve_status, *lp,
-                           reduced_lp);
   this->run_data_.presolved_model_num_col = reduced_lp.num_col_;
   this->run_data_.presolved_model_num_row = reduced_lp.num_row_;
   this->run_data_.presolved_model_num_nz = reduced_lp.a_matrix_.numNz();
@@ -2107,7 +2105,8 @@ void Highs::lpSetReducedToEmptySolution() {
 
 bool Highs::lpSolveReduced(OptimizeModelContext& context,
                            const HighsPresolveStatus presolve_status,
-                           HighsLp& lp) {
+                           HighsLp& lp, const HighsLp& original_lp,
+                           PresolveComponent& presolve) {
   LpState& lp_state = context.lp_state;
   HighsStatus call_status;
   switch (presolve_status) {
@@ -2127,7 +2126,8 @@ bool Highs::lpSolveReduced(OptimizeModelContext& context,
       HighsUndoStack options_undo;
       options_undo.set(options_.objective_bound, kHighsInf);
       call_status = lpTimedSolve(context, lp, "Solving the presolved LP",
-                                 lp_state.solve_presolved_lp_time);
+                                 lp_state.solve_presolved_lp_time, &original_lp,
+                                 &presolve);
       this->run_data_.solve_time = lp_state.solve_presolved_lp_time;
       if (ekk_instance_.status_.initialised_for_solve) {
         // Record the pivot threshold resulting from solving the presolved LP
@@ -2166,7 +2166,9 @@ bool Highs::lpSolveReduced(OptimizeModelContext& context,
 }
 
 HighsStatus Highs::lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
-                                const std::string& description, double& time) {
+                                const std::string& description, double& time,
+                                const HighsLp* original_lp,
+                                PresolveComponent* presolve) {
   const LpState& lp_state = context.lp_state;
   time = -timer_.read(timer_.solve_clock);
   HighsUndoStack options_undo;
@@ -2175,7 +2177,7 @@ HighsStatus Highs::lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
     options_undo.set(options_.output_flag, lp_state.use_output_flag);
   }
   timer_.start(timer_.solve_clock);
-  HighsStatus call_status = callSolveLp(lp, description);
+  HighsStatus call_status = callSolveLp(lp, description, original_lp, presolve);
   timer_.stop(timer_.solve_clock);
   options_undo.reset();
   time += timer_.read(timer_.solve_clock);
@@ -2236,11 +2238,12 @@ bool Highs::lpPostsolve(OptimizeModelContext& context,
     presolve.data_.recovered_basis_ = basis_;
 
     if (presolve_status == HighsPresolveStatus::kReduced)
-      this->callLpKktCheck(presolve.getReducedProblem(), "Before postsolve");
+      this->lpKktCheck(presolve.getReducedProblem(), "Before postsolve");
 
     lp_state.postsolve_time = -timer_.read(timer_.postsolve_clock);
     timer_.start(timer_.postsolve_clock);
-    HighsPostsolveStatus postsolve_status = runPostsolve(presolve, lp);
+    HighsPostsolveStatus postsolve_status =
+        this->callRunPostsolve(presolve, lp);
     timer_.stop(timer_.postsolve_clock);
     lp_state.postsolve_time += timer_.read(timer_.postsolve_clock);
     presolve.info_.postsolve_time = lp_state.postsolve_time;
@@ -2422,7 +2425,7 @@ void Highs::lpFinish(OptimizeModelContext& context, const HighsLp& lp) {
   // Unless the model status was determined using the strictly reduced LP, the
   // HiGHS info is valid
   if (!context.lp_state.no_incumbent_lp_solution_or_basis) {
-    this->callLpKktCheck(lp);
+    this->lpKktCheck(lp);
     info_.valid = true;
   }
 
@@ -2694,9 +2697,13 @@ HighsStatus Highs::getIis(HighsIis& iis) {
 HighsStatus Highs::getDualObjectiveValue(
     double& dual_objective_function_value) const {
   this->logHeader();
-  bool have_dual_objective_value = computeDualObjectiveValue(
+  bool have_dual_objective_value = computeDualObjectiveValueQuad(
       model_, solution_, dual_objective_function_value);
-  return have_dual_objective_value ? HighsStatus::kOk : HighsStatus::kError;
+  if (have_dual_objective_value) return HighsStatus::kOk;
+  highsLogUser(options_.log_options, HighsLogType::kError,
+               "getDualObjectiveValue: Do not have either primal or dual "
+               "values so cannot compute dual objective value\n");
+  return HighsStatus::kError;
 }
 
 HighsStatus Highs::getBasicVariables(HighsInt* basic_variables) {
@@ -3197,10 +3204,8 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
       const bool already_profiling = this->profiling_;
       if (!already_profiling)
         this->initializeSingleThreadedProfiling(&profiling);
-      HighsLpSolverObject solver_object(lp, modifiable_basis, solution_, info_,
-                                        ekk_instance_, callback_, options_,
-                                        timer_);
-      solver_object.setProfiling(this->profiling_);
+      HighsLpSolverObject solver_object =
+          this->getLpSolverObject(lp, modifiable_basis);
       HighsStatus return_status = formSimplexLpBasisAndFactor(solver_object);
       if (!already_profiling) this->clearProfiling();
       if (return_status != HighsStatus::kOk) return HighsStatus::kError;
@@ -4136,7 +4141,7 @@ HighsStatus Highs::postsolve(const HighsSolution& solution,
   HighsProfiling profiling;
   const bool already_profiling = this->profiling_;
   if (!already_profiling) this->initializeSingleThreadedProfiling(&profiling);
-  HighsStatus return_status = callRunPostsolve(solution, basis);
+  HighsStatus return_status = this->callRunPostsolve(solution, basis);
   if (!already_profiling) this->clearProfiling();
   return returnFromHighs(return_status);
 }
@@ -4420,47 +4425,9 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
   return presolve_return_status;
 }
 
-HighsPostsolveStatus Highs::runPostsolve(PresolveComponent& presolve,
-                                         const HighsLp& lp) {
-  // assert(presolve.has_run_);
-  const bool have_primal_solution =
-      presolve.data_.recovered_solution_.value_valid;
-  // Need at least a primal solution
-  if (!have_primal_solution)
-    return HighsPostsolveStatus::kNoPrimalSolutionError;
-  const bool have_dual_solution = presolve.data_.recovered_solution_.dual_valid;
-  const HighsInt report_3040_col = -578;
-  const bool have_basis = presolve.data_.recovered_basis_.valid;
-  presolve.data_.postSolveStack.undo(
-      options_, presolve.data_.recovered_solution_,
-      presolve.data_.recovered_basis_, 0, report_3040_col);
-  if (have_basis && !isBasisConsistent(lp, presolve.data_.recovered_basis_)) {
-    // Recovered basis was assumed to be consistent, but #3323
-    // exposes that in exceptional circumstances it may not be,
-    // so check here and return solver error if it is
-    // inconsistent
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "Highs::runPostsolve: Error in basis after postsolve\n");
-    return HighsPostsolveStatus::kBasisError;
-  }
-  // Compute the row activities
-  assert(lp.a_matrix_.isColwise());
-  calculateRowValuesQuad(lp, presolve.data_.recovered_solution_);
-
-  if (have_dual_solution && lp.sense_ == ObjSense::kMaximize) {
-    // Negate the dual values since lp is a maximization
-    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-      presolve.data_.recovered_solution_.col_dual[iCol] *= -1;
-    for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
-      presolve.data_.recovered_solution_.row_dual[iRow] *= -1;
-  }
-
-  // Ensure that the postsolve status is used to set
-  // presolve.postsolve_status_, as well as being returned
-  HighsPostsolveStatus postsolve_status =
-      HighsPostsolveStatus::kSolutionRecovered;
-  presolve.postsolve_status_ = postsolve_status;
-  return postsolve_status;
+HighsPostsolveStatus Highs::callRunPostsolve(PresolveComponent& presolve,
+                                             const HighsLp& lp) {
+  return runPostsolve(presolve, lp, this->options_);
 }
 
 void Highs::clearDerivedModelProperties() {
@@ -4691,18 +4658,26 @@ HighsStatus Highs::completeSolutionFromDiscreteAssignment() {
 }
 
 // The method below runs calls solveLp for the given LP
-HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message) {
+HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
+                               const HighsLp* original_lp,
+                               PresolveComponent* presolve) {
   HighsStatus return_status = HighsStatus::kOk;
 
   // Check that the model is column-wise
   assert(lp.a_matrix_.isColwise());
 
-  HighsLpSolverObject solver_object(lp, basis_, solution_, info_, ekk_instance_,
-                                    callback_, options_, timer_);
-  solver_object.setProfiling(this->profiling_);
+  // original_lp and presolve must either be both nullptr or both not
+  // nullptr
+  const bool has_original_lp = original_lp;
+  const bool has_presolve = presolve;
+  assert(has_original_lp == has_presolve);
+  HighsKktCheck kkt_check(this->info_, this->options_,
+                          nullptr /*original_model*/, original_lp, presolve);
+  HighsLpSolverObject solver_object =
+      this->getLpSolverObject(lp, basis_, message, &kkt_check);
 
   // Solve the LP
-  return_status = solveLp(solver_object, message);
+  return_status = solveLp(solver_object);
   // Extract the model status
   model_status_ = solver_object.model_status_;
 
@@ -4732,13 +4707,9 @@ HighsStatus Highs::callSolveMip(HighsLp& lp, const std::string& message) {
   // Check that the model is column-wise
   assert(lp.a_matrix_.isColwise());
 
-  HighsMipSolverObject solver_object(lp, solution_,
-                                     saved_objective_and_solution_, info_,
-                                     callback_, options_, timer_);
-  solver_object.setProfiling(this->profiling_);
-
+  HighsMipSolverObject solver_object = this->getMipSolverObject(lp, message);
   // Solve the MIP
-  return_status = solveMip(solver_object, message);
+  return_status = solveMip(solver_object);
   // Extract the model status
   model_status_ = solver_object.model_status_;
 
@@ -4752,12 +4723,12 @@ HighsStatus Highs::callSolveQp(HighsModel& model, const std::string& message) {
   // Check that the model is column-wise
   assert(model.lp_.a_matrix_.isColwise());
 
-  HighsQpSolverObject solver_object(model, basis_, solution_, info_, callback_,
-                                    options_, timer_);
-  solver_object.setProfiling(this->profiling_);
+  HighsKktCheck kkt_check(this->info_, this->options_);
+  HighsQpSolverObject solver_object =
+      this->getQpSolverObject(model, message, &kkt_check);
 
   // Solve the QP
-  return_status = solveQp(solver_object, message);
+  return_status = solveQp(solver_object);
   // Extract the model status
   model_status_ = solver_object.model_status_;
   return return_status;
@@ -4768,6 +4739,8 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
                                     const HighsBasis& basis) {
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
+  invalidateInfo();
+  invalidateRunData();
   const HighsLp& presolved_lp = presolve_.getReducedProblem();
   // Lambda to clear what is invalid when postsolve fails.
   // Highs::postsolve() calls returnFromHighs()
@@ -4817,7 +4790,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
     // Ignore any basis
     presolve_.data_.recovered_basis_.valid = false;
 
-    HighsPostsolveStatus postsolve_status = runPostsolve();
+    HighsPostsolveStatus postsolve_status = callRunPostsolve();
 
     if (postsolve_status == HighsPostsolveStatus::kSolutionRecovered) {
       this->solution_ = presolve_.data_.recovered_solution_;
@@ -4826,12 +4799,9 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       HighsLp& lp = this->model_.lp_;
       this->info_.objective_function_value =
           computeObjectiveValue(lp, this->solution_);
-      const bool is_qp = this->model_.isQp();
-      assert(!is_qp);
       const bool get_residuals = true;
-      getKktFailures(this->options_, is_qp, this->model_.lp_,
-                     this->model_.lp_.col_cost_, this->solution_, this->info_,
-                     get_residuals);
+      getKktFailures(this->options_, this->model_.lp_, nullptr, this->solution_,
+                     this->info_, get_residuals);
       double& max_integrality_violation = this->info_.max_integrality_violation;
       max_integrality_violation = 0;
       for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
@@ -4887,7 +4857,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
     presolve_.data_.recovered_basis_ = basis;
     presolve_.data_.recovered_basis_.valid = basis_supplied;
 
-    HighsPostsolveStatus postsolve_status = runPostsolve();
+    HighsPostsolveStatus postsolve_status = callRunPostsolve();
 
     if (postsolve_status == HighsPostsolveStatus::kSolutionRecovered) {
       highsLogDev(options_.log_options, HighsLogType::kVerbose,
@@ -4941,17 +4911,14 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
                                             return_status, "callSolveLp");
         // Recover the options
         options_undo.reset();
-        const bool is_qp = this->model_.isQp();
-        assert(!is_qp);
         const bool get_residuals = true;
-        getKktFailures(this->options_, is_qp, this->model_.lp_,
-                       this->model_.lp_.col_cost_, this->solution_, this->info_,
-                       get_residuals);
+        getKktFailures(this->options_, this->model_.lp_, nullptr,
+                       this->solution_, this->info_, get_residuals);
         if (return_status == HighsStatus::kError)
           return returnFromPostsolveError();
       } else {
         this->basis_.clear();
-        // callLpKktCheck will set LPs with model status
+        // lpKktCheck will set LPs with model status
         // HighsModelStatus::kUnknown; to HighsModelStatus::kOptimal
         // if relative primal and dual infeasibilities, and the
         // relative primal-dual objective error, are acceptable
@@ -4966,7 +4933,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
         this->model_status_ = this->model_.lp_.isMip()
                                   ? HighsModelStatus::kNotset
                                   : HighsModelStatus::kUnknown;
-        this->callLpKktCheck(this->model_.lp_);
+        this->lpKktCheck(this->model_.lp_);
         info_.valid = true;
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "\nPure postsolve yields primal %s basis: model "
@@ -5398,7 +5365,7 @@ HighsStatus Highs::crossover(const HighsSolution& user_solution) {
     if (return_status == HighsStatus::kError) return return_status;
     // Get the objective and any KKT failures
     info_.objective_function_value =
-        model_.lp_.objectiveValue(solution_.col_value);
+        double(model_.objectiveValueQuad(solution_.col_value));
     getLpKktFailures(options_, model_.lp_, solution_, basis_, info_);
   }
   return returnFromHighs(return_status);
@@ -5537,4 +5504,41 @@ HighsStatus Highs::nullArgumentError(const std::string& method,
                "Highs::%s: Parameter \"%s\" cannot be NULL\n", method.c_str(),
                argument.c_str());
   return HighsStatus::kError;
+}
+
+HighsLpSolverObject Highs::getLpSolverObject(HighsLp& lp, HighsBasis& basis,
+                                             const std::string& message,
+                                             HighsKktCheck* kkt_check) {
+  HighsLpSolverObject solver_object(lp, basis, this->solution_, this->info_,
+                                    this->ekk_instance_, this->callback_,
+                                    this->options_, this->timer_);
+  solver_object.setProfiling(this->profiling_);
+  solver_object.model_status_ = this->model_status_;
+  solver_object.kkt_check_ = kkt_check;
+  solver_object.message_ = message;
+  return solver_object;
+}
+
+HighsQpSolverObject Highs::getQpSolverObject(HighsModel& model,
+                                             const std::string& message,
+                                             HighsKktCheck* kkt_check) {
+  HighsQpSolverObject solver_object(model, this->basis_, this->solution_,
+                                    this->info_, this->callback_,
+                                    this->options_, this->timer_);
+  solver_object.setProfiling(this->profiling_);
+  solver_object.model_status_ = this->model_status_;
+  solver_object.kkt_check_ = kkt_check;
+  solver_object.message_ = message;
+  return solver_object;
+}
+
+HighsMipSolverObject Highs::getMipSolverObject(HighsLp& lp,
+                                               const std::string& message) {
+  HighsMipSolverObject solver_object(lp, solution_,
+                                     saved_objective_and_solution_, info_,
+                                     callback_, options_, timer_);
+  solver_object.setProfiling(this->profiling_);
+  solver_object.model_status_ = this->model_status_;
+  solver_object.message_ = message;
+  return solver_object;
 }

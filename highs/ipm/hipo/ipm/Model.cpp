@@ -217,12 +217,19 @@ void Model::computeNorms() {
 void Model::print(const Logger& logger) const {
   std::stringstream log_stream;
 
-  log_stream << textline("Rows:") << sci(m_, 0, 1) << '\n';
-  log_stream << textline("Cols:") << sci(n_, 0, 1) << '\n';
-  log_stream << textline("Nnz A:") << sci(A_.numNz(), 0, 1) << '\n';
+  const bool print_as_integer =
+    std::max(std::max(m_, n_),
+	     std::max(A_.numNz(), Q_.numNz())) < kPrintAsScientificInteger;
+  auto printInteger = [&] (const HighsInt value) {
+    if (print_as_integer) return integer(value, 0);
+    return sci(value, 0, 1);
+  };
+  log_stream << textline("Rows: ") << printInteger(m_) << '\n';
+  log_stream << textline("Cols: ") << printInteger(n_) << '\n';
+  log_stream << textline("Nnz A: ") << printInteger(A_.numNz()) << '\n';
 
   if (qp()) {
-    log_stream << textline("Nnz Q:") << sci(Q_.numNz(), 0, 1);
+    log_stream << textline("Nnz Q:") << printInteger(Q_.numNz());
     if (nonSeparableQp())
       log_stream << ", non-separable\n";
     else

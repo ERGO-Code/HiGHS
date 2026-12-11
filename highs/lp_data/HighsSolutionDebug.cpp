@@ -27,15 +27,15 @@ const double excessive_residual_error = sqrt(large_residual_error);
 
 // Called from HighsSolve - solveLp
 HighsDebugStatus debugHighsLpSolution(
-    const std::string& message, const HighsLpSolverObject& solver_object) {
+    const HighsLpSolverObject& solver_object) {
   // Non-trivially expensive analysis of a solution to a model
   //
   // Called to check the unscaled model status and solution params
   const bool check_model_status_and_highs_info = true;
   // Define an empty Hessian
   HighsHessian hessian;
-  return debugHighsSolution(message, solver_object.options_, solver_object.lp_,
-                            hessian, solver_object.solution_,
+  return debugHighsSolution(solver_object.message_, solver_object.options_,
+                            solver_object.lp_, hessian, solver_object.solution_,
                             solver_object.basis_, solver_object.model_status_,
                             solver_object.highs_info_,
                             check_model_status_and_highs_info);
@@ -102,12 +102,11 @@ HighsDebugStatus debugHighsSolution(
   // checking - or if it's not known
   HighsInfo local_highs_info;
   if (check_model_status_and_highs_info) {
-    double local_objective_function_value = 0;
-    if (solution.value_valid)
-      local_objective_function_value =
-          lp.objectiveValue(solution.col_value) +
-          hessian.objectiveValue(solution.col_value);
-    local_highs_info.objective_function_value = local_objective_function_value;
+    local_highs_info.objective_function_value =
+        solution.value_valid
+            ? double(lp.objectiveValueQuad(solution.col_value) +
+                     hessian.objectiveValueQuad(solution.col_value))
+            : 0;
   }
   HighsPrimalDualErrors primal_dual_errors;
   // Determine the extent to which KKT conditions are not satisfied,
@@ -116,19 +115,19 @@ HighsDebugStatus debugHighsSolution(
   const bool get_residuals =
       true;  // options.highs_debug_level >= kHighsDebugLevelCostly;
 
-  vector<double> gradient;
-  const bool is_qp = hessian.dim_ > 0;
-  if (is_qp) {
-    hessian.product(solution.col_value, gradient);
+  std::vector<HighsCDouble> hessian_gradient;
+  HighsCDouble* hessian_gradient_p;
+  if (hessian.dim_ > 0) {
+    hessian.productQuad(solution.col_value, hessian_gradient);
+    hessian_gradient_p = hessian_gradient.data();
   } else {
-    gradient.assign(lp.num_col_, 0);
+    hessian_gradient_p = nullptr;
   }
-  for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-    gradient[iCol] += lp.col_cost_[iCol];
-  getKktFailures(options, is_qp, lp, gradient, solution, local_highs_info,
+
+  getKktFailures(options, lp, hessian_gradient_p, solution, local_highs_info,
                  get_residuals);
   getPrimalDualBasisErrors(options, lp, solution, basis, primal_dual_errors);
-  getPrimalDualGlpsolErrors(options, lp, gradient, solution,
+  getPrimalDualGlpsolErrors(options, lp, hessian_gradient_p, solution,
                             primal_dual_errors);
   HighsInt& num_primal_infeasibility =
       local_highs_info.num_primal_infeasibilities;

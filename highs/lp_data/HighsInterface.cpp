@@ -1451,10 +1451,7 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
   if (!ekk_status.has_invert) {
     // The LP has no invert to use, so have to set one up, but only
     // for the current basis, so return_value is the rank deficiency.
-    HighsLpSolverObject solver_object(lp, basis_, solution_, info_,
-                                      ekk_instance_, callback_, options_,
-                                      timer_);
-    solver_object.setProfiling(this->profiling_);
+    HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_);
     const bool only_from_known_basis = true;
     return_status = interpretCallStatus(
         options_.log_options,
@@ -1821,10 +1818,8 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
 }
 
 HighsStatus Highs::getRangingInterface() {
-  HighsLpSolverObject solver_object(model_.lp_, basis_, solution_, info_,
-                                    ekk_instance_, callback_, options_, timer_);
-  solver_object.setProfiling(this->profiling_);
-  solver_object.model_status_ = model_status_;
+  HighsLpSolverObject solver_object =
+      this->getLpSolverObject(model_.lp_, basis_);
   return getRangingData(this->ranging_, solver_object);
 }
 
@@ -2904,9 +2899,9 @@ void Highs::clearZeroHessian() {
   }
 }
 
-void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
-  lpKktCheck(this->model_status_, this->info_, lp, this->solution_,
-             this->basis_, this->options_, message);
+void Highs::lpKktCheck(const HighsLp& lp, const std::string& message) {
+  HighsKktCheck kkt_check(this->info_, this->options_);
+  kkt_check.ok(this->model_status_, lp, this->solution_, this->basis_, message);
 }
 
 HighsStatus Highs::invertRequirementError(

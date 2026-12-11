@@ -61,30 +61,29 @@ void getKktFailures(const HighsOptions& options, const HighsModel& model,
 void getQpKktFailures(const HighsOptions& options, const HighsModel& model,
                       const HighsSolution& solution, HighsInfo& highs_info) {
   assert(model.isQp());
-  vector<double> gradient;
-  model.objectiveGradient(solution.col_value, gradient);
-  const HighsLp& lp = model.lp_;
-  getKktFailures(options, model.isQp(), lp, gradient, solution, highs_info);
+  vector<HighsCDouble> hessian_gradient;
+  model.hessianProductQuad(solution.col_value, hessian_gradient);
+  getKktFailures(options, model.lp_, hessian_gradient.data(), solution,
+                 highs_info);
 }
 
-// Entry point for QPs
+// Entry point for LPs
 void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       const HighsSolution& solution, const HighsBasis& basis,
                       HighsInfo& highs_info,
                       HighsPrimalDualErrors* primal_dual_errors,
                       const bool get_residuals) {
-  getKktFailures(options, false, lp, lp.col_cost_, solution, highs_info,
-                 get_residuals);
+  getKktFailures(options, lp, nullptr, solution, highs_info, get_residuals);
   if (primal_dual_errors != nullptr) {
     getPrimalDualBasisErrors(options, lp, solution, basis, *primal_dual_errors);
-    getPrimalDualGlpsolErrors(options, lp, lp.col_cost_, solution,
+    getPrimalDualGlpsolErrors(options, lp, nullptr, solution,
                               *primal_dual_errors);
   }
 }
 
 // Inner method
-void getKktFailures(const HighsOptions& options, const bool is_qp,
-                    const HighsLp& lp, const std::vector<double>& gradient,
+void getKktFailures(const HighsOptions& options, const HighsLp& lp,
+                    const HighsCDouble* hessian_gradient,
                     const HighsSolution& solution, HighsInfo& highs_info,
                     const bool get_residuals) {
   double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
@@ -226,7 +225,6 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
   double relative_primal_infeasibility;
   double dual_infeasibility;
   double semi_infeasibility;
-  double cost = 0.0;
   double effective_cost = 0.0;
   double lower;
   double upper;
@@ -270,8 +268,8 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
       const bool is_col = iVar < lp.num_col_;
       if (is_col) {
         HighsInt iCol = iVar;
-        cost = gradient[iCol];
         effective_cost = effective_costs[iCol];
+        if (hessian_gradient) effective_cost += double(hessian_gradient[iCol]);
         lower = lp.col_lower_[iCol];
         upper = lp.col_upper_[iCol];
         value = solution.col_value[iCol];
@@ -284,9 +282,10 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
                 std::max(std::fabs(effective_cost), active_cost_norm);
           }
           if (get_residuals && have_dual_solution) {
-            // Subtract off the gradient value
-            HighsCDouble q_dual_activity = dual_activity[iCol];
-            q_dual_activity -= gradient[iCol];
+            // Subtract off the LP cost and any Hessian gradient value
+            HighsCDouble q_dual_activity = HighsCDouble(dual_activity[iCol]) -
+                                           HighsCDouble(lp.col_cost_[iCol]);
+            if (hessian_gradient) q_dual_activity -= hessian_gradient[iCol];
             dual_activity[iCol] = double(q_dual_activity);
           }
         }
@@ -385,7 +384,8 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
             // Determine the denominator for the relative dual
             // infeasibility
             double relative_cost_measure = active_cost_norm;
-            if (is_col && cost && dual * dual >= dual_feasibility_tolerance) {
+            if (is_col && effective_cost &&
+                dual * dual >= dual_feasibility_tolerance) {
               // Dual value is infeasible, but not close to zero:
               // unusual, but possible if absolute dual infeasibilities
               // are not small. Hence the cost has not been included in
@@ -498,15 +498,12 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
     //
     // Use the PDLP relative primal-dual objective error
     //
-    // The dual objective for a QP has a -(1/2)x^TQx term, and this
-    // can be computed from the gradient (g = Qx + c) as
-    // -(1/2)(g-c)^Tx = (1/2)(c-g)^Tx, so pass a pointer to the
-    // gradient data if this is necessary
-    const double* gradient_p = is_qp ? gradient.data() : nullptr;
+    // The dual objective for a QP has a -(1/2)x^TQx term, so pass a
+    // pointer to the hessian_gradient data if this is necessary
     const double primal_objective_value = highs_info.objective_function_value;
     double dual_objective_value;
-    bool dual_objective_status = computeDualObjectiveValue(
-        gradient_p, lp, solution, dual_objective_value);
+    bool dual_objective_status = computeDualObjectiveValueQuad(
+        hessian_gradient, lp, solution, dual_objective_value);
     assert(dual_objective_status);
     const double abs_objective_difference =
         std::fabs(primal_objective_value - dual_objective_value);
@@ -556,7 +553,7 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
                     highs_info.max_dual_residual_error,
                     highs_info.max_relative_dual_residual_error);
     }
-    if (!is_qp && have_dual_solution)
+    if (have_dual_solution)
       highsLogDev(options.log_options, HighsLogType::kInfo,
                   "getKktFailures: objective gap        %8.3g\n",
                   highs_info.primal_dual_objective_error);
@@ -568,7 +565,7 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
   // is claimed when there are residual errors, or denied when PDLP or
   // IPX without crossover are used, since they are deemed feasible
   // according to relative tolerances. This will be cleaned up in
-  // Highs::callLpKktCheck, when the existence of a basis determines
+  // HighsKktCheck::ok, when the existence of a basis determines
   // whether absolute or relative measures are used.
 
   if (num_primal_infeasibility + num_semi_infeasibility) {
@@ -787,7 +784,7 @@ std::vector<double> getEffectiveCosts(const HighsLp& lp,
 }
 
 void getPrimalDualGlpsolErrors(const HighsOptions& options, const HighsLp& lp,
-                               const std::vector<double>& gradient,
+                               const HighsCDouble* hessian_gradient,
                                const HighsSolution& solution,
                                HighsPrimalDualErrors& primal_dual_errors) {
   double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
@@ -960,10 +957,12 @@ void getPrimalDualGlpsolErrors(const HighsOptions& options, const HighsLp& lp,
     if (iVar < lp.num_col_) {
       HighsInt iCol = iVar;
       if (have_dual_solution) {
-        if (gradient[iCol] > 0) {
-          dual_positive_sum[iCol] = gradient[iCol];
+        double cost = lp.col_cost_[iCol];
+        if (hessian_gradient) cost += double(hessian_gradient[iCol]);
+        if (cost > 0) {
+          dual_positive_sum[iCol] = cost;
         } else {
-          dual_negative_sum[iCol] = -gradient[iCol];
+          dual_negative_sum[iCol] = -cost;
         }
       }
       for (HighsInt el = lp.a_matrix_.start_[iCol];
@@ -1158,322 +1157,29 @@ bool getComplementarityViolations(const HighsLp& lp,
   return true;
 }
 
-void lpNoBasisKktCheck(HighsModelStatus& model_status, HighsInfo& info,
-                       const HighsLp& lp, const HighsSolution& solution,
-                       const HighsOptions& options, const std::string& message,
-                       const double max_allowed_tolerance_relative_violation) {
-  HighsBasis basis;
-  lpKktCheck(model_status, info, lp, solution, basis, options, message,
-             max_allowed_tolerance_relative_violation);
-}
-
-void lpKktCheck(HighsModelStatus& model_status, HighsInfo& info,
-                const HighsLp& lp, const HighsSolution& solution,
-                const HighsBasis& basis, const HighsOptions& options,
-                const std::string& message,
-                const double max_allowed_tolerance_relative_violation) {
-  if (!solution.value_valid) return;
-  const bool has_dual_values = solution.dual_valid;
-  const HighsLogOptions& log_options = options.log_options;
-  double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
-  double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
-  double primal_residual_tolerance = options.primal_residual_tolerance;
-  double dual_residual_tolerance = options.dual_residual_tolerance;
-  double optimality_tolerance = options.optimality_tolerance;
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    primal_feasibility_tolerance = options.kkt_tolerance;
-    dual_feasibility_tolerance = options.kkt_tolerance;
-    primal_residual_tolerance = options.kkt_tolerance;
-    dual_residual_tolerance = options.kkt_tolerance;
-    optimality_tolerance = options.kkt_tolerance;
-  }
-  info.objective_function_value = lp.objectiveValue(solution.col_value);
-  const bool get_residuals = !basis.valid;
-  getLpKktFailures(options, lp, solution, basis, info, nullptr, get_residuals);
-  if (model_status == HighsModelStatus::kOptimal)
-    reportKktFailures(lp, options, info, message);
-  // get_residuals is false when there is a valid basis, since
-  // residual errors are assumed to be small, so
-  // info.num_primal_residual_errors = -1, since they aren't
-  // known. Hence don't consider this in identifying unboundedness
-  // from HighsModelStatus::kUnboundedOrInfeasible
-  if (model_status == HighsModelStatus::kUnboundedOrInfeasible &&
-      info.num_primal_infeasibilities == 0 &&
-      (!get_residuals || info.num_primal_residual_errors == 0))
-    model_status = HighsModelStatus::kUnbounded;
-  bool was_optimal = model_status == HighsModelStatus::kOptimal;
-  bool kkt_ok = true;
-  bool written_optimality_error_header = false;
-
-  auto foundOptimalityError = [&]() {
-    kkt_ok = false;
-    if (!was_optimal || written_optimality_error_header) return;
-    highsLogUser(log_options, HighsLogType::kWarning,
-                 "LP solver claims optimality, but with\n");
-    written_optimality_error_header = true;
-  };
-
-  double max_primal_tolerance_relative_violation = 0;
-  double max_dual_tolerance_relative_violation = 0;
-  double primal_dual_objective_tolerance_relative_violation = 0;
-  if (basis.valid) {
-    if (info.num_primal_infeasibilities > 0) {
-      max_primal_tolerance_relative_violation =
-          std::max(info.max_primal_infeasibility / primal_feasibility_tolerance,
-                   max_primal_tolerance_relative_violation);
-      foundOptimalityError();
-      if (was_optimal)
-        highsLogUser(
-            log_options, HighsLogType::kWarning,
-            "   num/max/sum %6d / %8.3g / %8.3g primal "
-            "infeasibilities       (tolerance = %4.0e)\n",
-            int(info.num_primal_infeasibilities), info.max_primal_infeasibility,
-            info.sum_primal_infeasibilities, primal_feasibility_tolerance);
-    }
-    if (info.num_dual_infeasibilities > 0) {
-      max_dual_tolerance_relative_violation =
-          std::max(info.max_dual_infeasibility / dual_feasibility_tolerance,
-                   max_dual_tolerance_relative_violation);
-      foundOptimalityError();
-      if (was_optimal)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max/sum %6d / %8.3g / %8.3g   dual "
-                     "infeasibilities       (tolerance = %4.0e)\n",
-                     int(info.num_dual_infeasibilities),
-                     info.max_dual_infeasibility, info.sum_dual_infeasibilities,
-                     dual_feasibility_tolerance);
-    }
-    // An optimal basic solution has no complementarity violations
-    // by construction, and can be assumed to have no relative
-    // primal or dual residual errors or meaningful primal dual
-    // objective error
-    bool unexpected_error_if_optimal = info.num_complementarity_violations != 0;
-    double local_dual_objective = 0;
-    if (info.primal_dual_objective_error > optimality_tolerance) {
-      // Ignore primal-dual objective errors if both objectives are small
-      const bool ok_dual_objective = computeDualObjectiveValue(
-          nullptr, lp, solution, local_dual_objective);
-      assert(ok_dual_objective);
-      if (info.objective_function_value * info.objective_function_value >
-              optimality_tolerance &&
-          local_dual_objective * local_dual_objective > optimality_tolerance)
-        unexpected_error_if_optimal = true;
-    }
-    const bool have_residual_errors =
-        info.num_primal_residual_errors != kHighsIllegalResidualCount;
-    if (have_residual_errors) {
-      unexpected_error_if_optimal =
-          unexpected_error_if_optimal ||
-          info.num_relative_primal_residual_errors != 0 ||
-          info.num_relative_dual_residual_errors != 0;
-      max_primal_tolerance_relative_violation = std::max(
-          info.max_relative_primal_residual_error / primal_residual_tolerance,
-          max_primal_tolerance_relative_violation);
-      max_dual_tolerance_relative_violation = std::max(
-          info.max_relative_dual_residual_error / dual_residual_tolerance,
-          max_dual_tolerance_relative_violation);
-    }
-    primal_dual_objective_tolerance_relative_violation =
-        info.primal_dual_objective_error / optimality_tolerance;
-
-    if (was_optimal && unexpected_error_if_optimal) {
-      highsLogUser(
-          log_options, HighsLogType::kWarning,
-          "Optimal basic solution has %d complementarity violations and %g "
-          "primal dual objective error from primal (dual) objective = %g "
-          "(%g)\n",
-          int(info.num_complementarity_violations),
-          info.primal_dual_objective_error, info.objective_function_value,
-          local_dual_objective);
-      if (have_residual_errors) {
-        highsLogUser(
-            log_options, HighsLogType::kWarning,
-            "   num/max %6d / %8.3g  relative primal residual errors         "
-            "(tolerance = %4.0e)\n",
-            int(info.num_relative_primal_residual_errors),
-            info.max_relative_primal_residual_error, primal_residual_tolerance);
-        highsLogUser(
-            log_options, HighsLogType::kWarning,
-            "   num/max %6d / %8.3g  relative   dual residual errors         "
-            "(tolerance = %4.0e)\n",
-            int(info.num_relative_dual_residual_errors),
-            info.max_relative_dual_residual_error, dual_residual_tolerance);
-      }
-      assert(info.num_complementarity_violations == 0);
-      assert(info.primal_dual_objective_error <= optimality_tolerance);
-      if (have_residual_errors) {
-        assert(info.num_relative_primal_residual_errors == 0);
-        assert(info.num_relative_dual_residual_errors == 0);
-      }
-    }
-    // Infeasibility of the primal and dual solutions based on number
-    // of primal/dual infeasibilities should have been set in
-    // getKktFailures, but qualify this if the residuals are
-    // meaningful
-    if (info.num_primal_infeasibilities) {
-      assert(info.primal_solution_status == kSolutionStatusInfeasible);
-    } else {
-      info.primal_solution_status = kSolutionStatusFeasible;
-    }
-    if (info.num_dual_infeasibilities) {
-      assert(info.dual_solution_status == kSolutionStatusInfeasible);
-    } else {
-      info.dual_solution_status = kSolutionStatusFeasible;
-    }
-    // Overrule feasibility if large relative tolerance failures have
-    // occurred - pretty inconceivable since absolute residuals should
-    // be small with a basis
-    if (max_primal_tolerance_relative_violation >
-        max_allowed_tolerance_relative_violation)
-      info.primal_solution_status = kSolutionStatusInfeasible;
-    if (max_dual_tolerance_relative_violation >
-        max_allowed_tolerance_relative_violation)
-      info.dual_solution_status = kSolutionStatusInfeasible;
-  } else {
-    // A solution without a basis may have primal or dual residual
-    // errors, and complementarity errors - due to the convergence
-    // being based on relative primal-dual objective error, so test
-    // the latter
-    double tolerance_relative_violation =
-        info.max_relative_primal_infeasibility / primal_feasibility_tolerance;
-    max_primal_tolerance_relative_violation = std::max(
-        tolerance_relative_violation, max_primal_tolerance_relative_violation);
-    if (info.num_relative_primal_infeasibilities > 0) {
-      foundOptimalityError();
-      if (was_optimal)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max %6d / %8.3g relative primal infeasibilities "
-                     "(tolerance = %4.0e)\n",
-                     int(info.num_relative_primal_infeasibilities),
-                     info.max_relative_primal_infeasibility,
-                     primal_feasibility_tolerance);
-    }
-    tolerance_relative_violation =
-        info.max_relative_dual_infeasibility / dual_feasibility_tolerance;
-    max_dual_tolerance_relative_violation = std::max(
-        tolerance_relative_violation, max_dual_tolerance_relative_violation);
-    if (info.num_relative_dual_infeasibilities > 0) {
-      foundOptimalityError();
-      if (was_optimal)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max %6d / %8.3g relative   dual infeasibilities "
-                     "(tolerance = %4.0e)\n",
-                     int(info.num_relative_dual_infeasibilities),
-                     info.max_relative_dual_infeasibility,
-                     dual_feasibility_tolerance);
-    }
-    tolerance_relative_violation =
-        info.max_relative_primal_residual_error / primal_residual_tolerance;
-    max_primal_tolerance_relative_violation = std::max(
-        tolerance_relative_violation, max_primal_tolerance_relative_violation);
-    if (info.num_relative_primal_residual_errors > 0) {
-      foundOptimalityError();
-      if (was_optimal)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max %6d / %8.3g relative primal residual errors "
-                     "(tolerance = %4.0e)\n",
-                     int(info.num_relative_primal_residual_errors),
-                     info.max_relative_primal_residual_error,
-                     primal_residual_tolerance);
-    }
-    tolerance_relative_violation =
-        info.max_relative_dual_residual_error / dual_residual_tolerance;
-    max_dual_tolerance_relative_violation = std::max(
-        tolerance_relative_violation, max_dual_tolerance_relative_violation);
-    if (info.num_relative_dual_residual_errors > 0) {
-      foundOptimalityError();
-      if (was_optimal)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max %6d / %8.3g relative   dual residual errors "
-                     "(tolerance = %4.0e)\n",
-                     int(info.num_relative_dual_residual_errors),
-                     info.max_relative_dual_residual_error,
-                     dual_residual_tolerance);
-    }
-    if (info.primal_dual_objective_error > optimality_tolerance) {
-      primal_dual_objective_tolerance_relative_violation =
-          info.primal_dual_objective_error / optimality_tolerance;
-      foundOptimalityError();
-      if (was_optimal)
-        highsLogUser(
-            log_options, HighsLogType::kWarning,
-            "                    %8.3g relative P-D objective error    "
-            "(tolerance = %4.0e)\n",
-            info.primal_dual_objective_error, optimality_tolerance);
-    }
-    // Set the primal and dual solution status according to tolerance failure
-    if (max_primal_tolerance_relative_violation >
-        max_allowed_tolerance_relative_violation) {
-      info.primal_solution_status = kSolutionStatusInfeasible;
-    } else {
-      info.primal_solution_status = kSolutionStatusFeasible;
-    }
-    if (max_dual_tolerance_relative_violation >
-        max_allowed_tolerance_relative_violation) {
-      info.dual_solution_status = kSolutionStatusInfeasible;
-    } else {
-      info.dual_solution_status = kSolutionStatusFeasible;
-    }
-  }
-  double max_tolerance_relative_violation =
-      primal_dual_objective_tolerance_relative_violation;
-  max_tolerance_relative_violation =
-      std::max(max_primal_tolerance_relative_violation,
-               max_tolerance_relative_violation);
-  max_tolerance_relative_violation = std::max(
-      max_dual_tolerance_relative_violation, max_tolerance_relative_violation);
-  //
-  // Now see whether optimality is compromised or permitted given the tolerance
-  // failures
-  if (model_status == HighsModelStatus::kOptimal) {
-    if (max_tolerance_relative_violation >
-        max_allowed_tolerance_relative_violation) {
-      model_status = HighsModelStatus::kUnknown;
-      highsLogUser(log_options, HighsLogType::kWarning,
-                   "Model status changed from \"Optimal\" to \"Unknown\""
-                   " since relative violation of tolerances is %8.3g\n",
-                   max_tolerance_relative_violation);
-      highsLogUser(log_options, HighsLogType::kInfo,
-                   "         Using active cost norm = %8.3g; active bound norm "
-                   "= %8.3g\n",
-                   info.active_cost_norm, info.active_bound_norm);
-    } else if (max_allowed_tolerance_relative_violation > 1 &&
-               max_tolerance_relative_violation > 1) {
-      highsLogUser(log_options, HighsLogType::kInfo,
-                   "Model status is \"Optimal\" since relative violation of "
-                   "tolerances is no more than %8.3g\n",
-                   max_tolerance_relative_violation);
-    }
-  } else if (model_status == HighsModelStatus::kUnknown &&
-             max_tolerance_relative_violation <=
-                 max_allowed_tolerance_relative_violation) {
-    model_status = HighsModelStatus::kOptimal;
-    highsLogUser(log_options, HighsLogType::kWarning,
-                 "Model status changed from \"Unknown\" to \"Optimal\"\n");
-  }
-  return;
-}
-
-bool computeDualObjectiveValue(const HighsModel& model,
-                               const HighsSolution& solution,
-                               double& dual_objective_value) {
+bool computeDualObjectiveValueQuad(const HighsModel& model,
+                                   const HighsSolution& solution,
+                                   double& dual_objective_value) {
   const HighsLp& lp = model.lp_;
-  if (!model.isQp())
-    return computeDualObjectiveValue(nullptr, lp, solution,
-                                     dual_objective_value);
   assert(solution.col_value.size() == static_cast<size_t>(lp.num_col_));
-  // Model is QP, so compute gradient Qx + c so generic
-  // computeDualObjectiveValue can be used
-  std::vector<double> gradient;
-  model.objectiveGradient(solution.col_value, gradient);
-  return computeDualObjectiveValue(gradient.data(), lp, solution,
-                                   dual_objective_value);
+  std::vector<HighsCDouble> hessian_gradient;
+  HighsCDouble* hessian_gradient_p = nullptr;
+  if (model.isQp()) {
+    // Model is QP, so compute hessian_gradient Qx so generic
+    // computeDualObjectiveValueQuad can be used
+    model.hessianProductQuad(solution.col_value, hessian_gradient);
+    hessian_gradient_p = hessian_gradient.data();
+  }
+  return computeDualObjectiveValueQuad(hessian_gradient_p, lp, solution,
+                                       dual_objective_value);
 }
 
-bool computeDualObjectiveValue(const double* gradient, const HighsLp& lp,
-                               const HighsSolution& solution,
-                               double& dual_objective_value) {
+bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
+                                   const HighsLp& lp,
+                                   const HighsSolution& solution,
+                                   double& dual_objective_value) {
   dual_objective_value = 0;
+  if (!solution.value_valid) return false;
   if (!solution.dual_valid) return false;
   // #2184 Make sure that the solution corresponds to this LP
   assert(solution.col_value.size() == static_cast<size_t>(lp.num_col_));
@@ -1482,18 +1188,14 @@ bool computeDualObjectiveValue(const double* gradient, const HighsLp& lp,
   assert(solution.row_dual.size() == static_cast<size_t>(lp.num_row_));
 
   HighsCDouble extended_dual_objective_value = lp.offset_;
-  if (gradient) {
-    // The dual objective for a QP has a -(1/2)x^TQx term, and this
-    // can be computed from the gradient (g = Qx + c) as
-    // -(1/2)(g-c)^Tx = (1/2)(c-g)^Tx, a pointer to the gradient data
-    // is passed if this is necessary
+  if (hessian_gradient) {
+    // The dual objective for a QP has a -(1/2)x^TQx term, so a
+    // pointer to the hessian_gradient data is passed if this is
+    // necessary
     HighsCDouble extended_quad_value = 0;
-    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
-      HighsCDouble extended_coefficient =
-          HighsCDouble(lp.col_cost_[iCol]) - HighsCDouble(gradient[iCol]);
-      extended_quad_value += extended_coefficient * solution.col_value[iCol];
-    }
-    extended_dual_objective_value += 0.5 * extended_quad_value;
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+      extended_quad_value += hessian_gradient[iCol] * solution.col_value[iCol];
+    extended_dual_objective_value -= 0.5 * extended_quad_value;
   }
   double bound = 0;
   for (HighsInt iVar = 0; iVar < lp.num_col_ + lp.num_row_; iVar++) {
