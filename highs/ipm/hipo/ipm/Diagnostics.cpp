@@ -96,7 +96,7 @@ void Diagnostics::numerical(const Iterate& it, IterationReport& report,
   const double wrong_thresh =
       std::max((double)kWrongInertiaMinPivots,
                kWrongInertiaFraction * record.num_pivots);
-  if (std::max(record.num_wrong_sign, record.wrong_inertia) >= wrong_thresh) {
+  if (record.wrong_inertia >= wrong_thresh) {
     report.add(IssueType::kWrongInertia);
     log_stream << "Wrong inertia, " << record.num_wrong_sign
                << " 1x1 pivots with wrong sign, inertia off by "

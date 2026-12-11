@@ -27,7 +27,7 @@ enum class IssueType {
   // numerical trouble in the linear solver
   kInaccurateSolve,      // componentwise backward error after refinement large
   kVeryInaccurateSolve,  // ... so large that the direction is unreliable
-  kWrongInertia,         // pivots with the wrong sign
+  kWrongInertia,         // inertia different from the expected one
   kAbsorbed,             // rows or columns whose residual is absorbed by the
                          // regularisation
   kManyNearFree,         // more nearly free columns than rows

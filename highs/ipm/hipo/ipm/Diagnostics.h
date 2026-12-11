@@ -86,9 +86,8 @@ struct Diagnostics {
   // iteration, from its record, and add to report:
   // - kVeryInaccurateSolve, if cw_error > kVeryInaccurateSolveTol, otherwise
   //   kInaccurateSolve, if cw_error > kInaccurateSolveTol;
-  // - kWrongInertia, if at least max(kWrongInertiaMinPivots,
-  //   kWrongInertiaFraction * num_pivots) 1x1 pivots have the wrong sign, or
-  //   the inertia is off by as much;
+  // - kWrongInertia, if the inertia is off by at least
+  //   max(kWrongInertiaMinPivots, kWrongInertiaFraction * num_pivots);
   // - kAbsorbed, if a row or column has its residual absorbed by the
   //   regularisation;
   // - kManyNearFree, for LPs, if there are more nearly free columns than rows
