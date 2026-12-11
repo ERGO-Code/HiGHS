@@ -223,12 +223,26 @@ message(STATUS "Build GPU with delayed loading: ${HIGHS_GPU_LIB}")
 option(HIPDLP_HIP "Build HiPDLP with AMD HIP (ROCm)" OFF)
 message(STATUS "Build HiPDLP with HIP: ${HIPDLP_HIP}")
 
+option(HIPDLP_METAL "Build HiPDLP with Apple Metal (Apple silicon GPUs)" OFF)
+message(STATUS "Build HiPDLP with Metal: ${HIPDLP_METAL}")
+
 # For now
 if (HIGHS_GPU_LIB)
   set(CUPDLP_GPU ON)
 endif()
 
 if (HIPDLP_HIP)
+  set(HIPDLP_GPU ON)
+endif()
+
+if (HIPDLP_METAL)
+  if (NOT APPLE)
+    message(FATAL_ERROR "HIPDLP_METAL is only available on macOS.")
+  endif()
+  if (CUPDLP_GPU OR HIPDLP_HIP)
+    message(FATAL_ERROR
+      "HIPDLP_METAL cannot be combined with CUPDLP_GPU or HIPDLP_HIP.")
+  endif()
   set(HIPDLP_GPU ON)
 endif()
 
@@ -264,7 +278,7 @@ endif()
 # to link.
 if ((CUPDLP_GPU OR HIPDLP_GPU) AND NOT FAST_BUILD)
   message(FATAL_ERROR
-    "GPU builds (CUPDLP_GPU, HIPDLP_HIP) are only available with FAST_BUILD=ON.")
+    "GPU builds (CUPDLP_GPU, HIPDLP_HIP, HIPDLP_METAL) are only available with FAST_BUILD=ON.")
 endif()
 
 if (CUPDLP_GPU OR HIPDLP_GPU)
@@ -321,6 +335,27 @@ if (CUPDLP_GPU OR HIPDLP_GPU)
 
     set(GPU_LIBRARY roc::hipblas roc::hipsparse)
     set(GPU_COMPILE_DEFINITIONS USE_HIP)
+
+  elseif (HIPDLP_METAL)
+    message(NOTICE "Set build HiPDLP with Metal (Apple GPUs)")
+
+    # file(CONFIGURE) embeds the kernel source in the library
+    if(CMAKE_VERSION VERSION_LESS "3.18.0")
+      message(FATAL_ERROR "Metal support requires CMake >= 3.18")
+    endif()
+
+    # The backend is Objective-C++ (with ARC), which GCC cannot compile; and
+    # it shares the C++ standard library with the rest of HiGHS
+    if (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      message(FATAL_ERROR "HIPDLP_METAL needs Clang as the C++ compiler")
+    endif()
+
+    # The backend is Objective-C++. Its kernels are compiled at run time, so
+    # the Metal toolchain of Xcode is not needed.
+    enable_language(OBJCXX)
+
+    set(GPU_LIBRARY "-framework Metal" "-framework Foundation")
+    set(GPU_COMPILE_DEFINITIONS USE_METAL)
 
   else()
     message(NOTICE "Set build cuPDLP with CUDA")
@@ -751,6 +786,9 @@ if(NOT BUILD_SHARED_LIBS)
     else()
       set(HIGHS_PC_REQUIRES_PRIVATE "zlib")
     endif()
+  endif()
+  if(HIPDLP_METAL)
+    string(APPEND HIGHS_PC_LIBS_PRIVATE " -framework Metal -framework Foundation")
   endif()
 endif()
 
