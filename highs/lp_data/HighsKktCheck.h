@@ -12,25 +12,25 @@
 #define LP_DATA_HIGHS_KKT_H_
 
 #include "lp_data/HighsInfo.h"
-#include "model/HighsModel.h"
+#include "model/HighsHessian.h"
 #include "presolve/PresolveComponent.h"
 
 class HighsKktCheck {
  public:
   HighsKktCheck(HighsInfo& info, const HighsOptions& options,
-                const HighsModel* original_model = nullptr,
+                const HighsHessian* original_hessian = nullptr,
                 const HighsLp* original_lp = nullptr,
                 PresolveComponent* presolve = nullptr)
       : info_(info),
         options_(options),
-        original_model_(original_model),
+        original_hessian_(original_hessian),
         original_lp_(original_lp),
         presolve_(presolve) {}
 
  private:
   HighsInfo& info_;
   const HighsOptions& options_;
-  const HighsModel* original_model_;
+  const HighsHessian* original_hessian_;
   const HighsLp* original_lp_;
   PresolveComponent* presolve_;
 

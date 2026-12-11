@@ -77,28 +77,39 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
 
   if (!this->original_lp_) return ok;
 
-  assert(!basis.valid);
-
-  // Perform primal-dual postsolve
+  // Perform primal-dual-basis postsolve
   this->presolve_->data_.recovered_solution_ = solution;
+  this->presolve_->data_.recovered_basis_ = basis;
 
   HighsPostsolveStatus postsolve_status =
       runPostsolve(*presolve_, *original_lp_, options);
-  if (postsolve_status == HighsPostsolveStatus::kSolutionRecovered) {
-    HighsInfo original_lp_info;
-    HighsModelStatus original_lp_model_status = model_status;
-    const bool original_lp_ok = this->kktCheck(
-        original_lp_model_status, original_lp_info, *original_lp_,
-        hessian_gradient, this->presolve_->data_.recovered_solution_, basis,
-        options, message, max_allowed_tolerance_relative_violation,
-        allow_logging);
-    return original_lp_ok;
+
+  if (postsolve_status != HighsPostsolveStatus::kSolutionRecovered) {    
+    // Postsolve can only fail if there is no primal solution, or if
+    // there is an error in forming the basis
+    assert(!solution.value_valid || basis.valid);
+    highsLogUser(options.log_options, HighsLogType::kError,
+		 "HighsKktCheck::ok Postsolve return status: %s\n",
+		 utilPostsolveStatusToString(postsolve_status).c_str());
+    assert(111 == 456);
+    return ok;
   }
-  highsLogUser(options.log_options, HighsLogType::kError,
-               "HighsKktCheck::ok Postsolve return status: %s\n",
-               utilPostsolveStatusToString(postsolve_status).c_str());
-  assert(111 == 456);
-  return ok;
+  HighsInfo original_info;
+  HighsModelStatus original_model_status = model_status;
+  const HighsSolution& original_solution = this->presolve_->data_.recovered_solution_;
+  std::vector<HighsCDouble> original_hessian_gradient;
+  HighsCDouble* original_hessian_gradient_p = nullptr;
+  // No postsolve for QPs yet!
+  assert(!this->original_hessian_);
+  if (this->original_hessian_) {
+    this->original_hessian_->productQuad(original_solution.col_value,
+					 original_hessian_gradient);
+    original_hessian_gradient_p = original_hessian_gradient.data();
+  }
+  return this->kktCheck(original_model_status, original_info, *original_lp_,
+			original_hessian_gradient_p, original_solution, basis,
+			options, message, max_allowed_tolerance_relative_violation,
+			allow_logging);
 }
 
 bool HighsKktCheck::kktCheck(
