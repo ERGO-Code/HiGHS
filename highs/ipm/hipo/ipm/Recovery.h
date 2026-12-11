@@ -32,10 +32,10 @@ enum class RecoveryAction {
 // Regularisation scales:
 //   reg+      Rp x kRegPrimalIncreaseFactor, Rd x kRegDualIncreaseFactor, at
 //             most kMaxRegChanges times
-//               Rp: 1 -> 1e1 -> 1e2,  Rd: 1 -> 1e2 -> 1e4
+//               1 -> 1e1 -> 1e2 -> 1e3 -> 1e4, escalating only as far as needed
 //   reg-      / kRegDecreaseFactor, Rp only, after kCleanIterBeforeRegDecrease
 //             clean iterations, while a reg-undo is left; stops at 1
-//               1e2 -> 1e1 -> 1
+//               e.g. 1e2 -> 1e1 -> 1
 //   reg-undo  x kRegDecreaseFactor, Rp only, if I or W, or no step of at least
 //             kRegUndoAlpha, follows a reg-; at most kMaxRegUndos times
 //               reverts the last reg-, e.g. 1e1 -> 1e2

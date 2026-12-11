@@ -57,11 +57,11 @@ const double kPoorCentralityAlpha = 0.1;
 // parameters for recovery policy
 const Int kActionPatience = 3;
 const Int kActionNumericalWindow = 5;
-const Int kMaxRegChanges = 2;
+const Int kMaxRegChanges = 4;
 const Int kCleanIterBeforeRegDecrease = 5;
 const double kShortStepAlpha = 0.1;
 const double kRegPrimalIncreaseFactor = 10.0;
-const double kRegDualIncreaseFactor = 100.0;
+const double kRegDualIncreaseFactor = 10.0;
 const double kLocalRegDecreaseFactor = 100.0;
 const double kMinRegFactor = 1e-3;
 const double kRegDecreaseFactor = 10.0;
