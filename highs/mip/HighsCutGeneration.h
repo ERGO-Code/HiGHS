@@ -68,6 +68,10 @@ class HighsCutGeneration {
                         const T& scale) const;
 
   template <typename T>
+  T computeStrongCgCoef(double val, const T& k, const T& f0,
+                        const T& oneoveroneminusf0, const T& scale) const;
+
+  template <typename T>
   void updateViolationAndNorm(const TransformedVar& var, double aj,
                               T& violation, T& norm) const;
 
@@ -80,7 +84,8 @@ class HighsCutGeneration {
   bool separateLiftedMixedIntegerCover();
 
   bool cmirCutGenerationHeuristic(double minEfficacy,
-                                  bool onlyInitialCMIRScale = false);
+                                  bool onlyInitialCMIRScale = false,
+                                  bool strongCg = true);
 
   bool postprocessCut(Row& row, const HighsDomain& globaldom);
 
@@ -93,7 +98,7 @@ class HighsCutGeneration {
 
   bool tryGenerateCut(bool hasUnboundedInts, bool hasGeneralInts,
                       bool hasContinuous, double minEfficacy,
-                      bool onlyInitialCMIRScale = false,
+                      bool onlyInitialCMIRScale = false, bool strongCg = true,
                       bool allowRejectCut = true, bool lpSol = true);
 
  public:

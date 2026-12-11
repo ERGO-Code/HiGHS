@@ -46,6 +46,24 @@ T HighsCutGeneration::computeIntegralCoef(double val, const T& f0,
   return downaj + max(T{0.0}, fj - f0) * oneoveroneminusf0;
 }
 
+// computes the strong CG coefficient of an integer variable for the given scale
+template <typename T>
+T HighsCutGeneration::computeStrongCgCoef(double val, const T& k, const T& f0,
+                                          const T& oneoveroneminusf0,
+                                          const T& scale) const {
+  using std::ceil;
+  using std::floor;
+  using std::max;
+  T scalaj = val * scale;
+  T downaj = floor(scalaj + kHighsTiny);
+  T fj = scalaj - downaj;
+  T aj = downaj;
+  if (fj > f0 + 0.1 * feastol) {
+    aj += ceil(k * (fj - f0) * oneoveroneminusf0 - feastol) / (k + 1);
+  }
+  return aj;
+}
+
 // adds the term of a variable to the violation and the squared coefficient to
 // the norm
 template <typename T>
@@ -568,7 +586,8 @@ bool HighsCutGeneration::separateLiftedMixedIntegerCover() {
 }
 
 bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
-                                                    bool onlyInitialCMIRScale) {
+                                                    bool onlyInitialCMIRScale,
+                                                    bool strongCg) {
   using std::abs;
   using std::max;
   using std::sqrt;
@@ -611,6 +630,7 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
     } else {
       updateViolationAndNorm(var, var.val, continuouscontribution,
                              continuoussqrnorm);
+      strongCg = false;
     }
   }
 
@@ -646,6 +666,38 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
   // initialize best delta and efficacy
   double bestdelta = -1;
   double bestefficacy = minEfficacy;
+
+  auto isStrongCgBetter = [&](double delta, double& efficacy) {
+    // Generates strongCG from "Strengthening Chvatal–Gomory cuts and
+    // Gomory fractional cuts", 2002, A. Letchford et.al
+    efficacy = -kHighsInf;
+
+    double scale = 1.0 / delta;
+    double downrhs;
+    double f0;
+    double oneoveroneminusf0;
+    computeRhs(scale, downrhs, f0, oneoveroneminusf0);
+    if (f0 < f0min || f0 > f0max || oneoveroneminusf0 > maxCMirScale ||
+        fractionality(1 / f0) < 1e-3) {
+      return false;
+    }
+
+    double k = ceil(1 / f0) - 1;
+    double sqrnorm = 0;
+    double viol = -downrhs;
+
+    for (HighsInt j : integerinds) {
+      updateViolationAndNorm(
+          cut.vars[j],
+          computeStrongCgCoef(cut.vars[j].val, k, f0, oneoveroneminusf0, scale),
+          viol, sqrnorm);
+    }
+
+    if (sqrnorm == 0) return false;
+
+    efficacy = viol / sqrt(sqrnorm);
+    return efficacy > bestefficacy + epsilon;
+  };
 
   // lambda for trying out a particular delta and/or complementation
   auto isCutBetter = [&](double delta, double& efficacy) {
@@ -716,11 +768,18 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
     }
   }
 
+  // Try and generate a StrongCG cut
+  if (strongCg) {
+    double efficacy;
+    strongCg = isStrongCgBetter(bestdelta, efficacy);
+  }
+
   HighsCDouble scale = 1.0 / static_cast<HighsCDouble>(bestdelta);
   HighsCDouble downrhs;
   HighsCDouble f0;
   HighsCDouble oneoveroneminusf0;
   computeRhs(scale, downrhs, f0, oneoveroneminusf0);
+  HighsCDouble k = ceil(1 / f0) - 1;
 
   cut.rhs = downrhs * bestdelta;
   integralSupport = true;
@@ -736,8 +795,11 @@ bool HighsCutGeneration::cmirCutGenerationHeuristic(double minEfficacy,
       }
     } else {
       var.val = static_cast<double>(
-          computeIntegralCoef(var.val, f0, oneoveroneminusf0, scale) *
-          bestdelta);
+          !strongCg
+              ? computeIntegralCoef(var.val, f0, oneoveroneminusf0, scale) *
+                    bestdelta
+              : computeStrongCgCoef(var.val, k, f0, oneoveroneminusf0, scale) *
+                    bestdelta);
     }
   }
 
@@ -1091,7 +1153,7 @@ bool HighsCutGeneration::generateCut(HighsTransformedLp& transLp,
 
   // try to generate a cut
   if (!tryGenerateCut(hasUnboundedInts, hasGeneralInts, hasContinuous,
-                      10 * feastol, onlyInitialCMIRScale))
+                      10 * feastol, onlyInitialCMIRScale, true))
     return false;
 
   // remove the complementation if exists
@@ -1163,7 +1225,7 @@ bool HighsCutGeneration::generateConflict(
 
   // try to generate a cut
   if (!tryGenerateCut(hasUnboundedInts, hasGeneralInts, hasContinuous, feastol,
-                      false, false, false))
+                      false, false, false, false))
     return false;
 
   // remove the complementation
@@ -1245,10 +1307,12 @@ bool HighsCutGeneration::tryGenerateCut(bool hasUnboundedInts,
                                         bool hasGeneralInts, bool hasContinuous,
                                         double minEfficacy,
                                         bool onlyInitialCMIRScale,
-                                        bool allowRejectCut, bool lpSol) {
+                                        bool strongCg, bool allowRejectCut,
+                                        bool lpSol) {
   // use cmir if there are unbounded integer variables
   if (hasUnboundedInts)
-    return cmirCutGenerationHeuristic(minEfficacy, onlyInitialCMIRScale);
+    return cmirCutGenerationHeuristic(minEfficacy, onlyInitialCMIRScale,
+                                      strongCg);
 
   // 0. Save data before determining cover and applying lifting functions
   tmpCut = cut;
@@ -1306,7 +1370,8 @@ bool HighsCutGeneration::tryGenerateCut(bool hasUnboundedInts,
   // in tmpCut
   std::swap(cut, tmpCut);
 
-  if (cmirCutGenerationHeuristic(minMirEfficacy, onlyInitialCMIRScale)) {
+  if (cmirCutGenerationHeuristic(minMirEfficacy, onlyInitialCMIRScale,
+                                 strongCg)) {
     // take the cmir cut as it is better
     return true;
   } else if (success) {
