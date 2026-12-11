@@ -33,11 +33,6 @@ HighsInt HighsDynamicRowMatrix::addRow(HighsInt* Rindex, double* Rvalue,
 
     ARindex_.resize(end);
     ARvalue_.resize(end);
-    ARrowindex_.resize(end);
-    AprevPos_.resize(end, -1);
-    AnextPos_.resize(end, -1);
-    AprevNeg_.resize(end, -1);
-    AnextNeg_.resize(end, -1);
   } else {
     std::pair<HighsInt, HighsInt> freeslot = *it;
     freespaces_.erase(it);
@@ -55,91 +50,65 @@ HighsInt HighsDynamicRowMatrix::addRow(HighsInt* Rindex, double* Rvalue,
   if (deletedrows_.empty()) {
     rowindex = ARrange_.size();
     ARrange_.emplace_back(start, end);
-    colsLinked.push_back(linkCols);
+    firstRowLink_.emplace_back();
   } else {
     rowindex = deletedrows_.back();
     deletedrows_.pop_back();
     ARrange_[rowindex].first = start;
     ARrange_[rowindex].second = end;
-    colsLinked[rowindex] = linkCols;
   }
+  firstRowLink_[rowindex] = linkCols ? -1 : kUnlinked;
 
   // now add the nonzeros in the order sorted by the index value
   for (HighsInt i = start; i != end; ++i) {
     ARindex_[i] = Rindex[i - start];
     ARvalue_[i] = Rvalue[i - start];
-    ARrowindex_[i] = rowindex;
   }
 
   // link the row values to the columns
   if (!linkCols) return rowindex;
 
   for (HighsInt i = start; i != end; ++i) {
-    HighsInt col = ARindex_[i];
-
-    if (ARvalue_[i] > 0) {
-      AprevPos_[i] = -1;
-      HighsInt head = AheadPos_[col];
-      AheadPos_[col] = i;
-      AnextPos_[i] = head;
-
-      if (head != -1) AprevPos_[head] = i;
+    const HighsInt col = ARindex_[i];
+    HighsInt& head = ARvalue_[i] > 0 ? AheadPos_[col] : AheadNeg_[col];
+    ColumnLink link{rowindex, i, -1, head, firstRowLink_[rowindex]};
+    HighsInt slot;
+    if (firstFreeLink_ == -1) {
+      slot = static_cast<HighsInt>(links_.size());
+      links_.push_back(link);
     } else {
-      AprevNeg_[i] = -1;
-      HighsInt head = AheadNeg_[col];
-      AheadNeg_[col] = i;
-      AnextNeg_[i] = head;
-
-      if (head != -1) AprevNeg_[head] = i;
+      slot = firstFreeLink_;
+      firstFreeLink_ =  links_[slot].nextInRow;
+      links_[slot] = link;
     }
+    if (head != -1) links_[head].prev = slot;
+    head = slot;
+    firstRowLink_[rowindex] = head;
   }
 
   return rowindex;
 }
 
 void HighsDynamicRowMatrix::unlinkColumns(HighsInt rowindex) {
-  if (!colsLinked[rowindex]) return;
-
-  colsLinked[rowindex] = false;
-  HighsInt start = ARrange_[rowindex].first;
-  HighsInt end = ARrange_[rowindex].second;
-  for (HighsInt i = start; i != end; ++i) {
-    HighsInt col = ARindex_[i];
-
-    if (ARvalue_[i] > 0) {
-      HighsInt prev = AprevPos_[i];
-      HighsInt next = AnextPos_[i];
-
-      if (next != -1) {
-        assert(AprevPos_[next] == i);
-        AprevPos_[next] = prev;
-      }
-
-      if (prev != -1) {
-        assert(AnextPos_[prev] == i);
-        AnextPos_[prev] = next;
-      } else {
-        assert(AheadPos_[col] == i);
-        AheadPos_[col] = next;
-      }
+  HighsInt slot = firstRowLink_[rowindex];
+  if (slot == kUnlinked) return;
+  while (slot != -1) {
+    ColumnLink& link = links_[slot];
+    if (link.next != -1) links_[link.next].prev = link.prev;
+    if (link.prev != -1) {
+      links_[link.prev].next = link.next;
     } else {
-      HighsInt prev = AprevNeg_[i];
-      HighsInt next = AnextNeg_[i];
-
-      if (next != -1) {
-        assert(AprevNeg_[next] == i);
-        AprevNeg_[next] = prev;
-      }
-
-      if (prev != -1) {
-        assert(AnextNeg_[prev] == i);
-        AnextNeg_[prev] = next;
-      } else {
-        assert(AheadNeg_[col] == i);
-        AheadNeg_[col] = next;
-      }
+      HighsInt col = ARindex_[link.pos];
+      HighsInt& head = ARvalue_[link.pos] > 0 ? AheadPos_[col] : AheadNeg_[col];
+      assert(head == slot);
+      head = link.next;
     }
+    HighsInt nextInRow = link.nextInRow;
+    link.nextInRow = firstFreeLink_;
+    firstFreeLink_ = slot;
+    slot = nextInRow;
   }
+  firstRowLink_[rowindex] = kUnlinked;
 }
 
 /// removes the row with the given index from the matrix, afterwards the index
@@ -148,45 +117,7 @@ void HighsDynamicRowMatrix::removeRow(HighsInt rowindex) {
   HighsInt start = ARrange_[rowindex].first;
   HighsInt end = ARrange_[rowindex].second;
 
-  if (colsLinked[rowindex]) {
-    for (HighsInt i = start; i != end; ++i) {
-      HighsInt col = ARindex_[i];
-
-      if (ARvalue_[i] > 0) {
-        HighsInt prev = AprevPos_[i];
-        HighsInt next = AnextPos_[i];
-
-        if (next != -1) {
-          assert(AprevPos_[next] == i);
-          AprevPos_[next] = prev;
-        }
-
-        if (prev != -1) {
-          assert(AnextPos_[prev] == i);
-          AnextPos_[prev] = next;
-        } else {
-          assert(AheadPos_[col] == i);
-          AheadPos_[col] = next;
-        }
-      } else {
-        HighsInt prev = AprevNeg_[i];
-        HighsInt next = AnextNeg_[i];
-
-        if (next != -1) {
-          assert(AprevNeg_[next] == i);
-          AprevNeg_[next] = prev;
-        }
-
-        if (prev != -1) {
-          assert(AnextNeg_[prev] == i);
-          AnextNeg_[prev] = next;
-        } else {
-          assert(AheadNeg_[col] == i);
-          AheadNeg_[col] = next;
-        }
-      }
-    }
-  }
+  unlinkColumns(rowindex);
 
   // register the space of the deleted row and the index so that it can be
   // reused
