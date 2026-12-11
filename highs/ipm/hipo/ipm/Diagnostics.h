@@ -20,17 +20,33 @@ struct Diagnostics {
   // iterations: bit i is set if the test failed i iterations ago
   Int bad_res_history{};
 
-  // data for progress test, for pinf, dinf, absolute gap and infeas_drop:
+  // quantities measured by the progress test
+  enum ProgressQuantity {
+    kPinf,
+    kDinf,
+    kMu,
+    kDrop,
+    kGap,
+    kNumProgressQuantities
+  };
+
+  // a quantity at the current iteration
+  struct ProgressInput {
+    const char* name;
+    double value;    // value whose decrease counts as progress
+    bool above_tol;  // whether the quantity still needs to decrease
+    bool available;  // whether it is measured at this iteration
+  };
+
+  // data for progress test, for each quantity:
   // - values in the last kProgressMaxIter + 1 iterations in which the quantity
   //   was available, oldest first;
-  // - whether the quantity was above its tolerance in the same iterations (for
-  //   the gap, this uses the relative gap);
+  // - whether the quantity was above its tolerance in the same iterations;
   // - best value and the iteration at which it was set.
-  static constexpr Int kNumProgressQuantities = 4;
   std::vector<double> progress_history[kNumProgressQuantities];
   std::vector<HighsBool> above_tol_history[kNumProgressQuantities];
   double progress_ref[kNumProgressQuantities]{kHighsInf, kHighsInf, kHighsInf,
-                                              kHighsInf};
+                                              kHighsInf, kHighsInf};
   Int progress_iter[kNumProgressQuantities]{};
 
   // data for frozen test, in the last kProgressMaxIter + 1 iterations, oldest
@@ -106,29 +122,38 @@ struct Diagnostics {
                              std::stringstream& log_stream) const;
 
   // ===================================================================================
-  // Check progress of pinf, dinf, mu (measuring the gap) and infeas_drop.
-  // The relative gap pdgap is used only to decide if the gap is above its
-  // tolerance. The test fails if:
-  // - none of the quantities, at any point in the last kProgressMaxIter
-  //   iterations, was smaller by a factor kProgressFactor than
-  //   kProgressMaxIter iterations ago, or
-  // - none of the quantities improved its best value by a factor
-  //   kProgressFactor in the last kProgressBestMaxIter iterations (this
-  //   detects quantities that oscillate).
-  // Only the quantities above their tolerance, or that were above their
-  // tolerance at the start of the window, are tracked. If all quantities
-  // are below their tolerance, but the ipm is still iterating (e.g. because
-  // the kkt check failed), all quantities are tracked.
-  // History and best values are recorded for all quantities, tracked or not,
-  // and are reset only by clear(). infeas_drop is recorded only when it is
-  // computed.
-  // Sets no_window_progress and no_best_progress if the two parts failed, and
-  // feas_progress if pinf or dinf passed the window part.
+  // Check progress of these quantities:
+  // - pinf and dinf, above feas_tol;
+  // - mu, measuring the gap, while pdgap is above opt_tol;
+  // - infeas_drop, when it is computed, above crossover_tol;
+  // - pdgap at points with pinf and dinf below kProgressGapFeasFactor times
+  //   feas_tol, above opt_tol, once its window is full; its window restarts
+  //   at any other point.
+  // A quantity is tracked if it is above its tolerance, or was at the start of
+  // its window; if none is, all are tracked. The test fails if no tracked
+  // quantity passes:
+  // - the window test: at some point in the last kProgressMaxIter iterations,
+  //   it was smaller by a factor kProgressFactor than kProgressMaxIter
+  //   iterations ago, or
+  // - the best test: it improved its best value by a factor kProgressFactor
+  //   in the last kProgressBestMaxIter iterations (this detects quantities
+  //   that oscillate).
+  // History and best values are recorded for every available quantity, tracked
+  // or not, and are reset only by clear(), apart from the pdgap window.
+  // Sets no_window_progress and no_best_progress if the two tests failed, and
+  // feas_progress if pinf or dinf passed the window test.
   // ===================================================================================
   bool progressTest(const Iterate& it, Int iter, double feas_tol,
                     double opt_tol, double crossover_tol,
                     bool& no_window_progress, bool& no_best_progress,
                     bool& feas_progress, std::stringstream& log_stream);
+
+  // steps of progressTest: record quantity k, choose the tracked quantities,
+  // run the two tests on quantity k
+  void recordProgress(Int k, const ProgressInput& input, Int iter);
+  void trackedQuantities(const ProgressInput* input, bool* tracked) const;
+  bool windowPassed(Int k) const;
+  bool bestPassed(Int k, Int iter) const;
 
   // ===================================================================================
   // Check if the iterate is not moving: in the last kProgressMaxIter

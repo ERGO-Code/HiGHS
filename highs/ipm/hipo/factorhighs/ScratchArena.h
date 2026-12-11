@@ -2,7 +2,6 @@
 #define FACTORHIGHS_SCRATCH_ARENA_H
 
 #include <atomic>
-#include <memory>
 #include <new>
 #include <type_traits>
 #include <vector>
@@ -23,12 +22,9 @@
 namespace hipo {
 
 class ScratchArena {
-  // Memory as allocated, and base, its first kAlignment boundary; capacity and
-  // used are in bytes from base.
+  // Memory of a chunk, and the bytes in use from its start
   struct Chunk {
-    std::unique_ptr<unsigned char[]> data{};
-    unsigned char* base = nullptr;
-    Int64 capacity = 0;
+    AlignedBuffer<unsigned char> buffer{};
     Int64 used = 0;
   };
   struct Stack {
@@ -72,8 +68,8 @@ class ScratchArena {
 
 template <typename T>
 class ScratchBuffer {
-  static_assert(std::is_same<T, double>::value || std::is_same<T, Int>::value,
-                "ScratchBuffer holds double or Int");
+  static_assert(std::is_trivial<T>::value,
+                "ScratchBuffer holds trivial types, which need no constructor");
   static_assert(alignof(T) <= ScratchArena::kAlignment,
                 "ScratchBuffer type needs more alignment than the arena gives");
 
@@ -107,6 +103,7 @@ class ScratchBuffer {
   ScratchBuffer& operator=(const ScratchBuffer&) = delete;
 
   T* data() const { return data_; }
+  Int64 size() const { return bytes_ / (Int64)sizeof(T); }
   T& operator[](Int64 i) const { return data_[i]; }
 };
 

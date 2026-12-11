@@ -25,7 +25,7 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
                                           Int task, Int end_col_in_task) const {
   // Blas calls: dtrsv, dgemv
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
   const Int nb = options_.nb;
 
   // if running in parallel, the updates to supernodes that do not belong to
@@ -61,14 +61,14 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
     bool any_swaps_in_block = false;
 
     if (options_.pivoting) {
-      HIPO_CLOCK_START(2);
       any_swaps_in_block = any_swaps_[sn_start];
       if (any_swaps_in_block) {
+        HIPO_CLOCK_START(2);
         current_swaps = &swaps_[sn_start];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[x_start], current_swaps, jb);
+        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
-      HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
     }
 
     HIPO_CLOCK_START(2);
@@ -126,14 +126,14 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
       bool any_swaps_in_block = false;
 
       if (options_.pivoting) {
-        HIPO_CLOCK_START(2);
         any_swaps_in_block = any_swaps_[sn_start + j];
         if (any_swaps_in_block) {
+          HIPO_CLOCK_START(2);
           current_swaps = &swaps_[sn_start + nb * j];
           // apply swaps to portion of rhs that is affected
           permuteWithSwaps(&x[x_start], current_swaps, jb);
+          HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
         }
-        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
 
       HIPO_CLOCK_START(2);
@@ -184,21 +184,21 @@ void HybridSolveHandler::processForwardSn(Int sn, double* x, double* work,
 void HybridSolveHandler::processForwardTask(Int task, double* x) const {
   // wait for children to complete
   highs::parallel::TaskGroup tg;
-  Int child = S_.schedule().first_child[task];
+  Int child = S_.solveSchedule().first_child[task];
   while (child != -1) {
     tg.spawn([=, &x]() { processForwardTask(child, x); });
-    child = S_.schedule().next_child[child];
+    child = S_.solveSchedule().next_child[child];
   }
   tg.taskWait();
 
   task_rows_[task].clear();
   task_vals_[task].clear();
 
-  const Int lead_sn = S_.schedule().sn_per_task[task].back();
+  const Int lead_sn = S_.solveSchedule().sn_per_task[task].back();
   Int end_col_in_task = S_.snStart(lead_sn + 1);
 
   // assembel contributions of children
-  child = S_.schedule().first_child[task];
+  child = S_.solveSchedule().first_child[task];
   while (child != -1) {
     for (Int i = 0; i < static_cast<Int>(task_rows_[child].size()); ++i) {
       if (task_rows_[child][i] < end_col_in_task)
@@ -208,27 +208,27 @@ void HybridSolveHandler::processForwardTask(Int task, double* x) const {
         task_vals_[task].push_back(task_vals_[child][i]);
       }
     }
-    child = S_.schedule().next_child[child];
+    child = S_.solveSchedule().next_child[child];
   }
 
   // taken after waiting for the children
   ScratchBuffer<double> work(scratch_, S_.largestFront());
-  for (Int sn : S_.schedule().sn_per_task[task]) {
+  for (Int sn : S_.solveSchedule().sn_per_task[task]) {
     processForwardSn(sn, x, work.data(), task, end_col_in_task);
   }
 }
 
 void HybridSolveHandler::forwardSolve(double* x) const {
-  if (options_.parallel_forward && S_.schedule().valid) {
+  if (options_.parallel_forward && S_.solveSchedule().valid) {
     // Hard to parallelise: a sn depends on its children in the tree; multiple
     // children may be writing to the same location in x at the same time.
     // Special care is needed for the writes, involving private buffers.
-    task_rows_.resize(S_.schedule().count());
-    task_vals_.resize(S_.schedule().count());
+    task_rows_.resize(S_.solveSchedule().count());
+    task_vals_.resize(S_.solveSchedule().count());
 
     highs::parallel::TaskGroup tg;
-    for (Int task = 0; task < S_.schedule().count(); ++task) {
-      if (S_.schedule().task_parent[task] == -1) {
+    for (Int task = 0; task < S_.solveSchedule().count(); ++task) {
+      if (S_.solveSchedule().task_parent[task] == -1) {
         tg.spawn([=, &x]() { processForwardTask(task, x); });
       }
     }
@@ -246,7 +246,7 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
                                            double* work) const {
   // Blas calls: dtrsv, dgemv
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
   const Int nb = options_.nb;
 
   // leading size of supernode
@@ -277,14 +277,14 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
     bool any_swaps_in_block = false;
 
     if (options_.pivoting) {
-      HIPO_CLOCK_START(2);
       any_swaps_in_block = any_swaps_[sn_start];
       if (any_swaps_in_block) {
+        HIPO_CLOCK_START(2);
         current_swaps = &swaps_[sn_start];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[x_start], current_swaps, jb);
+        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
-      HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
     }
 
     HIPO_CLOCK_START(2);
@@ -325,14 +325,14 @@ void HybridSolveHandler::processBackwardSn(Int sn, double* x,
       bool any_swaps_in_block = false;
 
       if (options_.pivoting) {
-        HIPO_CLOCK_START(2);
         any_swaps_in_block = any_swaps_[sn_start + j];
         if (any_swaps_in_block) {
+          HIPO_CLOCK_START(2);
           current_swaps = &swaps_[sn_start + nb * j];
           // apply swaps to portion of rhs that is affected
           permuteWithSwaps(&x[x_start], current_swaps, jb);
+          HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
         }
-        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
 
       // temporary space for gemv
@@ -373,8 +373,8 @@ void HybridSolveHandler::processBackwardTask(Int task, double* x) const {
   {
     // released before waiting for the children
     ScratchBuffer<double> work(scratch_, S_.largestFront());
-    for (auto rit = S_.schedule().sn_per_task[task].rbegin();
-         rit != S_.schedule().sn_per_task[task].rend(); ++rit) {
+    for (auto rit = S_.solveSchedule().sn_per_task[task].rbegin();
+         rit != S_.solveSchedule().sn_per_task[task].rend(); ++rit) {
       const Int sn = *rit;
       processBackwardSn(sn, x, work.data());
     }
@@ -382,23 +382,23 @@ void HybridSolveHandler::processBackwardTask(Int task, double* x) const {
 
   // wait for children to complete
   highs::parallel::TaskGroup tg;
-  Int child = S_.schedule().first_child[task];
+  Int child = S_.solveSchedule().first_child[task];
   while (child != -1) {
     tg.spawn([=, &x]() { processBackwardTask(child, x); });
-    child = S_.schedule().next_child[child];
+    child = S_.solveSchedule().next_child[child];
   }
   tg.taskWait();
 }
 
 void HybridSolveHandler::backwardSolve(double* x) const {
-  if (options_.parallel_backward && S_.schedule().valid) {
+  if (options_.parallel_backward && S_.solveSchedule().valid) {
     // Easy to parallelise: a sn depends on its ancestors in the tree; the
     // ancestor is the only sn running in a given branch when it writes the
     // update, so no special care needs to be taken for the writes. Respecting
     // the dependencies of the tree is enough.
     highs::parallel::TaskGroup tg;
-    for (Int task = 0; task < S_.schedule().count(); ++task) {
-      if (S_.schedule().task_parent[task] == -1) {
+    for (Int task = 0; task < S_.solveSchedule().count(); ++task) {
+      if (S_.solveSchedule().task_parent[task] == -1) {
         tg.spawn([=, &x]() { processBackwardTask(task, x); });
       }
     }
@@ -413,7 +413,7 @@ void HybridSolveHandler::backwardSolve(double* x) const {
 }
 
 void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_2;
   const Int nb = options_.nb;
 
   // leading size of supernode
@@ -440,14 +440,14 @@ void HybridSolveHandler::processDiagSn(Int sn, double* x) const {
     bool any_swaps_in_block = false;
 
     if (options_.pivoting) {
-      HIPO_CLOCK_START(2);
       any_swaps_in_block = any_swaps_[sn_start + j];
       if (any_swaps_in_block) {
+        HIPO_CLOCK_START(2);
         current_swaps = &swaps_[sn_start + nb * j];
         // apply swaps to portion of rhs that is affected
         permuteWithSwaps(&x[sn_start + nb * j], current_swaps, jb);
+        HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
       }
-      HIPO_CLOCK_STOP(2, data_, kTimeSolveSolve_swap);
     }
 
     HIPO_CLOCK_START(2);

@@ -18,13 +18,13 @@ enum TimeItems {
   kTimeFactoriseAssembleOriginal,         // TIMING_LEVEL 2
   kTimeFactoriseAssembleChildrenFrontal,  // TIMING_LEVEL 2
   kTimeFactoriseAssembleChildrenClique,   // TIMING_LEVEL 2
-  kTimeFactoriseDenseFact,                // TIMING_LEVEL 2
-  kTimeDenseFact_main,                    // TIMING_LEVEL 2
-  kTimeDenseFact_schur,                   // TIMING_LEVEL 2
-  kTimeDenseFact_kernel,                  // TIMING_LEVEL 2
-  kTimeDenseFact_convert,                 // TIMING_LEVEL 2
-  kTimeDenseFact_pivoting,                // TIMING_LEVEL 2
-  kTimeFactoriseTerminate,                // TIMING_LEVEL 2
+  kTimeFactoriseDiagonal,                 // TIMING_LEVEL 2
+  kTimeFactoriseRowSolve,                 // TIMING_LEVEL 2
+  kTimeFactoriseUpdateFrontal,            // TIMING_LEVEL 2
+  kTimeFactoriseUpdateSchur,              // TIMING_LEVEL 2
+  kTimeFactoriseOther,                    // TIMING_LEVEL 2
+  kTimeFactoriseWaitTree,                 // TIMING_LEVEL 2
+  kTimeFactoriseWaitNode,                 // TIMING_LEVEL 2
   kTimeSolve,                             // TIMING_LEVEL 1
   kTimeSolvePrepare,                      // TIMING_LEVEL 2
   kTimeSolveSolve,                        // TIMING_LEVEL 2
@@ -32,23 +32,18 @@ enum TimeItems {
   kTimeSolveSolve_sparse,                 // TIMING_LEVEL 2
   kTimeSolveSolve_swap,                   // TIMING_LEVEL 2
   kTimeBlasStart,                         //
-  kTimeBlas_copy = kTimeBlasStart,        // TIMING_LEVEL 3
-  kTimeBlas_axpy,                         // TIMING_LEVEL 3
-  kTimeBlas_scal,                         // TIMING_LEVEL 3
-  kTimeBlas_swap,                         // TIMING_LEVEL 3
-  kTimeBlas_gemv,                         // TIMING_LEVEL 3
+  kTimeBlas_gemv = kTimeBlasStart,        // TIMING_LEVEL 3
   kTimeBlas_trsv,                         // TIMING_LEVEL 3
-  kTimeBlas_tpsv,                         // TIMING_LEVEL 3
-  kTimeBlas_ger,                          // TIMING_LEVEL 3
   kTimeBlas_trsm,                         // TIMING_LEVEL 3
-  kTimeBlas_syrk,                         // TIMING_LEVEL 3
   kTimeBlas_gemm,                         // TIMING_LEVEL 3
   kTimeBlasEnd = kTimeBlas_gemm,          //
   kTimeSize                               //
 };
 
 // Macros for timing.
-// - Use HIPO_CLOCK_CREATE to create the Clock objects.
+// - Use HIPO_CLOCK_CREATE to create the Clock objects, which start when
+//   created, or HIPO_CLOCK_CREATE_<id> to create only the one in use, which
+//   avoids reading the clock in functions that are called very often.
 // - Use HIPO_CLOCK_START(id) to start the corresponding clock.
 // - Use HIPO_CLOCK_STOP(id, data, item) to read the corresponding clock and
 //   save the time in the corresponding time item of the data collector.

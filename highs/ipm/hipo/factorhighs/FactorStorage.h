@@ -1,7 +1,6 @@
 #ifndef FACTORHIGHS_FACTOR_STORAGE_H
 #define FACTORHIGHS_FACTOR_STORAGE_H
 
-#include <memory>
 #include <vector>
 
 #include "ipm/hipo/auxiliary/AlignedMemory.h"
@@ -24,10 +23,7 @@ class FactorStorage {
     return (n + kAlignEntries - 1) / kAlignEntries * kAlignEntries;
   }
 
-  // memory as allocated, and data_, its first kCacheAlignBytes boundary
-  std::unique_ptr<double[]> alloc_{};
-  double* data_ = nullptr;
-  Int64 capacity_ = 0;
+  AlignedBuffer<double> buffer_{};
   std::vector<Int64> start_{};
   std::vector<Int64> size_{};
 
@@ -47,31 +43,19 @@ class FactorStorage {
     }
 
     const Int64 total = start_[n_sn];
-    if (total > capacity_) {
-      // the old buffer is freed first, and capacity is reset so that it is
-      // correct if new throws
-      alloc_.reset();
-      data_ = nullptr;
-      capacity_ = 0;
-
-      data_ = allocateAligned(alloc_, total, kCacheAlignBytes);
-      capacity_ = total;
-    }
+    if (total > buffer_.capacity()) buffer_.reset(total);
   }
 
-  double* operator[](Int sn) { return data_ + start_[sn]; }
-  const double* operator[](Int sn) const { return data_ + start_[sn]; }
+  double* operator[](Int sn) { return buffer_.data() + start_[sn]; }
+  const double* operator[](Int sn) const { return buffer_.data() + start_[sn]; }
 
   // number of entries of supernode sn
   Int64 size(Int sn) const { return size_[sn]; }
 
   // memory held, in bytes
   Int64 heldBytes() const {
-    const Int64 data = capacity_ > 0 ? allocateAlignedSize<double>(
-                                           capacity_, kCacheAlignBytes) *
-                                           sizeof(double)
-                                     : 0;
-    return data + (start_.capacity() + size_.capacity()) * sizeof(Int64);
+    return buffer_.heldBytes() +
+           (start_.capacity() + size_.capacity()) * sizeof(Int64);
   }
 };
 

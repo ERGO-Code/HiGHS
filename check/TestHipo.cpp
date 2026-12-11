@@ -302,6 +302,16 @@ TEST_CASE("issue-3747", "[highs_hipo]") {
   highs.resetThreadScheduler(true);
 }
 
+TEST_CASE("issue-3864", "[highs_hipo]") {
+  // Artificial bounds of large free variables moved at every iteration and
+  // HiPO ended Unknown.
+
+  Highs highs;
+  highs.setOptionValue("run_crossover", kHighsOffString);
+  runHipoTest(highs, "3864.mps", -2.7527395840e+09);
+  highs.resetThreadScheduler(true);
+}
+
 // A stop callback that returns nonzero stops the METIS and AMD orderings,
 // which then fail. HiPO uses this for its time limit. The matrix is a grid
 // Laplacian, large enough that both orderings check the callback
@@ -453,5 +463,20 @@ TEST_CASE("test-hipo-serial-blas", "[highs_hipo]") {
   }
 
   HighsExtras::blas::openblas_set_num_threads(initial_threads);
+  highs.resetThreadScheduler(true);
+}
+
+TEST_CASE("test-hipo-memory-limit", "[highs_hipo]") {
+  // With a memory limit of zero, HiPO stops before factorising
+  const std::string filename =
+      std::string(HIGHS_DIR) + "/check/instances/afiro.mps";
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.setOptionValue("hipo_memory_limit", 0.0);
+  highs.setOptionValue("solver", kHipoString);
+  highs.readModel(filename);
+
+  REQUIRE(highs.run() == HighsStatus::kError);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kMemoryLimit);
   highs.resetThreadScheduler(true);
 }

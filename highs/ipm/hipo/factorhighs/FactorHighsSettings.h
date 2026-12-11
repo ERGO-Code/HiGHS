@@ -24,13 +24,8 @@ namespace hipo {
 
 const Int kBlockSize = 128;
 
-// cliques of the parallel tree of at least this many bytes come from the pool
-const Int64 kCliquePoolMinBytes = 1 << 20;  // 1 MB
-// a clique may use a free block of the pool up to this many size classes
-// larger, i.e. up to twice its size
+// clique pool
 const Int kCliquePoolMaxClassesUp = 4;
-// the pool holds at most this many times the most memory in use, in the last
-// factorisation or now; free blocks are released to stay within it
 const double kCliquePoolMaxHeldRatio = 1.25;
 
 // supernode amalgamation
@@ -45,12 +40,27 @@ const double kSpopsWeightSn = 50.0;
 const double kAlphaBK = 0.01;  //(sqrt(17.0) + 1.0) / 8.0;
 const Int kBlockGrainSize = 1;
 const Int kBlockParallelThreshold = 5;
+const Int kBlockMaxPendingTasks = 1024;
+const Int64 kParallelSetupMinSize = 1 << 24;
+const Int64 kParallelZeroChunk = 1 << 16;
 
-const Int kMinConsecutiveSums = 1;
+// Sizes below which denseFactFH uses loops instead of BLAS, for OpenBLAS and
+// for Apple Accelerate
+const Int64 kSmallSchurWork = 512;
+const Int kSmallTrsmCols = 8;
+const Int64 kSmallTrsmWork = 4096;
+const Int64 kSmallSchurWorkApple = 64;
+const Int kSmallTrsmColsApple = 0;
+const Int64 kSmallTrsmWorkApple = 64;
 
 // regularisation
 const double kDynamicDiagCoeff = 1e-24;
 const double kDroppedPivot = 1e128;
+
+// tree splitting: subtrees with at most this fraction of the total work are
+// processed in serial; the assembly work is weighted relative to flops
+const double kSplittingSmallThresh = 0.001;
+const double kSpopsWeightSplitting = 30.0;
 
 // parallel solve
 const double kLargeTaskRelativeThresh = 0.01;

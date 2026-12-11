@@ -7,7 +7,7 @@
 
 namespace hipo {
 
-void TreeSchedule::clear() {
+void SolveSchedule::clear() {
   sn_per_task.clear();
   task_parent.clear();
   first_child.clear();
@@ -20,13 +20,19 @@ Int64 Symbolic::heldBytes() const {
          vectorBytes(sn_parent_) + vectorBytes(sn_start_) +
          vectorBytes(relind_cols_) + vectorBytes(relind_clique_) +
          vectorBytes(consecutive_sums_) + vectorBytes(pivot_sign_) +
-         vectorBytes(clique_block_start_) +
-         vectorBytes(schedule_solve_.sn_per_task) +
-         vectorBytes(schedule_solve_.task_parent) +
-         vectorBytes(schedule_solve_.first_child) +
-         vectorBytes(schedule_solve_.next_child) + vectorBytes(depth_parity_) +
-         vectorBytes(first_child_) + vectorBytes(next_child_) +
-         vectorBytes(first_child_reverse_) + vectorBytes(next_child_reverse_);
+         vectorBytes(solve_schedule_.sn_per_task) +
+         vectorBytes(solve_schedule_.task_parent) +
+         vectorBytes(solve_schedule_.first_child) +
+         vectorBytes(solve_schedule_.next_child) +
+         vectorBytes(factorise_schedule_.task) +
+         vectorBytes(factorise_schedule_.group_ptr) +
+         vectorBytes(factorise_schedule_.group_heads) +
+         vectorBytes(factorise_schedule_.group_first) +
+         vectorBytes(factorise_schedule_.group_clique_start) +
+         vectorBytes(factorise_schedule_.chain_child) +
+         vectorBytes(depth_parity_) + vectorBytes(first_child_) +
+         vectorBytes(next_child_) + vectorBytes(first_child_reverse_) +
+         vectorBytes(next_child_reverse_);
 }
 
 void Symbolic::print(const Logger& logger, bool verbose) const {
@@ -44,8 +50,22 @@ void Symbolic::print(const Logger& logger, bool verbose) const {
     log_stream << textline("Max tree speedup:") << fix(flops_ / critops_, 0, 2)
                << '\n';
     log_stream << textline("Tree depth:") << integer(tree_depth_, 0) << '\n';
+    log_stream << textline("Tree single nodes:")
+               << integer(factorise_schedule_.single_tasks, 0) << '\n';
+    log_stream << textline("Tree chains:")
+               << integer(factorise_schedule_.chains, 0) << '\n';
+    log_stream << textline("Tree recursion depth:")
+               << integer(factorise_schedule_.recursion_depth, 0) << '\n';
+    log_stream << textline("Tree groups:")
+               << integer(factorise_schedule_.groups(), 0) << '\n';
+    log_stream << textline("Tree subtrees:")
+               << integer(factorise_schedule_.subtrees(), 0) << '\n';
+    log_stream << textline("Group stack:")
+               << memoryString(factorise_schedule_.max_group_stack *
+                               sizeof(double))
+               << '\n';
     log_stream << textline("Number of solve tasks:")
-               << integer(schedule_solve_.count(), 0) << '\n';
+               << integer(solve_schedule_.count(), 0) << '\n';
     log_stream << textline("Solve tree speedup:")
                << fix(ops_solve_ / critops_solve_, 0, 2) << '\n';
     log_stream << textline("Artificial nz:") << sci(artificial_nz_, 0, 1)

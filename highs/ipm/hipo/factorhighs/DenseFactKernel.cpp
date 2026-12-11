@@ -1,6 +1,5 @@
 #include <limits>
 
-#include "CallAndTimeBlas.h"
 #include "DataCollector.h"
 #include "DenseFact.h"
 #include "FactorHighsOptions.h"
@@ -58,24 +57,21 @@ static void staticReg(double& pivot, Int sign, double reg, double& totalreg,
 
 // swap columns i and j, together with their static regularisation
 static void swapPivots(Int n, double* A, Int lda, Int i, Int j, Int* swaps,
-                       Int* sign, double* static_reg, DataCollector& data) {
-  swapCols('U', n, A, lda, i, j, swaps, sign, data);
+                       Int* sign, double* static_reg) {
+  swapCols(n, A, lda, i, j, swaps, sign);
   if (i != j) std::swap(static_reg[i], static_reg[j]);
 }
 
 static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
                               Int* swaps, Int* sign, double* static_reg,
                               double thresh, const FHoptions& options,
-                              double* totalreg, double* unreg_pivots,
-                              DataCollector& data) {
+                              double* totalreg, double* unreg_pivots) {
   // Perform Bunch-Kaufman pivoting within a block of the supernode (see Schenk,
   // Gartner, ETNA 2006).
   // It works only for upper triangular A.
   // Return true if 2x2 pivot should be used, false otherwise.
   // Swap of columns may be performed.
   // Regularisation of pivot may be performed.
-
-  HIPO_CLOCK_CREATE;
 
   bool flag_2x2 = false;
 
@@ -107,7 +103,7 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
   if (std::max(std::abs(Acc), gamma_c) <= thresh || sign_c * Acc < 0 ||
       j == n - 1) {
     // Must accept current pivot
-    swapPivots(n, A, lda, j, c, swaps, sign, static_reg, data);
+    swapPivots(n, A, lda, j, c, swaps, sign, static_reg);
 
     double old_pivot = A[j + lda * j];
     staticReg(A[j + lda * j], sign_c, reg_c, totalreg[j], unreg_pivots[j]);
@@ -131,22 +127,22 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
     if ((std::abs(Acc) >= kAlphaBK * gamma_c ||
          std::abs(Acc) * gamma_r >= kAlphaBK * gamma_c * gamma_c)) {
       // Accept current pivot
-      swapPivots(n, A, lda, j, c, swaps, sign, static_reg, data);
+      swapPivots(n, A, lda, j, c, swaps, sign, static_reg);
       staticReg(A[j + lda * j], sign_c, reg_c, totalreg[j], unreg_pivots[j]);
     } else if (std::abs(Arr) >= kAlphaBK * gamma_r) {
       // Use pivot r
-      swapPivots(n, A, lda, j, r, swaps, sign, static_reg, data);
+      swapPivots(n, A, lda, j, r, swaps, sign, static_reg);
       staticReg(A[j + lda * j], sign_r, reg_r, totalreg[j], unreg_pivots[j]);
     } else {
       // Use 2x2 pivot (c,r)
 
       // Move column c into position j. If r was in position j, it is now in
       // position c.
-      swapPivots(n, A, lda, j, c, swaps, sign, static_reg, data);
+      swapPivots(n, A, lda, j, c, swaps, sign, static_reg);
       const Int r_pos = r == j ? c : r;
 
       // Move column r into position j+1
-      swapPivots(n, A, lda, j + 1, r_pos, swaps, sign, static_reg, data);
+      swapPivots(n, A, lda, j + 1, r_pos, swaps, sign, static_reg);
       flag_2x2 = true;
       staticReg(A[j + lda * j], sign_c, reg_c, totalreg[j], unreg_pivots[j]);
       staticReg(A[j + 1 + lda * (j + 1)], sign_r, reg_r, totalreg[j + 1],
@@ -158,11 +154,10 @@ static bool blockBunchKaufman(const Int j, Int n, double* A, Int lda,
     }
   }
 
-  HIPO_CLOCK_STOP(2, data, kTimeDenseFact_pivoting);
   return flag_2x2;
 }
 
-Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
+Int denseFactK(Int n, double* A, Int lda, Int* pivot_sign,
                double* static_reg, double thresh, double* totalreg,
                double* unreg_pivots, Int* swaps, double* pivot_2x2,
                ScratchArena& scratch, DataCollector& data,
@@ -170,7 +165,7 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
   // ===========================================================================
   // Factorisation kernel
   // Matrix A is in format F
-  // BLAS calls: dscal, dcopy, dger
+  // No BLAS calls
   // ===========================================================================
 
   // check input
@@ -179,122 +174,125 @@ Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
   // quick return
   if (n == 0) return kRetOk;
 
-  HIPO_CLOCK_CREATE;
+  HIPO_TIME_SCOPE(data, kTimeFactoriseDiagonal);
 
-  if (uplo == 'L') {
-    assert(1 == 0);
-  } else {
-    if (!swaps || !pivot_2x2) return kRetInvalidInput;
+  if (!swaps || !pivot_2x2) return kRetInvalidInput;
 
-    // initialise order of pivots
-    for (Int i = 0; i < n; ++i) swaps[i] = i;
+  // initialise order of pivots
+  for (Int i = 0; i < n; ++i) swaps[i] = i;
 
-    // Copies of row(s), fully written by dcopy before being read. The second
-    // one is used only by 2x2 pivots, which need pivoting.
-    ScratchBuffer<double> temp(scratch, n - 1);
-    ScratchBuffer<double> temp2(scratch, options.pivoting ? n - 1 : 0);
+  // Copies of row(s), fully written before being read. The second
+  // one is used only by 2x2 pivots, which need pivoting.
+  ScratchBuffer<double> temp(scratch, n - 1);
+  ScratchBuffer<double> temp2(scratch, options.pivoting ? n - 1 : 0);
 
-    Int step = 1;
+  Int step = 1;
 
-    for (Int j = 0; j < n; j += step) {
-      bool flag_2x2 = false;
+  for (Int j = 0; j < n; j += step) {
+    bool flag_2x2 = false;
 
-      if (options.pivoting) {
-        flag_2x2 =
-            blockBunchKaufman(j, n, A, lda, swaps, pivot_sign, static_reg,
-                              thresh, options, totalreg, unreg_pivots, data);
+    if (options.pivoting) {
+      flag_2x2 =
+          blockBunchKaufman(j, n, A, lda, swaps, pivot_sign, static_reg,
+                            thresh, options, totalreg, unreg_pivots);
+    }
+
+    // cannot do 2x2 pivoting on last column
+    assert(j < n - 1 || flag_2x2 == false);
+
+    if (!flag_2x2) {
+      // 1x1 pivots
+      step = 1;
+
+      // diagonal element
+      double Ajj = A[j + lda * j];
+
+      if (std::isnan(Ajj)) return kRetInvalidPivot;
+
+      // With pivoting, regularisation was already applied to A by
+      // blockBunchKaufman.
+      if (!options.pivoting) {
+        // add static regularisation
+        const Int sign_j =
+            pivot_sign[j] != 0 ? pivot_sign[j] : (Ajj > 0 ? 1 : -1);
+        staticReg(Ajj, sign_j, static_reg[j], totalreg[j], unreg_pivots[j]);
       }
 
-      // cannot do 2x2 pivoting on last column
-      assert(j < n - 1 || flag_2x2 == false);
+      // save reciprocal of pivot
+      A[j + lda * j] = 1.0 / Ajj;
 
-      if (!flag_2x2) {
-        // 1x1 pivots
-        step = 1;
+      const Int M = n - j - 1;
+      if (M > 0) {
+        // make copy of row
+        for (Int i = 0; i < M; ++i) temp[i] = A[j + (j + 1 + i) * lda];
 
-        // diagonal element
-        double Ajj = A[j + lda * j];
+        // scale row j
+        const double inv_Ajj = 1.0 / Ajj;
+        for (Int i = 0; i < M; ++i) A[j + (j + 1 + i) * lda] *= inv_Ajj;
 
-        if (std::isnan(Ajj)) return kRetInvalidPivot;
+        // update the upper triangle of the rest of the matrix
+        for (Int q = 0; q < M; ++q) {
+          const double y = A[j + (j + 1 + q) * lda];
+          double* col = &A[j + 1 + (j + 1 + q) * lda];
+          for (Int p = 0; p <= q; ++p) col[p] -= temp[p] * y;
+        }
+      }
+    } else {
+      // 2x2 pivots
+      step = 2;
 
-        // With pivoting, regularisation was already applied to A by
-        // blockBunchKaufman.
-        if (!options.pivoting) {
-          // add static regularisation
-          const Int sign_j =
-              pivot_sign[j] != 0 ? pivot_sign[j] : (Ajj > 0 ? 1 : -1);
-          staticReg(Ajj, sign_j, static_reg[j], totalreg[j], unreg_pivots[j]);
+      // diagonal pivot elements
+      const double d1 = A[j + lda * j];
+      const double d2 = A[j + 1 + lda * (j + 1)];
+
+      if (std::isnan(d1) || std::isnan(d2)) return kRetInvalidPivot;
+
+      // off-diagonal pivot element
+      const double offd = A[j + lda * (j + 1)];
+      A[j + lda * (j + 1)] = 0.0;
+
+      // compute coefficients of 2x2 inverse
+      const double denom = d1 * d2 - offd * offd;
+      const double i_d1 = d2 / denom;
+      const double i_d2 = d1 / denom;
+      const double i_off = -offd / denom;
+
+      // save them in place of pivots
+      A[j + lda * j] = i_d1;
+      A[j + 1 + lda * (j + 1)] = i_d2;
+      pivot_2x2[j] = i_off;
+
+      const Int M = n - j - 2;
+      if (M > 0) {
+        double* r1 = &A[j + (j + 2) * lda];
+        double* r2 = &A[j + 1 + (j + 2) * lda];
+
+        // make a copy of first row
+        for (Int i = 0; i < M; ++i) temp[i] = r1[i * lda];
+
+        // make a copy of second row
+        for (Int i = 0; i < M; ++i) temp2[i] = r2[i * lda];
+
+        // solve rows j,j+1
+        for (Int i = 0; i < M; ++i) {
+          r1[i * lda] = temp[i] * i_d1 + i_off * temp2[i];
+          r2[i * lda] = temp2[i] * i_d2 + i_off * temp[i];
         }
 
-        // save reciprocal of pivot
-        A[j + lda * j] = 1.0 / Ajj;
-
-        const Int M = n - j - 1;
-        if (M > 0) {
-          // make copy of row
-          callAndTime_dcopy(M, &A[j + (j + 1) * lda], lda, temp.data(), 1,
-                            data);
-
-          // scale row j
-          callAndTime_dscal(M, 1.0 / Ajj, &A[j + (j + 1) * lda], lda, data);
-
-          // update rest of the matrix
-          callAndTime_dger(M, M, -1.0, temp.data(), 1, &A[j + (j + 1) * lda],
-                           lda, &A[j + 1 + (j + 1) * lda], lda, data);
-        }
-      } else {
-        // 2x2 pivots
-        step = 2;
-
-        // diagonal pivot elements
-        const double d1 = A[j + lda * j];
-        const double d2 = A[j + 1 + lda * (j + 1)];
-
-        if (std::isnan(d1) || std::isnan(d2)) return kRetInvalidPivot;
-
-        // off-diagonal pivot element
-        const double offd = A[j + lda * (j + 1)];
-        A[j + lda * (j + 1)] = 0.0;
-
-        // compute coefficients of 2x2 inverse
-        const double denom = d1 * d2 - offd * offd;
-        const double i_d1 = d2 / denom;
-        const double i_d2 = d1 / denom;
-        const double i_off = -offd / denom;
-
-        // save them in place of pivots
-        A[j + lda * j] = i_d1;
-        A[j + 1 + lda * (j + 1)] = i_d2;
-        pivot_2x2[j] = i_off;
-
-        const Int M = n - j - 2;
-        if (M > 0) {
-          double* r1 = &A[j + (j + 2) * lda];
-          double* r2 = &A[j + 1 + (j + 2) * lda];
-
-          // make a copy of first row
-          callAndTime_dcopy(M, r1, lda, temp.data(), 1, data);
-
-          // make a copy of second row
-          callAndTime_dcopy(M, r2, lda, temp2.data(), 1, data);
-
-          // solve rows j,j+1
-          callAndTime_dscal(M, i_d1, r1, lda, data);
-          callAndTime_daxpy(M, i_off, temp2.data(), 1, r1, lda, data);
-          callAndTime_dscal(M, i_d2, r2, lda, data);
-          callAndTime_daxpy(M, i_off, temp.data(), 1, r2, lda, data);
-
-          // update rest of the matrix
-          callAndTime_dger(M, M, -1.0, temp.data(), 1, r1, lda,
-                           &A[j + 2 + (j + 2) * lda], lda, data);
-          callAndTime_dger(M, M, -1.0, temp2.data(), 1, r2, lda,
-                           &A[j + 2 + (j + 2) * lda], lda, data);
+        // update the upper triangle of the rest of the matrix
+        for (Int q = 0; q < M; ++q) {
+          const double y1 = r1[q * lda];
+          const double y2 = r2[q * lda];
+          double* col = &A[j + 2 + (j + 2 + q) * lda];
+          for (Int p = 0; p <= q; ++p) {
+            col[p] -= temp[p] * y1;
+            col[p] -= temp2[p] * y2;
+          }
         }
       }
     }
   }
 
-  HIPO_CLOCK_STOP(2, data, kTimeDenseFact_kernel);
   return kRetOk;
 }
 

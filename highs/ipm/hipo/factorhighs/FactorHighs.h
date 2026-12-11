@@ -150,8 +150,8 @@ class FHsolver {
   Int64 heldBytes() const { return memory_.heldBytes() + N_.heldBytes(); }
 
   // Release the memory that is kept between factorisations only to be reused:
-  // the scratch memory and the free blocks of the parallel cliques. Call it
-  // only while no factorisation or solve runs.
+  // the scratch memory, the stacks of cliques and the free blocks of the
+  // parallel cliques. Call it only while no factorisation or solve runs.
   void releaseReusableMemory();
 
   // Extract information about the last factorisation, see FHinfo. The inertia
@@ -161,12 +161,8 @@ class FHsolver {
   // Set block size for dense linear algebra
   void setBlockSize(Int nb);
 
-  // Set the limit on the memory held by HiPO, in bytes
+  // Set the limit on the memory held by FHsolver, in bytes
   void setMemoryLimit(double bytes);
-
-  // Set the memory held by HiPO outside the factorisation, in bytes, which
-  // counts against the memory limit
-  void setBaseMemory(double bytes);
 
   // Set pivoting optins, on by default.
   // It uses a static variation of Bunch-Kaufman pivoting, with potential

@@ -234,23 +234,6 @@ void dfsPostorder(Int node, Int& start, std::vector<Int>& head,
   }
 }
 
-Int64 getDiagStart(Int n, Int k, Int nb, Int n_blocks,
-                   std::vector<Int64>& start, bool triang) {
-  // start position of diagonal blocks for blocked dense formats
-  if (n_blocks == 0) return 0;
-
-  start.assign(n_blocks, 0);
-  for (Int i = 1; i < n_blocks; ++i) {
-    start[i] = start[i - 1] + nb * (n - (i - 1) * nb);
-    if (triang) start[i] -= nb * (nb - 1) / 2;
-  }
-
-  Int jb = std::min(nb, k - (n_blocks - 1) * nb);
-  Int64 result = start.back() + (Int64)(n - (n_blocks - 1) * nb) * jb;
-  if (triang) result -= jb * (jb - 1) / 2;
-  return result;
-}
-
 Int maxDepthTree(const std::vector<Int>& parent) {
   Int max_depth = 0;
   Int n = parent.size();
