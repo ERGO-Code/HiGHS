@@ -149,8 +149,8 @@ class FHsolver {
   Int64 heldBytes() const { return memory_.heldBytes() + N_.heldBytes(); }
 
   // Release the memory that is kept between factorisations only to be reused:
-  // the scratch memory and the free blocks of the parallel cliques. Call it
-  // only while no factorisation or solve runs.
+  // the scratch memory, the stacks of cliques and the free blocks of the
+  // parallel cliques. Call it only while no factorisation or solve runs.
   void releaseReusableMemory();
 
   // Extract information about the last factorisation, see FHinfo. The inertia

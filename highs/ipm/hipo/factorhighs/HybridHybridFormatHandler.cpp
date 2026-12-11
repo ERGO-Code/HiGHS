@@ -1,7 +1,9 @@
 #include "HybridHybridFormatHandler.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <new>
 
 #include "DataCollector.h"
 #include "DenseFact.h"
@@ -20,17 +22,14 @@ HybridHybridFormatHandler::HybridHybridFormatHandler(
       nb_{FH_opt_.nb},
       parallel_{parallel} {
   // initialise frontal; Factorise zeroes the clique when it takes it
+  HIPO_TIME_SCOPE(data_, kTimeFactorisePrepare);
   initFrontal();
-}
-
-Int64 HybridHybridFormatHandler::frontalEntries(Int ldf, Int sn_size, Int nb) {
-  return blockedEntries(ldf, sn_size, nb);
 }
 
 void HybridHybridFormatHandler::initFrontal() {
   // frontal_ points to the storage of the supernode within the factor, which
   // Factorise allocates; here it is only initialised.
-  zeroFill(frontal_, frontalEntries(ldf_, sn_size_, nb_), parallel_, data_);
+  zeroFill(frontal_, blockedEntries(ldf_, sn_size_, nb_), parallel_, data_);
 }
 
 void HybridHybridFormatHandler::assembleOriginal(const Int* ptr, const Int* src,
@@ -55,8 +54,7 @@ void HybridHybridFormatHandler::assembleOriginal(const Int* ptr, const Int* src,
 
 Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
                                               const double* static_reg,
-                                              ScratchArena& scratch,
-                                              bool parallel_node) {
+                                              ScratchArena& scratch) {
   // either clique is valid, or clique is not needed
   assert(clique_ptr_ || ldf_ == sn_size_);
 
@@ -66,7 +64,7 @@ Int HybridHybridFormatHandler::denseFactorise(double reg_thresh,
 
   return denseFactFH(ldf_, sn_size_, frontal_, clique_ptr_, pivot_sign,
                      static_reg, reg_thresh, reg_, unreg_pivots_, swaps_,
-                     pivot_2x2_, scratch, data_, FH_opt_, parallel_node);
+                     pivot_2x2_, scratch, data_, FH_opt_, parallel_);
 }
 
 HybridHybridFormatHandler::Target HybridHybridFormatHandler::frontalTarget()
@@ -138,12 +136,22 @@ void HybridHybridFormatHandler::assembleChildInto(
   const Int blocks = (child_size - 1) / nb_ + 1;
   const Int64 child_entries = (Int64)child_size * (child_size + 1) / 2;
   if (parallel_ && blocks > 1 && child_entries >= kParallelSetupMinSize) {
-    HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitNode);
-    highs::parallel::for_each(0, blocks, [&](Int first, Int last) {
-      HIPO_TIME_SCOPE(data_, item);
-      assembleChildBlocks(target, child_sn, child_data, child_size, scratch,
-                          first, last);
-    });
+    // A failed allocation must not leave a task, which may have been stolen;
+    // it is thrown again on this thread
+    std::atomic<bool> failed{false};
+    {
+      HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitNode);
+      highs::parallel::for_each(0, blocks, [&](Int first, Int last) {
+        HIPO_TIME_SCOPE(data_, item);
+        try {
+          assembleChildBlocks(target, child_sn, child_data, child_size, scratch,
+                              first, last);
+        } catch (const std::bad_alloc&) {
+          failed.store(true, std::memory_order_relaxed);
+        }
+      });
+    }
+    if (failed.load(std::memory_order_relaxed)) throw std::bad_alloc();
   } else {
     assembleChildBlocks(target, child_sn, child_data, child_size, scratch, 0,
                         blocks);

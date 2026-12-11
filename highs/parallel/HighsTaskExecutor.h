@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <memory>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include "parallel/HighsCacheAlign.h"
@@ -29,10 +30,15 @@ class HighsTaskExecutor {
     bool isMain{false};
 
     void dispose();
-    ~ExecutorHandle() { dispose(); }
   };
+  // A dtor here would read freed TLS under GCC's emulated TLS (MinGW-w64, GCC
+  // bug 80816, #3904); see disposeAtThreadExit()
+  static_assert(std::is_trivially_destructible<ExecutorHandle>::value,
+                "ExecutorHandle must not have a destructor");
 
  private:
+  static void disposeAtThreadExit();
+
 #ifdef _WIN32
   static HighsSplitDeque*& threadLocalWorkerDeque();
   static ExecutorHandle& threadLocalExecutorHandle();
@@ -164,6 +170,7 @@ class HighsTaskExecutor {
       executorHandle.isMain = true;
       executorHandle.ptr = new (cache_aligned::alloc(sizeof(HighsTaskExecutor)))
           HighsTaskExecutor(numThreads);
+      disposeAtThreadExit();
     }
   }
 

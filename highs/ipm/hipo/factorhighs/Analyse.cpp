@@ -1484,13 +1484,13 @@ void Analyse::computeFactoriseSchedule() {
   // into it
   split.chain_child.assign(sn_count_, -1);
   for (Int sn = 0; sn < sn_count_; ++sn) {
-    if (split.task[sn] != FactoriseSchedule::kSingleTask) continue;
+    if (!split.isSingle(sn)) continue;
 
     Int single_children = 0;
     Int single_child = -1;
     for (Int child = head_reverse[sn]; child != -1;
          child = next_reverse[child]) {
-      if (split.task[child] == FactoriseSchedule::kSingleTask) {
+      if (split.isSingle(child)) {
         ++single_children;
         single_child = child;
       }
@@ -1502,7 +1502,7 @@ void Analyse::computeFactoriseSchedule() {
   // including its own
   std::vector<Int> recursion_depth(sn_count_, 0);
   for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
-    if (split.task[sn] != FactoriseSchedule::kSingleTask) continue;
+    if (!split.isSingle(sn)) continue;
     const Int parent = sn_parent_[sn];
     const bool top = parent == -1 || split.chain_child[parent] != sn;
     if (top) ++split.chains;

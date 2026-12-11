@@ -3833,12 +3833,14 @@ bool Highs::processedBoundsFindsInfeasibility() {
   }
   if (num_ok_infeasible_bound > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
-                 "Model has %d small inconsistent bound(s): rectified\n",
-                 int(num_ok_infeasible_bound));
+                 "Model has %d small inconsistent bound%s: rectified\n",
+                 int(num_ok_infeasible_bound),
+                 highsIntToPlural(num_ok_infeasible_bound).c_str());
   if (num_true_infeasible_bound > 0)
     highsLogUser(log_options, HighsLogType::kInfo,
-                 "Model has %d significant inconsistent bound(s): infeasible\n",
-                 int(num_true_infeasible_bound));
+                 "Model has %d significant inconsistent bound%s: infeasible\n",
+                 int(num_true_infeasible_bound),
+                 highsIntToPlural(num_true_infeasible_bound).c_str());
   return num_true_infeasible_bound > 0;
 }
 

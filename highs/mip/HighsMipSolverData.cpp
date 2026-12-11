@@ -2200,7 +2200,7 @@ static void clockOff(HighsProfiling* profiling) {
 
 void HighsMipSolverData::evaluateRootNode(HighsMipWorker& worker) {
   const bool compute_analytic_centre =
-      mipsolver.options_mip_->mip_heuristic_run_central_rounding;
+      mipsolver.options_mip_->mip_find_analytic_centre;
   HighsInt maxSepaRounds = mipsolver.submip ? 5 : kHighsIInf;
   if (numRestarts == 0)
     maxSepaRounds =
@@ -2476,8 +2476,9 @@ restart:
       double nextprogress = (1.0 - alpha) * smoothprogress + alpha * progress;
 
       if (nextprogress < smoothprogress * 1.01 &&
-          (getLp().getObjective() - firstlpsolobj) <=
-              (rootlpsolobj - firstlpsolobj) * 1.001)
+          (getLp().getObjective() - firstlpsolobj <=
+               (rootlpsolobj - firstlpsolobj) * 1.001 ||
+           getLp().getObjective() - rootlpsolobj < 0.0001 * feastol))
         ++stall;
       else {
         stall = 0;
@@ -2737,9 +2738,12 @@ restart:
     }
 
     // add the root node to the nodequeue to initialize the search
-    nodequeue.emplaceNode(
-        std::vector<HighsDomainChange>(), std::vector<HighsInt>(), lower_bound,
-        getLp().computeBestEstimate(worker.getPseudocost()), 1);
+    const double estimate =
+        getLp().scaledOptimal(status)
+            ? getLp().computeBestEstimate(worker.getPseudocost())
+            : lower_bound;
+    nodequeue.emplaceNode(std::vector<HighsDomainChange>(),
+                          std::vector<HighsInt>(), lower_bound, estimate, 1);
   }
   // End of HighsMipSolverData::evaluateRootNode()
   clockOff(profiling);

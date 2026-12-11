@@ -819,8 +819,9 @@ void HEkkPrimal::iterate() {
     }
   }
 
-  if (debugPrimalSimplex("Before iteration") ==
-      HighsDebugStatus::kLogicalError) {
+  if (ekk_instance_.options_->diagnostics() &&
+      debugPrimalSimplex("Before iteration") ==
+          HighsDebugStatus::kLogicalError) {
     solve_phase = kSolvePhaseError;
     return;
   }

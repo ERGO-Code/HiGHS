@@ -29,9 +29,6 @@ struct FactoriseOutputs {
 //                clique.
 // - denseFactorise: to perform the dense partial factorisation of frontal,
 //                storing the Schur complement in clique.
-// and, as a static function, since Factorise lays out the factor before any
-// handler exists:
-// - frontalEntries: the number of entries of the frontal matrix of a supernode.
 
 class FormatHandler {
  protected:
@@ -98,7 +95,7 @@ class FormatHandler {
   virtual void assembleChild(Int child_sn, const double* child,
                              ScratchArena& scratch) = 0;
   virtual Int denseFactorise(double reg_thresh, const double* static_reg,
-                             ScratchArena& scratch, bool parallel_node) = 0;
+                             ScratchArena& scratch) = 0;
 };
 
 }  // namespace hipo

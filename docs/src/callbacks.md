@@ -150,6 +150,24 @@ HiGHS MIP solver. Note that by introducing data to the HiGHS MIP
 solver at the user's discretion, its behaviour will generally be
 non-deterministic.
 
+To pass a solution, call one of these methods on `data_in` in C++ or
+Python, or the corresponding C API function:
+
+* `setSolution(num_entries, value)` (`Highs_setCallbackSolution`) sets
+  a value for every column. `num_entries` must equal the number of
+  columns, otherwise an error is returned and no values are set. Use
+  `kHighsUndefined` for any value that is not known.
+* `setSolution(num_entries, index, value)`
+  (`Highs_setCallbackSparseSolution`) sets values for the columns in
+  `index`. Values from repeated calls within one callback are
+  combined. If an index is repeated, the last value is used.
+* `repairSolution()` (`Highs_repairCallbackSolution`) tries to find a
+  feasible solution that agrees with the values that have been set.
+
+Values outside a column's bounds, or fractional values for integer
+columns, are stored with a warning. The MIP solver uses the solution
+only if it is feasible.
+
 ### MIP cut pool callback
 
 The MIP cut pool callback is called after generating cuts at the root

@@ -11,6 +11,7 @@
 #include "Highs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <csignal>
 #include <functional>
@@ -1188,6 +1189,8 @@ HighsStatus Highs::presolve() {
   clearPresolve();
   if (model_.isEmpty()) {
     model_presolve_status_ = HighsPresolveStatus::kNotReduced;
+    reportPresolveReductions(log_options, model_presolve_status_, model_.lp_,
+                             presolve_.getReducedProblem());
   } else {
     const bool force_presolve = true;
     // make sure scheduler is initialized before calling presolve, since
@@ -1209,8 +1212,6 @@ HighsStatus Highs::presolve() {
   }
 
   bool using_reduced_lp = false;
-  reportPresolveReductions(log_options, model_presolve_status_, model_.lp_,
-                           presolve_.getReducedProblem());
   switch (model_presolve_status_) {
     case HighsPresolveStatus::kNotPresolved: {
       // Shouldn't happen
@@ -3069,10 +3070,13 @@ HighsStatus Highs::setCallback(HighsCCallbackType c_callback,
                                       const HighsCallbackOutput* cb_out,
                                       HighsCallbackInput* cb_in, void* e) {
     HighsCallbackDataOut cc_out = static_cast<HighsCallbackDataOut>(*cb_out);
-    HighsCallbackDataIn cc_in;
+    HighsCallbackDataIn cc_in{};  // cbdata is null when there is no cb_in
     if (cb_in) cc_in = static_cast<HighsCallbackDataIn>(*cb_in);
     c_callback(a, b.c_str(), &cc_out, &cc_in, e);
-    if (cb_in) *cb_in = cc_in;  // copy the data in
+    // Copy the data in. C API functions that modify *cb_in through
+    // cc_in.cbdata keep cc_in in sync (see callbackInputCall in
+    // highs_c_api.cpp)
+    if (cb_in) *cb_in = cc_in;
   };
   this->callback_.user_callback_data = user_callback_data;
 
@@ -4192,10 +4196,20 @@ HighsStatus Highs::readSolution(const std::string& filename,
 }
 
 HighsStatus Highs::assessPrimalSolution(bool& valid, bool& integral,
-                                        bool& feasible) const {
+                                        bool& feasible) {
   this->logHeader();
-  return assessLpPrimalSolution("", options_, model_.lp_, solution_, valid,
-                                integral, feasible);
+  HighsStatus status = assessLpPrimalSolution(
+      "", options_, model_.lp_, solution_, valid, integral, feasible);
+  // Have deduced whether primal solution is valid and feasible, so
+  // record this
+  solution_.value_valid = valid;
+  if (valid) {
+    info_.primal_solution_status =
+        feasible ? kSolutionStatusFeasible : kSolutionStatusInfeasible;
+  } else {
+    info_.primal_solution_status = kSolutionStatusNone;
+  }
+  return status;
 }
 
 std::string Highs::highsStatusToString(const HighsStatus status) const {
@@ -4359,8 +4373,15 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
                   "time left: %.2g\n",
                   time_init, left);
     }
-
     presolve_return_status = presolve.run();
+    // Report reductions here to avoid duplicate reporting in
+    // Highs::presolve (caused by HighsMipSolver::runMipPresolve
+    // calling HighsMipSolverData::runMipPresolve, which calls
+    // reportPresolveReductions)
+    //
+    // Other LP presolve calls report reductions locally
+    reportPresolveReductions(options_.log_options, presolve_return_status, lp,
+                             presolve_.getReducedProblem());
   }
 
   highsLogDev(options_.log_options, HighsLogType::kVerbose,
@@ -4973,13 +4994,11 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
 // End of public methods
 void Highs::logHeader() const {
   if (!options_.output_flag) return;
-  //  if (!*options_.log_options.output_flag) return;
-  static std::once_flag flag;
-
-  std::call_once(flag, [this]() {
-    highsLogHeader(options_.log_options, options_.log_githash);
-  });
-  return;
+  // Mark the header as written before writing it: it goes through the
+  // user's logging callback, which may call back into Highs (#3822)
+  static std::atomic<bool> header_logged{false};
+  if (header_logged.exchange(true)) return;
+  highsLogHeader(options_.log_options, options_.log_githash);
 }
 
 void Highs::reportModel(const HighsModel& model) {
@@ -5448,6 +5467,11 @@ HighsStatus Highs::initializeMultiThreading() {
 
 void Highs::resetThreadScheduler(bool blocking) {
   HighsTaskExecutor::shutdown(blocking);
+}
+
+HighsInt Highs::getThreadSchedulerNumThreads() {
+  if (!HighsTaskExecutor::isRunning()) return 0;
+  return HighsTaskExecutor::getNumWorkerThreads();
 }
 
 void Highs::resetGlobalScheduler(bool blocking) {

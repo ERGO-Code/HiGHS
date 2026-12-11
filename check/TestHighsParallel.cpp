@@ -16,6 +16,11 @@
 
 #include <iostream>
 
+#ifdef __linux__
+#include <dirent.h>
+#endif
+
+#include "Highs.h"
 #include "catch.hpp"
 #include "interfaces/highs_c_api.h"
 #include "matrix_multiplication.hpp"
@@ -462,4 +467,56 @@ TEST_CASE("ParallelSchedulerIsPerThread", "[parallel]") {
   // A really was reset
   REQUIRE(a.threads_after_reset == num_threads_A_second);
   REQUIRE(a.sum_after_reset == expected_sum);
+}
+
+#ifdef __linux__
+static int numProcessThreads() {
+  int n = 0;
+  DIR* dir = opendir("/proc/self/task");
+  if (!dir) return -1;  // no /proc: every count is -1, so the check passes
+  while (readdir(dir)) n++;
+  closedir(dir);
+  return n - 2;  // "." and ".."
+}
+
+TEST_CASE("SchedulerDisposedAtThreadExit", "[parallel]") {
+  // The thread ends without a reset, so only the dispose at thread exit stops
+  // its scheduler's workers (#3904)
+  const int baseline = numProcessThreads();
+  const HighsInt n = 1000;
+  long long sum = -1;
+  std::thread thread([&]() {
+    highs::parallel::initialize_scheduler(4);
+    sum = parallelSum(n);
+  });
+  thread.join();
+  REQUIRE(sum == (long long)n * (n - 1) / 2);
+
+  // The workers are detached, so give them time to end
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (numProcessThreads() > baseline &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  REQUIRE(numProcessThreads() <= baseline);
+}
+#endif
+
+TEST_CASE("issue-3637", "[parallel]") {
+  const std::string model_file =
+      std::string(HIGHS_DIR) + "/check/instances/flugpl.mps";
+  Highs::resetThreadScheduler(true);
+  REQUIRE(Highs::getThreadSchedulerNumThreads() == 0);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  REQUIRE(h.readModel(model_file) == HighsStatus::kOk);
+  h.setOptionValue("threads", 2);
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(Highs::getThreadSchedulerNumThreads() == 2);
+  h.setOptionValue("threads", 1);
+  REQUIRE(h.run() == HighsStatus::kError);
+  Highs::resetThreadScheduler(true);
+  REQUIRE(Highs::getThreadSchedulerNumThreads() == 0);
+  REQUIRE(h.run() == HighsStatus::kOk);
+  REQUIRE(Highs::getThreadSchedulerNumThreads() == 1);
+  Highs::resetThreadScheduler(true);
 }

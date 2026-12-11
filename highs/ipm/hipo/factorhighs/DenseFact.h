@@ -33,7 +33,7 @@ class ScratchArena;
 */
 
 // dense factorisation kernel
-Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
+Int denseFactK(Int n, double* A, Int lda, Int* pivot_sign,
                double* static_reg, double thresh, double* totalreg,
                double* unreg_pivots, Int* swaps, double* pivot_2x2,
                ScratchArena& scratch, DataCollector& data,
