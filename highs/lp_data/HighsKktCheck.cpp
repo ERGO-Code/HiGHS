@@ -125,11 +125,16 @@ bool HighsKktCheck::kktCheck(
     dual_residual_tolerance = options.kkt_tolerance;
     optimality_tolerance = options.kkt_tolerance;
   }
-  info.objective_function_value = lp.objectiveValue(solution.col_value);
   const bool get_residuals = !basis.valid;
   if (hessian_gradient) {
+    HighsCDouble hessian_objective = 0;
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+      hessian_objective += HighsCDouble(hessian_gradient[iCol]) * HighsCDouble(solution.col_value[iCol]);
+    hessian_objective *= 0.5;
+    info.objective_function_value = double(hessian_objective + lp.objectiveValueQuad(solution.col_value));
     getKktFailures(options, true, lp, hessian_gradient, solution, info, get_residuals);
   } else {
+    info.objective_function_value = double(lp.objectiveValueQuad(solution.col_value));
     getLpKktFailures(options, lp, solution, basis, info, nullptr, get_residuals);
   }
   if (model_status == HighsModelStatus::kOptimal && allow_logging)
