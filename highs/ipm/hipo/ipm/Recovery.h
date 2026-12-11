@@ -35,8 +35,8 @@ enum class RecoveryAction {
 //   reg-      / kRegDecreaseFactor, Rp only, after kCleanIterBeforeRegDecrease
 //             clean iterations, while a reg-undo is left; stops at 1
 //               1e4 -> 1e3 -> 1e2 -> 1e1 -> 1
-//   reg-undo  x kRegDecreaseFactor, Rp only, if no step of at least
-//             kRegUndoAlpha follows a reg-; at most kMaxRegUndos times
+//   reg-undo  x kRegDecreaseFactor, Rp only, if I or W, or no step of at least
+//             kRegUndoAlpha, follows a reg-; at most kMaxRegUndos times
 //               reverts the last reg-, e.g. 1e2 -> 1e3
 struct ActionProperties {
   const char* name;
@@ -90,8 +90,8 @@ struct Recovery {
   // and the first action from there that capabilities allow and that is not
   // used up (chosen max_times already) is chosen. Entries, in decreasing order
   // of priority; the first issue with an action available is acted upon:
-  //  1. after reg-, with no reg+ or reg-undo since: no step of at least
-  //     kRegUndoAlpha since reg-: reg-undo;
+  //  1. after reg-, with no reg+ or reg-undo since: I or W, or no step of at
+  //     least kRegUndoAlpha since reg-: reg-undo;
   //  2. stagnation, with I or W in the last kActionNumericalWindow iterations:
   //     drop; I or W in that window with a step below kShortStepAlpha counts
   //     as stagnation, but cannot lead to stop;

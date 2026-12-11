@@ -85,9 +85,9 @@ Recovery::ProposedAction Recovery::proposeAction(
   // can be chosen is acted upon.
   RecoveryAction action = RecoveryAction::kNone;
 
-  // 1: reg- made the steps collapse
+  // 1: reg- brought numerical trouble, or made the steps collapse
   const bool undo_decrease =
-      !long_step_since_decrease &&
+      (hasNumericalTrouble(report) || !long_step_since_decrease) &&
       lastRegChange() == RecoveryAction::kDecreaseReg &&
       available(RecoveryAction::kUndoDecreaseReg, capabilities);
 
