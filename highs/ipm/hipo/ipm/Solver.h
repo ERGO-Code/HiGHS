@@ -88,6 +88,9 @@ class Solver {
   double ref_dinf_mu_ = -1.0;
   double ref_pinf_mu_ = -1.0;
 
+  // dinf lags mu at the current iteration, see sigmaInfeasLag
+  bool dual_infeas_lag_ = false;
+
  public:
   // ===================================================================================
   // Load an LP or QP:
@@ -320,8 +323,10 @@ class Solver {
   // - Rp * dx (Rd * dy) is at least kInfeasLagRegShare of the infeasibility,
   //   so the regularisation causes it and a larger mu can help;
   // - dinf / mu (pinf / mu) grew more than kInfeasLagRatio over its smallest
-  //   value since the last reg+, so mu is outrunning the infeasibility.
-  // Return that floor, or 0.
+  //   value since the last reg+, so mu is outrunning the infeasibility;
+  // - the last iteration had no I or W, so the direction can be trusted.
+  // On the dual side, the lag is also reported to recovery, which then
+  // proposes reg- without waiting for clean iterations. Return the floor, or 0.
   double sigmaInfeasLag();
 
   // ===================================================================================

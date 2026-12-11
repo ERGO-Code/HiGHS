@@ -81,6 +81,9 @@ struct IterationReport {
   Int iter = 0;
   std::vector<IssueType> issues;
   double alpha_min = 1.0;
+  // sigma was raised because dinf lags mu with raised primal regularisation,
+  // see Solver::sigmaInfeasLag
+  bool dual_infeas_lag = false;
 
   void add(IssueType type) { issues.push_back(type); }
 
@@ -99,10 +102,15 @@ struct IterationReport {
     return s;
   }
 
+  // I or W: the linear solver is in trouble
+  bool numericalTrouble() const {
+    return has(IssueType::kVeryInaccurateSolve) ||
+           has(IssueType::kWrongInertia);
+  }
+
   bool clean() const {
     // no stagnation, I or W
-    return !stagnation() && !has(IssueType::kWrongInertia) &&
-           !has(IssueType::kVeryInaccurateSolve);
+    return !stagnation() && !numericalTrouble();
   }
 };
 

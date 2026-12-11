@@ -44,12 +44,6 @@ RecoveryAction Recovery::firstAvailable(
   return RecoveryAction::kNone;
 }
 
-// I or W: the linear solver is in trouble
-static bool hasNumericalTrouble(const IterationReport& report) {
-  return report.has(IssueType::kVeryInaccurateSolve) ||
-         report.has(IssueType::kWrongInertia);
-}
-
 bool Recovery::waitingForPreviousAction(Int iter, RecoveryAction action) const {
   for (auto p = proposed_actions.rbegin(); p != proposed_actions.rend(); ++p) {
     if (iter - p->iter >= kActionPatience) return false;
@@ -66,7 +60,7 @@ Recovery::ProposedAction Recovery::proposeAction(
     const IterationReport& report, const SolverCapabilities& capabilities) {
   const Int iter = report.iter;
 
-  if (hasNumericalTrouble(report)) {
+  if (report.numericalTrouble()) {
     numerical_trouble_seen = true;
     last_numerical_trouble_iter = iter;
   }
@@ -87,7 +81,7 @@ Recovery::ProposedAction Recovery::proposeAction(
 
   // 1: reg- brought numerical trouble, or made the steps collapse
   const bool undo_decrease =
-      (hasNumericalTrouble(report) || !long_step_since_decrease) &&
+      (report.numericalTrouble() || !long_step_since_decrease) &&
       lastRegChange() == RecoveryAction::kDecreaseReg &&
       available(RecoveryAction::kUndoDecreaseReg, capabilities);
 
@@ -117,7 +111,7 @@ Recovery::ProposedAction Recovery::proposeAction(
     // a short step alone is not enough to stop
     if (action == RecoveryAction::kTerminate && !report.stagnation())
       action = RecoveryAction::kNone;
-  } else if (hasNumericalTrouble(report)) {
+  } else if (report.numericalTrouble()) {
     // 4: numerical trouble without stagnation. The ipm is still progressing,
     // and changing the regularisation can stop it, but bad pivots can be
     // dropped.
@@ -126,10 +120,12 @@ Recovery::ProposedAction Recovery::proposeAction(
   }
 
   // 5: regularisation was increased and iterations have been clean for some
-  // time, so decrease regularisation, only if reg-undo can still revert it
+  // time, or dinf lags mu because of the primal regularisation, so decrease
+  // regularisation, only if reg-undo can still revert it
   if (action == RecoveryAction::kNone &&
       timesProposed(RecoveryAction::kIncreaseReg) > 0 &&
-      streak_of_clean_iter >= kCleanIterBeforeRegDecrease) {
+      (streak_of_clean_iter >= kCleanIterBeforeRegDecrease ||
+       (report.dual_infeas_lag && !report.numericalTrouble()))) {
     if (available(RecoveryAction::kDecreaseReg, capabilities) &&
         available(RecoveryAction::kUndoDecreaseReg, capabilities))
       action = RecoveryAction::kDecreaseReg;

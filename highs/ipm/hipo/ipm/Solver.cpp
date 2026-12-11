@@ -149,6 +149,7 @@ void Solver::reset() {
   guard_cols_.clear();
   ref_dinf_mu_ = -1.0;
   ref_pinf_mu_ = -1.0;
+  dual_infeas_lag_ = false;
   prev_point_valid_ = false;
 
   LS_.reset();
@@ -1134,6 +1135,15 @@ double Solver::sigmaInfeasLag() {
   if (ref_dinf_mu_ < 0.0 || dinf_mu < ref_dinf_mu_) ref_dinf_mu_ = dinf_mu;
   if (ref_pinf_mu_ < 0.0 || pinf_mu < ref_pinf_mu_) ref_pinf_mu_ = pinf_mu;
 
+  dual_infeas_lag_ = false;
+
+  // with I or W at the last iteration, the direction and so Rp * dx and
+  // Rd * dy are unreliable
+  const std::vector<IterationRecord>& records = it_->history.records;
+  if (records.size() >= 2 &&
+      records[records.size() - 2].report.numericalTrouble())
+    return 0.0;
+
   // the regularisation must account for the infeasibility, otherwise a larger
   // mu does not help
   const double tol = options_.feasibility_tol;
@@ -1144,6 +1154,7 @@ double Solver::sigmaInfeasLag() {
                           it_->pinf_reg >= kInfeasLagRegShare * it_->pinf &&
                           pinf_mu > kInfeasLagRatio * ref_pinf_mu_;
 
+  dual_infeas_lag_ = dual_lag;
   return dual_lag || primal_lag ? kInfeasLagSigmaMin : 0.0;
 }
 
@@ -1398,6 +1409,7 @@ void Solver::runDiagnostics() {
   IterationRecord& record = it_->history.back();
   record.report = IterationReport{};
   record.report.iter = iter_;
+  record.report.dual_infeas_lag = dual_infeas_lag_;
 
   std::stringstream log_stream;
   if (iter_ > 0) {
