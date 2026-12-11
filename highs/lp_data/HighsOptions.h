@@ -684,7 +684,7 @@ struct HighsOptionsStruct {
         icrash_breakpoints(false),
         mip_detect_symmetry(false),
         mip_allow_restart(false),
-        mip_experimental_sos_order_branching(true),
+        mip_experimental_sos_order_branching(false),
         mip_max_nodes(0),
         mip_max_stall_nodes(0),
         mip_max_start_nodes(0),
@@ -1172,10 +1172,10 @@ class HighsOptions : public HighsOptionsStruct {
 
     record_bool = new OptionRecordBool(
         "mip_experimental_sos_order_branching",
-        "Parse SOS1/SOS2 sets and solve them with the experimental order-only "
-        "branching (HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING); off keeps the "
+        "Solve SOS1/SOS2 sets with the experimental order-only branching "
+        "(HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING); off (default) keeps the "
         "stock SOS rejection",
-        advanced, &mip_experimental_sos_order_branching, true);
+        advanced, &mip_experimental_sos_order_branching, false);
     records.push_back(record_bool);
 
     record_int = new OptionRecordInt("mip_max_nodes",

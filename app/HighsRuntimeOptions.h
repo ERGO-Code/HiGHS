@@ -140,8 +140,8 @@ void setupCommandLineOptions(CLI::App& app,
   app.add_option("--mip_experimental_sos_order_branching",
                  cmd_options.cmd_mip_experimental_sos_order_branching,
                  "Set mip_experimental_sos_order_branching option to:\n"
-                 "\"true\" * default\n"
-                 "\"false\"");
+                 "\"false\" * default\n"
+                 "\"true\"");
 
   // Version.
   app.add_flag("--version,-v", cmd_options.cmd_version, "Print version");
