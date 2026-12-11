@@ -1,8 +1,8 @@
 // Introductory test for the experimental SOS1/SOS2 order-only branching
-// (HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING): an LP-format SOS section is
-// parsed into the model, and a model whose LP relaxation violates the set
-// is solved to the SOS-constrained optimum. With
-// mip_experimental_sos_order_branching=false the same model is rejected.
+// (HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING). SOS sections in LP files are
+// rejected as stock unless mip_experimental_sos_order_branching is on (the
+// backdoor used here); with the option on, a model whose LP relaxation
+// violates the set is solved to the SOS-constrained optimum.
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -24,6 +24,7 @@ HighsModelStatus solveLpText(const std::string& lp_text, const char* tmp_file,
   out << lp_text;
   out.close();
   highs.setOptionValue("output_flag", false);
+  highs.setOptionValue("mip_experimental_sos_order_branching", true);
   HighsStatus status = highs.readModel(tmp_file);
   REQUIRE(status == HighsStatus::kOk);
   status = highs.run();
@@ -55,14 +56,13 @@ TEST_CASE("sos-order-branching", "[highs_sos]") {
   }
   {
     Highs highs;
+    // With the option off (the default) the reader rejects the SOS section,
+    // exactly as stock.
     highs.setOptionValue("output_flag", false);
-    highs.setOptionValue("mip_experimental_sos_order_branching", false);
     std::ofstream out("sos1_test.lp");
     out << kSos1Lp;
     out.close();
-    REQUIRE(highs.readModel("sos1_test.lp") == HighsStatus::kOk);
-    // With the option off, a model with SOS sets is rejected.
-    REQUIRE(highs.run() == HighsStatus::kError);
+    REQUIRE(highs.readModel("sos1_test.lp") == HighsStatus::kError);
     std::remove("sos1_test.lp");
   }
 }

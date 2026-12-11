@@ -90,6 +90,7 @@
 #include "HConfig.h"  // for ZLIB_FOUND
 #ifdef ZLIB_FOUND
 #include "../extern/zstr/zstr.hpp"
+#include <cmath>
 #endif
 
 namespace lp_reader {
@@ -513,8 +514,9 @@ enum class Section {
 // Parses an LP file, building the model as it goes
 class Parser {
  public:
-  Parser(std::istream& in, HighsModel& model)
-      : lexer_(in),
+  Parser(std::istream& in, HighsModel& model, bool allow_sos)
+      : allow_sos_(allow_sos),
+        lexer_(in),
         lp_(model.lp_),
         hessian_(model.hessian_),
         col_index_(16, NameHash{this}, NameEqual{this}) {
@@ -574,6 +576,8 @@ class Parser {
   void parseConstraint();
   void parseBound();
   void parseVariableList(Section section);
+  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: <name> ':' <S1|S2> '::' { <var> ':' <weight> }
+  void parseSOS();
   void parseExpression(bool objective);
   void parseTerm(double sign, bool objective, const Token& start);
   void parseQuadratic(double sign);
@@ -622,6 +626,8 @@ class Parser {
   HighsInt getColumn(const Token& token);
 
   Lexer lexer_;
+
+  bool allow_sos_;
   HighsLp& lp_;
   HighsHessian& hessian_;
   std::vector<Diagnostic> warnings_;
@@ -818,8 +824,15 @@ void Parser::parse() {
         parseVariableList(section);
         break;
       case Section::kSos:
-        error(token, "SOS constraints are not supported by HiGHS",
-              "SOS section");
+        // Backdoor for tests and experiments: SOS sections are rejected as
+        // stock unless mip_experimental_sos_order_branching is on, in which
+        // case the sets are parsed into HighsLp::sos_
+        if (allow_sos_) {
+          while (!atSectionEnd()) parseSOS();
+        } else {
+          error(token, "SOS constraints are not supported by HiGHS",
+                "SOS section");
+        }
         break;
       default: {
         // Section::kEnd
@@ -1246,6 +1259,69 @@ void Parser::parseVariableList(Section section) {
 }
 
 
+// HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: one SOS entry per line,
+//   <name> ':' <S1|S2> '::' { <variable> ':' <weight> }
+// as in the stock filereaderlp SOS section. Members are stable-sorted by
+// weight, so ties keep file order (MPS entries may omit weights and the
+// entry order is the only ordering information).
+// Restriction: a member with a negative lower bound is rejected, because
+// the SOS branch fixes a member with a single upper-bound change.
+void Parser::parseSOS() {
+  Token token = lexer_.next();
+  if (token.kind != TokenKind::kIdentifier && token.kind != TokenKind::kNumber)
+    error(token, "expected an SOS constraint name", "SOS section");
+  HighsLp::HighsSOS sos;
+  sos.name.assign(lexer_.data(token), token.len);
+  token = lexer_.next();
+  if (token.kind != TokenKind::kColon)
+    error(token, "expected `:` after the SOS constraint name", "SOS section");
+  token = lexer_.next();
+  if (equalsIgnoreCase(token, "s1"))
+    sos.type = 1;
+  else if (equalsIgnoreCase(token, "s2"))
+    sos.type = 2;
+  else
+    error(token, "expected `S1` or `S2` as the SOS type", "SOS section");
+  for (int i = 0; i < 2; ++i) {
+    token = lexer_.next();
+    if (token.kind != TokenKind::kColon)
+      error(token, "expected `::` after the SOS type", "SOS section");
+  }
+  std::vector<HighsLp::HighsSOSMember> members;
+  while (lexer_.peek().kind != TokenKind::kEndOfFile &&
+         !lexer_.peek().line_start) {
+    Token var;
+    const HighsInt col = parseVariable("SOS section", var);
+    token = lexer_.next();
+    if (token.kind != TokenKind::kColon)
+      error(token, "expected `:` after an SOS member variable", "SOS section");
+    const double weight = parseNumber("SOS section");
+    if (!std::isfinite(weight))
+      error(token, "SOS weights must be finite", "SOS section");
+    for (const auto& m : members)
+      if (m.col == col)
+        error(var, "a variable can appear at most once in an SOS set",
+              "SOS section");
+    if (lp_.col_lower_[col] < 0)
+      error(var,
+            "the SOS member " + describe(var) +
+                " has a negative lower bound",
+            "SOS section (HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING fixes a member with a "
+            "single upper-bound change, so negative lower bounds are not "
+            "supported)");
+    members.push_back({col, weight});
+  }
+  if (members.size() < 2)
+    error(token, "an SOS set needs at least two members", "SOS section");
+  std::stable_sort(members.begin(), members.end(),
+                   [](const HighsLp::HighsSOSMember& a,
+                      const HighsLp::HighsSOSMember& b) {
+                     return a.weight < b.weight;
+                   });
+  sos.members = std::move(members);
+  lp_.sos_.push_back(std::move(sos));
+}
+
 void Parser::finish(const HighsLogOptions& log_options) {
   for (const HighsInt col : binary_cols_)
     if (lp_.col_upper_[col] == kHighsInf) lp_.col_upper_[col] = 1;
@@ -1297,10 +1373,11 @@ void Parser::finish(const HighsLogOptions& log_options) {
 }  // namespace lp_reader
 
 FilereaderRetcode readLpFile(const HighsLogOptions& log_options,
-                             const std::string& filename, HighsModel& model) {
+                             const std::string& filename, HighsModel& model,
+                             bool allow_sos) {
   std::unique_ptr<std::istream> file = lp_reader::openFile(filename);
   if (file->fail()) return FilereaderRetcode::kFileNotFound;
-  lp_reader::Parser parser(*file, model);
+  lp_reader::Parser parser(*file, model, allow_sos);
   try {
     parser.parse();
   } catch (const lp_reader::ParseError& e) {
