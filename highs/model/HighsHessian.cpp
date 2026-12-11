@@ -315,6 +315,7 @@ void HighsHessian::alphaProductPlusY(const double alpha,
 double HighsHessian::objectiveValue(const std::vector<double>& solution) const {
   double objective_function_value = 0;
   HighsInt dim = this->dim();
+  if (dim == 0) return objective_function_value;
   std::vector<double> q_solution(dim, 0);
   this->product(solution, q_solution);
   for (HighsInt iCol = 0; iCol < dim; iCol++)
@@ -327,6 +328,7 @@ HighsCDouble HighsHessian::objectiveValueQuad(
     const std::vector<double>& solution) const {
   HighsCDouble objective_function_value = HighsCDouble(0);
   HighsInt dim = this->dim();
+  if (dim == 0) return objective_function_value;
   if (this->isOracle()) {
     // Have to do this by hand, since there's no HighsCDouble product
     // with an oracle
