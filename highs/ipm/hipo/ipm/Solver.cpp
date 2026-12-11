@@ -1802,7 +1802,7 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   const HighsLp& lp = *model_.lpOrig();
   HighsModelStatus model_status = HighsModelStatus::kOptimal;
   HighsSolution highs_solution;
-  const bool allow_logging = true;//logger_.debug(2);
+  const bool allow_logging = logger_.debug(2);
 
   getHipoNonVertexSolution(Hoptions_, lp, model_.n_orig(), model_.m_orig(),
                            model_.rhsOrig(), model_.constraintsOrig(), *this,
@@ -1811,24 +1811,9 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   bool success = false;
 
   if (model_.qp()) {
-    // HiGHS QP check does not check the optimality gap
-    if (it_->pdgap < options_.optimality_tol) {
-      // The new KKT check will accommodate QPs, so fix the following in due course
-      /*
-      std::vector<double> gradient;
-      model_.QOrig()->product(highs_solution.col_value, gradient);
-      for (Int i = 0; i < lp.num_col_; ++i) gradient[i] += lp.col_cost_[i];
-
-      getKktFailures(Hoptions_, true, lp, gradient, highs_solution, highs_info);
-
-      success = highs_info.num_primal_infeasibilities == 0 &&
-                highs_info.num_dual_infeasibilities <= 0 &&
-                highs_info.num_semi_infeasibilities <= 0;
-      */
-      const HighsHessian& hessian = *model_.QOrig();
-      success = control_.kktCheck()->ok(model_status, lp, hessian, highs_solution, "During HiPO solve", kKktMaxAllowedRelativeViolation, allow_logging);
-    }
-
+    const HighsHessian& hessian = *model_.QOrig();
+    success = control_.kktCheck()->ok(model_status, lp, hessian, highs_solution,
+				      "During HiPO solve", kKktMaxAllowedRelativeViolation, allow_logging);
   } else {
     const double max_violation = stagnation ? kKktStagnationRelativeViolation
                                             : kKktMaxAllowedRelativeViolation;
