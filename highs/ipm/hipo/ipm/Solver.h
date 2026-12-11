@@ -83,14 +83,6 @@ class Solver {
   // columns whose primal regularisation was increased by the short-step guard
   std::vector<Int> guard_cols_;
 
-  // smallest dinf / mu and pinf / mu since the last reg+; negative until
-  // measured
-  double ref_dinf_mu_ = -1.0;
-  double ref_pinf_mu_ = -1.0;
-
-  // dinf lags mu at the current iteration, see sigmaInfeasLag
-  bool dual_infeas_lag_ = false;
-
  public:
   // ===================================================================================
   // Load an LP or QP:
@@ -313,21 +305,6 @@ class Solver {
   void sigmaAffine();
   void sigmaCorrectors();
   double sigmaFromStepsizes() const;
-
-  // A step leaves Rp * dx in the dual residual (Rd * dy in the primal one), so
-  // with raised regularisation dinf (pinf) can stall while mu keeps falling.
-  // The ipm then converges to a complementary but infeasible point, where
-  // reg- comes too late to help. Sigma is kept at least kInfeasLagSigmaMin,
-  // to buy time for reg-, if:
-  // - the regularisation is raised and the infeasibility is above tolerance;
-  // - Rp * dx (Rd * dy) is at least kInfeasLagRegShare of the infeasibility,
-  //   so the regularisation causes it and a larger mu can help;
-  // - dinf / mu (pinf / mu) grew more than kInfeasLagRatio over its smallest
-  //   value since the last reg+, so mu is outrunning the infeasibility;
-  // - the last iteration had no I or W, so the direction can be trusted.
-  // On the dual side, the lag is also reported to recovery, which then
-  // proposes reg- without waiting for clean iterations. Return the floor, or 0.
-  double sigmaInfeasLag();
 
   // ===================================================================================
   // Compute the residuals for the computation of multiple centrality

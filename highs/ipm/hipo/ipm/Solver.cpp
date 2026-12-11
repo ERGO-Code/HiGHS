@@ -147,9 +147,6 @@ void Solver::reset() {
   recovery_ = Recovery{};
   centring_ = Centring{};
   guard_cols_.clear();
-  ref_dinf_mu_ = -1.0;
-  ref_pinf_mu_ = -1.0;
-  dual_infeas_lag_ = false;
   prev_point_valid_ = false;
 
   LS_.reset();
@@ -864,7 +861,6 @@ void Solver::stepSizes() {
 void Solver::makeStep() {
   Clock clock;
   stepSizes();
-  it_->regInfeas();
   it_->makeStep(alpha_primal_, alpha_dual_);
   it_->residual1234();
   it_->computeMu();
@@ -1105,57 +1101,14 @@ void Solver::sigmaAffine() {
       std::min(alpha_primal_, alpha_dual_) < kSigmaAffineSmallStep;
   sigma_ = small_steps ? sigmaFromStepsizes() : kSigmaAffine;
   sigma_ = centring_.apply(sigma_);
-  sigma_ = std::max(sigma_, sigmaInfeasLag());
 
   it_->history.back().sigma_aff = sigma_;
 }
 
 void Solver::sigmaCorrectors() {
   sigma_ = centring_.apply(sigmaFromStepsizes());
-  const double floor = sigmaInfeasLag();
-  if (floor > sigma_) {
-    sigma_ = floor;
-    std::stringstream log_stream;
-    log_stream << "Infeasibility lags mu, sigma at least " << sci(floor, 0, 1)
-               << "\n";
-    it_->history.back().messages += log_stream.str();
-  }
 
   it_->history.back().sigma = sigma_;
-}
-
-double Solver::sigmaInfeasLag() {
-  const double mu = it_->mu;
-  if (!(mu > 0.0)) return 0.0;
-
-  // the reference is the smallest ratio since reg+, so that the iterate that
-  // caused reg+ does not set it
-  const double dinf_mu = it_->dinf / mu;
-  const double pinf_mu = it_->pinf / mu;
-  if (ref_dinf_mu_ < 0.0 || dinf_mu < ref_dinf_mu_) ref_dinf_mu_ = dinf_mu;
-  if (ref_pinf_mu_ < 0.0 || pinf_mu < ref_pinf_mu_) ref_pinf_mu_ = pinf_mu;
-
-  dual_infeas_lag_ = false;
-
-  // with I or W at the last iteration, the direction and so Rp * dx and
-  // Rd * dy are unreliable
-  const std::vector<IterationRecord>& records = it_->history.records;
-  if (records.size() >= 2 &&
-      records[records.size() - 2].report.numericalTrouble())
-    return 0.0;
-
-  // the regularisation must account for the infeasibility, otherwise a larger
-  // mu does not help
-  const double tol = options_.feasibility_tol;
-  const bool dual_lag = controls_.reg_p_scale > 1.0 && it_->dinf > tol &&
-                        it_->dinf_reg >= kInfeasLagRegShare * it_->dinf &&
-                        dinf_mu > kInfeasLagRatio * ref_dinf_mu_;
-  const bool primal_lag = controls_.reg_d_scale > 1.0 && it_->pinf > tol &&
-                          it_->pinf_reg >= kInfeasLagRegShare * it_->pinf &&
-                          pinf_mu > kInfeasLagRatio * ref_pinf_mu_;
-
-  dual_infeas_lag_ = dual_lag;
-  return dual_lag || primal_lag ? kInfeasLagSigmaMin : 0.0;
 }
 
 double Solver::sigmaFromStepsizes() const {
@@ -1409,7 +1362,6 @@ void Solver::runDiagnostics() {
   IterationRecord& record = it_->history.back();
   record.report = IterationReport{};
   record.report.iter = iter_;
-  record.report.dual_infeas_lag = dual_infeas_lag_;
 
   std::stringstream log_stream;
   if (iter_ > 0) {
@@ -1523,12 +1475,6 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
 
     case RecoveryAction::kNone:
       return false;
-  }
-
-  // the infeasibility lag is measured from the last reg+
-  if (record.action == RecoveryAction::kIncreaseReg) {
-    ref_dinf_mu_ = -1.0;
-    ref_pinf_mu_ = -1.0;
   }
 
   if (record.reset_to_best) {

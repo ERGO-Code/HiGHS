@@ -54,11 +54,6 @@ struct Iterate {
 
   double infeas_drop = 0.0;
 
-  // Rd * dy and Rp * dx of the last direction, measured as pinf and dinf: the
-  // residuals that the regularisation leaves after a full step
-  double pinf_reg = 0.0;
-  double dinf_reg = 0.0;
-
   // detectors of numerical trouble, lack of progress and divergence
   Diagnostics diagnostics;
 
@@ -126,7 +121,6 @@ struct Iterate {
   void dualInfeas();
   void primalInfeasUnscaled();
   void dualInfeasUnscaled();
-  void regInfeas();
   double infeasAfterDropping() const;
 
   // complementarity products

@@ -120,12 +120,10 @@ Recovery::ProposedAction Recovery::proposeAction(
   }
 
   // 5: regularisation was increased and iterations have been clean for some
-  // time, or dinf lags mu because of the primal regularisation, so decrease
-  // regularisation, only if reg-undo can still revert it
+  // time, so decrease regularisation, only if reg-undo can still revert it
   if (action == RecoveryAction::kNone &&
       timesProposed(RecoveryAction::kIncreaseReg) > 0 &&
-      (streak_of_clean_iter >= kCleanIterBeforeRegDecrease ||
-       (report.dual_infeas_lag && !report.numericalTrouble()))) {
+      streak_of_clean_iter >= kCleanIterBeforeRegDecrease) {
     if (available(RecoveryAction::kDecreaseReg, capabilities) &&
         available(RecoveryAction::kUndoDecreaseReg, capabilities))
       action = RecoveryAction::kDecreaseReg;

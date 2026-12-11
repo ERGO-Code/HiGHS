@@ -33,8 +33,7 @@ enum class RecoveryAction {
 //   reg+      x kRegIncreaseFactor, Rp and Rd, at most kMaxRegChanges times
 //               1 -> 1e2 -> 1e4
 //   reg-      / kRegDecreaseFactor, Rp only, after kCleanIterBeforeRegDecrease
-//             clean iterations or while dinf lags mu, while a reg-undo is
-//             left; stops at 1
+//             clean iterations, while a reg-undo is left; stops at 1
 //               1e4 -> 1e3 -> 1e2 -> 1e1 -> 1
 //   reg-undo  x kRegDecreaseFactor, Rp only, if I or W, or no step of at least
 //             kRegUndoAlpha, follows a reg-; at most kMaxRegUndos times
@@ -100,9 +99,8 @@ struct Recovery {
   //     tried before stop;
   //  4. I or W without stagnation: drop only, since changing the regularisation
   //     can stop an ipm that is still progressing;
-  //  5. After reg+, enough clean iterations, or dinf lagging mu (see
-  //     Solver::sigmaInfeasLag): reg-, while a reg-undo is still available to
-  //     protect it.
+  //  5. Enough clean iterations after reg+: reg-, while a reg-undo is still
+  //     available to protect it.
   //  6. A: lreg-.
   // F is not acted upon here: Solver::shortStepGuard deals with nearly free
   // columns when they block the step.
