@@ -103,10 +103,12 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 
   # on 32-bit x86, GCC and Clang use the x87 unit with 80-bit intermediate
   # results by default. SSE2 gives double arithmetic as on x86-64 (and as
-  # MSVC uses by default for 32-bit x86).
+  # MSVC uses by default for 32-bit x86). Emscripten reports x86 for wasm32,
+  # but em++ rejects -msse2 without -msimd128.
   if (CMAKE_SIZEOF_VOID_P EQUAL 4 AND
       CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86|i[3-6]86|x86_64|AMD64|amd64)$" AND
-      NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" AND
+      NOT EMSCRIPTEN)
     list(APPEND HIGHS_FLOATING_POINT_OPTIONS
          "$<$<COMPILE_LANGUAGE:C,CXX>:-msse2>"
          "$<$<COMPILE_LANGUAGE:C,CXX>:-mfpmath=sse>")
@@ -256,6 +258,13 @@ if (HIPO AND FORTRAN)
 endif()
 if (HIPO AND NOT FAST_BUILD)
   message(ERROR "HIPO is only available with FAST_BUILD=ON.")
+endif()
+# The GPU setup only exists for the FAST_BUILD target. Without it, a HIP
+# build would silently give a CPU-only library and a CUDA build would fail
+# to link.
+if ((CUPDLP_GPU OR HIPDLP_GPU) AND NOT FAST_BUILD)
+  message(FATAL_ERROR
+    "GPU builds (CUPDLP_GPU, HIPDLP_HIP) are only available with FAST_BUILD=ON.")
 endif()
 
 if (CUPDLP_GPU OR HIPDLP_GPU)

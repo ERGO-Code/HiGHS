@@ -133,13 +133,14 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: OpenMathLib/OpenBLAS
-          ref: v0.3.30
+          ref: v0.3.34
           path: pathtoopenblas
 
       - name: Configure openblas
         working-directory: ${{github.workspace}}/pathtoopenblas
         run: |
-          make -j2 DYNAMIC_ARCH=1 NO_AVX512=1 PREFIX=${{github.workspace}}/install-openblas
+          # shared: the default target also runs OpenBLAS's own (flaky) tests
+          make -j2 shared DYNAMIC_ARCH=1 NO_AVX512=1 PREFIX=${{github.workspace}}/install-openblas
           make install DYNAMIC_ARCH=1 NO_AVX512=1 PREFIX=${{github.workspace}}/install-openblas
           ls ${{github.workspace}}/install-openblas
           echo ""

@@ -22,19 +22,12 @@ HighsTransformedLp::HighsTransformedLp(const HighsLpRelaxation& lprelaxation,
 
   HighsInt numTransformedCol = lprelaxation.numCols() + lprelaxation.numRows();
 
-  boundDist.resize(numTransformedCol);
-  simpleLbDist.resize(numTransformedCol);
-  simpleUbDist.resize(numTransformedCol);
-  lbDist.resize(numTransformedCol);
-  ubDist.resize(numTransformedCol);
-  bestVlb.resize(numTransformedCol,
-                 std::make_pair(-1, HighsImplications::VarBound()));
-  bestVub.resize(numTransformedCol,
-                 std::make_pair(-1, HighsImplications::VarBound()));
+  colInfo.resize(numTransformedCol);
   boundTypes.resize(numTransformedCol);
   vectorsum.setDimension(numTransformedCol);
 
   for (HighsInt col : mipsolver.mipdata_->continuous_cols) {
+    ColInfo& info = colInfo[col];
     if (!mipsolver.mipdata_->parallelLockActive())
       mipsolver.mipdata_->implications.cleanupVarbounds(col);
 
@@ -43,26 +36,25 @@ HighsTransformedLp::HighsTransformedLp(const HighsLpRelaxation& lprelaxation,
     if (globaldom_.isFixed(col)) continue;
 
     double bestub = globaldom_.col_upper_[col];
-    simpleUbDist[col] = bestub - lpSolution.col_value[col];
-    if (simpleUbDist[col] <= mipsolver.mipdata_->feastol)
-      simpleUbDist[col] = 0.0;
-    bestVub[col] = implications.getBestVub(col, lpSolution, bestub, globaldom_);
+    info.simpleUbDist = bestub - lpSolution.col_value[col];
+    if (info.simpleUbDist <= mipsolver.mipdata_->feastol)
+      info.simpleUbDist = 0.0;
+    info.vub = implications.getBestVub(col, lpSolution, bestub, globaldom_);
 
     double bestlb = globaldom_.col_lower_[col];
-    simpleLbDist[col] = lpSolution.col_value[col] - bestlb;
-    if (simpleLbDist[col] <= mipsolver.mipdata_->feastol)
-      simpleLbDist[col] = 0.0;
-    bestVlb[col] = implications.getBestVlb(col, lpSolution, bestlb, globaldom_);
+    info.simpleLbDist = lpSolution.col_value[col] - bestlb;
+    if (info.simpleLbDist <= mipsolver.mipdata_->feastol)
+      info.simpleLbDist = 0.0;
+    info.vlb = implications.getBestVlb(col, lpSolution, bestlb, globaldom_);
 
-    lbDist[col] = lpSolution.col_value[col] - bestlb;
-    if (lbDist[col] <= mipsolver.mipdata_->feastol) lbDist[col] = 0.0;
-    ubDist[col] = bestub - lpSolution.col_value[col];
-    if (ubDist[col] <= mipsolver.mipdata_->feastol) ubDist[col] = 0.0;
-
-    boundDist[col] = std::min(lbDist[col], ubDist[col]);
+    info.lbDist = lpSolution.col_value[col] - bestlb;
+    if (info.lbDist <= mipsolver.mipdata_->feastol) info.lbDist = 0.0;
+    info.ubDist = bestub - lpSolution.col_value[col];
+    if (info.ubDist <= mipsolver.mipdata_->feastol) info.ubDist = 0.0;
   }
 
   for (HighsInt col : mipsolver.mipdata_->integral_cols) {
+    ColInfo& info = colInfo[col];
     double bestub = globaldom_.col_upper_[col];
     double bestlb = globaldom_.col_lower_[col];
 
@@ -70,38 +62,35 @@ HighsTransformedLp::HighsTransformedLp(const HighsLpRelaxation& lprelaxation,
       mipsolver.mipdata_->implications.cleanupVarbounds(col);
 
     if (globaldom_.infeasible()) return;
-    simpleUbDist[col] = bestub - lpSolution.col_value[col];
-    if (simpleUbDist[col] <= mipsolver.mipdata_->feastol)
-      simpleUbDist[col] = 0.0;
+    info.simpleUbDist = bestub - lpSolution.col_value[col];
+    if (info.simpleUbDist <= mipsolver.mipdata_->feastol)
+      info.simpleUbDist = 0.0;
 
-    simpleLbDist[col] = lpSolution.col_value[col] - bestlb;
-    if (simpleLbDist[col] <= mipsolver.mipdata_->feastol)
-      simpleLbDist[col] = 0.0;
-    double simpleBndDist = std::min(simpleLbDist[col], simpleUbDist[col]);
+    info.simpleLbDist = lpSolution.col_value[col] - bestlb;
+    if (info.simpleLbDist <= mipsolver.mipdata_->feastol)
+      info.simpleLbDist = 0.0;
+    double simpleBndDist = std::min(info.simpleLbDist, info.simpleUbDist);
     if (simpleBndDist > 0 &&
         std::fabs(HighsIntegers::nearestInteger(lpSolution.col_value[col]) -
                   lpSolution.col_value[col]) < mipsolver.mipdata_->feastol) {
-      bestVub[col] = mipsolver.mipdata_->implications.getBestVub(
+      info.vub = mipsolver.mipdata_->implications.getBestVub(
           col, lpSolution, bestub, globaldom_);
-      bestVlb[col] = mipsolver.mipdata_->implications.getBestVlb(
+      info.vlb = mipsolver.mipdata_->implications.getBestVlb(
           col, lpSolution, bestlb, globaldom_);
 
-      lbDist[col] = lpSolution.col_value[col] - bestlb;
-      if (lbDist[col] <= mipsolver.mipdata_->feastol) lbDist[col] = 0.0;
-      ubDist[col] = bestub - lpSolution.col_value[col];
-      if (ubDist[col] <= mipsolver.mipdata_->feastol) ubDist[col] = 0.0;
-      boundDist[col] = std::min(lbDist[col], ubDist[col]);
-      if (boundDist[col] > simpleBndDist + mipsolver.mipdata_->feastol) {
-        lbDist[col] = simpleLbDist[col];
-        ubDist[col] = simpleUbDist[col];
-        boundDist[col] = simpleBndDist;
-        bestVub[col].first = -1;
-        bestVlb[col].first = -1;
+      info.lbDist = lpSolution.col_value[col] - bestlb;
+      if (info.lbDist <= mipsolver.mipdata_->feastol) info.lbDist = 0.0;
+      info.ubDist = bestub - lpSolution.col_value[col];
+      if (info.ubDist <= mipsolver.mipdata_->feastol) info.ubDist = 0.0;
+      if (info.boundDist() > simpleBndDist + mipsolver.mipdata_->feastol) {
+        info.lbDist = info.simpleLbDist;
+        info.ubDist = info.simpleUbDist;
+        info.vub.col = -1;
+        info.vlb.col = -1;
       }
     } else {
-      lbDist[col] = simpleLbDist[col];
-      ubDist[col] = simpleUbDist[col];
-      boundDist[col] = simpleBndDist;
+      info.lbDist = info.simpleLbDist;
+      info.ubDist = info.simpleUbDist;
     }
   }
 
@@ -110,40 +99,39 @@ HighsTransformedLp::HighsTransformedLp(const HighsLpRelaxation& lprelaxation,
   HighsInt indexOffset = mipsolver.numCol();
   for (HighsInt row = 0; row != numLpRow; ++row) {
     HighsInt slackIndex = indexOffset + row;
+    ColInfo& info = colInfo[slackIndex];
     double bestub = lprelaxation.slackUpper(row, globaldom_);
     double bestlb = lprelaxation.slackLower(row, globaldom_);
 
     if (bestlb == bestub) continue;
 
-    lbDist[slackIndex] = lpSolution.row_value[row] - bestlb;
-    if (lbDist[slackIndex] <= mipsolver.mipdata_->feastol)
-      lbDist[slackIndex] = 0.0;
-    simpleLbDist[slackIndex] = lbDist[slackIndex];
+    info.lbDist = lpSolution.row_value[row] - bestlb;
+    if (info.lbDist <= mipsolver.mipdata_->feastol) info.lbDist = 0.0;
+    info.simpleLbDist = info.lbDist;
 
-    ubDist[slackIndex] = bestub - lpSolution.row_value[row];
-    if (ubDist[slackIndex] <= mipsolver.mipdata_->feastol)
-      ubDist[slackIndex] = 0.0;
-    simpleUbDist[slackIndex] = ubDist[slackIndex];
-
-    boundDist[slackIndex] = std::min(lbDist[slackIndex], ubDist[slackIndex]);
+    info.ubDist = bestub - lpSolution.row_value[row];
+    if (info.ubDist <= mipsolver.mipdata_->feastol) info.ubDist = 0.0;
+    info.simpleUbDist = info.ubDist;
   }
 }
 
-bool HighsTransformedLp::transform(std::vector<double>& vals,
-                                   std::vector<double>& upper,
-                                   std::vector<double>& solval,
-                                   std::vector<HighsInt>& inds, double& rhs,
+bool HighsTransformedLp::transform(const std::vector<HighsInt>& inds,
+                                   const std::vector<double>& vals,
+                                   HighsCDouble rhs,
+                                   TransformedRow& transformedRow,
                                    bool& integersPositive, bool preferVbds,
                                    bool enforceSameBds) {
   // vector sum should be empty
   assert(vectorsum.getNonzeros().empty());
 
-  HighsCDouble tmpRhs = rhs;
-
   const HighsMipSolver& mip = lprelaxation.getMipSolver();
   const HighsInt slackOffset = lprelaxation.numCols();
 
-  HighsInt numNz = inds.size();
+  // the entries of the row that are kept are copied into the transformed row
+  std::vector<TransformedVar>& vars = transformedRow.vars;
+  vars.clear();
+  vars.reserve(inds.size());
+  HighsCDouble tmpRhs = rhs;
 
   auto getLb = [&](HighsInt col) {
     return (col < slackOffset
@@ -157,24 +145,16 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
                 : lprelaxation.slackUpper(col - slackOffset, globaldom_));
   };
 
-  auto remove = [&](HighsInt position) {
-    numNz--;
-    inds[position] = inds[numNz];
-    vals[position] = vals[numNz];
-    inds[numNz] = 0;
-    vals[numNz] = 0;
-  };
-
-  HighsInt i = 0;
-  while (i < numNz) {
+  for (HighsInt i = 0; i < static_cast<HighsInt>(inds.size()); i++) {
     HighsInt col = inds[i];
+    double val = vals[i];
+    ColInfo& info = colInfo[col];
 
     double lb = getLb(col);
     double ub = getUb(col);
 
     if (ub - lb < mip.options_mip_->small_matrix_value) {
-      tmpRhs -= std::min(lb, ub) * vals[i];
-      remove(i);
+      tmpRhs -= static_cast<HighsCDouble>(std::min(lb, ub)) * val;
       continue;
     }
 
@@ -185,41 +165,37 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
 
     // the code below uses the difference between the column upper and lower
     // bounds as the upper bound for the slack from the variable upper bound
-    // constraint (upper[j] = ub - lb) and thus assumes that the variable upper
+    // constraint (var.upper = ub - lb) and thus assumes that the variable upper
     // bound constraints are tight. this assumption may not be satisfied when
     // new bound changes were derived during cut generation and, therefore, we
     // tighten the best variable upper bound.
-    if (bestVub[col].first != -1 &&
-        bestVub[col].second.maxValue() > ub + mip.mipdata_->feastol) {
+    if (info.vub.col != -1 &&
+        info.vub.bound.maxValue() > ub + mip.mipdata_->feastol) {
       bool redundant = false;
       bool infeasible = false;
-      mip.mipdata_->implications.cleanupVub(col, bestVub[col].first,
-                                            bestVub[col].second, ub, redundant,
-                                            infeasible, false);
+      mip.mipdata_->implications.cleanupVub(col, info.vub.col, info.vub.bound,
+                                            ub, redundant, infeasible, false);
       if (redundant) {
-        bestVub[col].first = -1;
-        ubDist[col] = simpleUbDist[col];
-        boundDist[col] = std::min(lbDist[col], ubDist[col]);
+        info.vub.col = -1;
+        info.ubDist = info.simpleUbDist;
       }
     }
 
     // the code below uses the difference between the column upper and lower
     // bounds as the upper bound for the slack from the variable lower bound
-    // constraint (upper[j] = ub - lb) and thus assumes that the variable lower
+    // constraint (var.upper = ub - lb) and thus assumes that the variable lower
     // bound constraints are tight. this assumption may not be satisfied when
     // new bound changes were derived during cut generation and, therefore, we
     // tighten the best variable lower bound.
-    if (bestVlb[col].first != -1 &&
-        bestVlb[col].second.minValue() < lb - mip.mipdata_->feastol) {
+    if (info.vlb.col != -1 &&
+        info.vlb.bound.minValue() < lb - mip.mipdata_->feastol) {
       bool redundant = false;
       bool infeasible = false;
-      mip.mipdata_->implications.cleanupVlb(col, bestVlb[col].first,
-                                            bestVlb[col].second, lb, redundant,
-                                            infeasible, false);
+      mip.mipdata_->implications.cleanupVlb(col, info.vlb.col, info.vlb.bound,
+                                            lb, redundant, infeasible, false);
       if (redundant) {
-        bestVlb[col].first = -1;
-        lbDist[col] = simpleLbDist[col];
-        boundDist[col] = std::min(lbDist[col], ubDist[col]);
+        info.vlb.col = -1;
+        info.lbDist = info.simpleLbDist;
       }
     }
 
@@ -239,81 +215,81 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
       // transformations unless they're going to be relaxed out
       // This ensures that a single call to untransform remains valid
       if (lprelaxation.isColIntegral(col) &&
-          (ub - lb <= 1.5 || boundDist[col] != 0.0 || simpleLbDist[col] == 0 ||
-           simpleUbDist[col] == 0)) {
-        i++;
+          (ub - lb <= 1.5 || info.boundDist() != 0.0 ||
+           info.simpleLbDist == 0 || info.simpleUbDist == 0)) {
+        vars.emplace_back(col, val);
         continue;
       }
       if (oldBoundType == BoundType::kSimpleLb ||
           oldBoundType == BoundType::kSimpleUb) {
-        if (lbDist[col] < ubDist[col] && vals[i] > 0) {
+        if (info.lbDist < info.ubDist && val > 0) {
           boundTypes[col] = BoundType::kSimpleLb;
-        } else if (ubDist[col] < lbDist[col] && vals[i] < 0) {
+        } else if (info.ubDist < info.lbDist && val < 0) {
           boundTypes[col] = BoundType::kSimpleUb;
         }
       }
     } else if (lprelaxation.isColIntegral(col)) {
-      if (ub - lb <= 1.5 || boundDist[col] != 0.0 || simpleLbDist[col] == 0 ||
-          simpleUbDist[col] == 0) {
+      if (ub - lb <= 1.5 || info.boundDist() != 0.0 || info.simpleLbDist == 0 ||
+          info.simpleUbDist == 0) {
         // since we skip the handling of variable bound constraints for all
         // binary and some general-integer variables here, the bound type used
         // should be a simple lower or upper bound
-        if (simpleLbDist[col] < simpleUbDist[col] - mip.mipdata_->feastol) {
+        if (info.simpleLbDist < info.simpleUbDist - mip.mipdata_->feastol) {
           boundTypes[col] = BoundType::kSimpleLb;
-        } else if (simpleUbDist[col] <
-                   simpleLbDist[col] - mip.mipdata_->feastol) {
+        } else if (info.simpleUbDist <
+                   info.simpleLbDist - mip.mipdata_->feastol) {
           boundTypes[col] = BoundType::kSimpleUb;
-        } else if (vals[i] > 0) {
+        } else if (val > 0) {
           boundTypes[col] = BoundType::kSimpleLb;
         } else {
           boundTypes[col] = BoundType::kSimpleUb;
         }
-        i++;
+        vars.emplace_back(col, val);
         continue;
       }
-      if (bestVlb[col].first == -1 ||
-          ubDist[col] < lbDist[col] - mip.mipdata_->feastol) {
-        assert(bestVub[col].first != -1);
+      if (info.vlb.col == -1 ||
+          info.ubDist < info.lbDist - mip.mipdata_->feastol) {
+        assert(info.vub.col != -1);
         boundTypes[col] = BoundType::kVariableUb;
-      } else if (bestVub[col].first == -1 ||
-                 lbDist[col] < ubDist[col] - mip.mipdata_->feastol) {
-        assert(bestVlb[col].first != -1);
+      } else if (info.vub.col == -1 ||
+                 info.lbDist < info.ubDist - mip.mipdata_->feastol) {
+        assert(info.vlb.col != -1);
         boundTypes[col] = BoundType::kVariableLb;
-      } else if (vals[i] > 0) {
-        assert(bestVub[col].first != -1);
+      } else if (val > 0) {
+        assert(info.vub.col != -1);
         boundTypes[col] = BoundType::kVariableUb;
       } else {
-        assert(bestVlb[col].first != -1);
+        assert(info.vlb.col != -1);
         boundTypes[col] = BoundType::kVariableLb;
       }
     } else {
-      if (lbDist[col] < ubDist[col] - mip.mipdata_->feastol) {
-        if (bestVlb[col].first == -1)
+      if (info.lbDist < info.ubDist - mip.mipdata_->feastol) {
+        if (info.vlb.col == -1)
           boundTypes[col] = BoundType::kSimpleLb;
-        else if (preferVbds || vals[i] > 0 ||
-                 simpleLbDist[col] > lbDist[col] + mip.mipdata_->feastol)
+        else if (preferVbds || val > 0 ||
+                 info.simpleLbDist > info.lbDist + mip.mipdata_->feastol)
           boundTypes[col] = BoundType::kVariableLb;
         else
           boundTypes[col] = BoundType::kSimpleLb;
-      } else if (ubDist[col] < lbDist[col] - mip.mipdata_->feastol) {
-        if (bestVub[col].first == -1)
+      } else if (info.ubDist < info.lbDist - mip.mipdata_->feastol) {
+        if (info.vub.col == -1)
           boundTypes[col] = BoundType::kSimpleUb;
-        else if (preferVbds || vals[i] < 0 ||
-                 simpleUbDist[col] > ubDist[col] + mip.mipdata_->feastol)
+        else if (preferVbds || val < 0 ||
+                 info.simpleUbDist > info.ubDist + mip.mipdata_->feastol)
           boundTypes[col] = BoundType::kVariableUb;
         else
           boundTypes[col] = BoundType::kSimpleUb;
-      } else if (vals[i] > 0) {
-        if (bestVlb[col].first != -1)
+      } else if (val > 0) {
+        if (info.vlb.col != -1)
           boundTypes[col] = BoundType::kVariableLb;
-        else if (preferVbds && bestVub[col].first != -1)
+        else if (preferVbds && info.vub.col != -1)
           boundTypes[col] = BoundType::kVariableUb;
         else
           boundTypes[col] = BoundType::kSimpleLb;
       } else {
-        if (bestVub[col].first != -1)
+        if (info.vub.col != -1)
           boundTypes[col] = BoundType::kVariableUb;
-        else if (preferVbds && bestVlb[col].first != -1)
+        else if (preferVbds && info.vlb.col != -1)
           boundTypes[col] = BoundType::kVariableLb;
         else
           boundTypes[col] = BoundType::kSimpleUb;
@@ -322,39 +298,37 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
 
     switch (boundTypes[col]) {
       case BoundType::kSimpleLb:
-        if (vals[i] > 0) {
+        if (val > 0) {
           // relax away using lower bound
-          tmpRhs -= lb * vals[i];
+          tmpRhs -= static_cast<HighsCDouble>(lb) * val;
           boundTypes[col] = oldBoundType;
-          remove(i);
           continue;
         }
         break;
       case BoundType::kSimpleUb:
-        if (vals[i] < 0) {
+        if (val < 0) {
           // relax away using upper bound
-          tmpRhs -= ub * vals[i];
+          tmpRhs -= static_cast<HighsCDouble>(ub) * val;
           boundTypes[col] = oldBoundType;
-          remove(i);
           continue;
         }
         break;
       case BoundType::kVariableLb:
-        tmpRhs -= bestVlb[col].second.constant * vals[i];
-        vectorsum.add(bestVlb[col].first, vals[i] * bestVlb[col].second.coef);
-        if (vals[i] > 0) {
+        tmpRhs -= static_cast<HighsCDouble>(info.vlb.bound.constant) * val;
+        vectorsum.add(info.vlb.col,
+                      static_cast<HighsCDouble>(val) * info.vlb.bound.coef);
+        if (val > 0) {
           boundTypes[col] = oldBoundType;
-          remove(i);
           continue;
         }
         break;
       case BoundType::kVariableUb:
-        tmpRhs -= bestVub[col].second.constant * vals[i];
-        vectorsum.add(bestVub[col].first, vals[i] * bestVub[col].second.coef);
-        vals[i] = -vals[i];
-        if (vals[i] > 0) {
+        tmpRhs -= static_cast<HighsCDouble>(info.vub.bound.constant) * val;
+        vectorsum.add(info.vub.col,
+                      static_cast<HighsCDouble>(val) * info.vub.bound.coef);
+        val = -val;
+        if (val > 0) {
           boundTypes[col] = oldBoundType;
-          remove(i);
           continue;
         }
         break;
@@ -363,13 +337,14 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
         vectorsum.clear();
         return false;
     }
-    // move to next element
-    i++;
+    // keep the entry
+    vars.emplace_back(col, val);
   }
+  HighsInt numNz = static_cast<HighsInt>(vars.size());
 
   if (!vectorsum.getNonzeros().empty()) {
     for (HighsInt i = 0; i != numNz; ++i) {
-      if (vals[i] != 0.0) vectorsum.add(inds[i], vals[i]);
+      if (vars[i].val != 0.0) vectorsum.add(vars[i].col, vars[i].val);
     }
 
     double maxError = 0.0;
@@ -385,20 +360,23 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
       return false;
     }
 
-    inds = vectorsum.getNonzeros();
-    numNz = inds.size();
+    const std::vector<HighsInt>& nonzeros = vectorsum.getNonzeros();
+    numNz = static_cast<HighsInt>(nonzeros.size());
 
-    vals.resize(numNz);
-    for (HighsInt j = 0; j != numNz; ++j) vals[j] = vectorsum.getValue(inds[j]);
+    vars.resize(numNz);
+    for (HighsInt j = 0; j != numNz; ++j) {
+      vars[j].col = nonzeros[j];
+      vars[j].val = vectorsum.getValue(nonzeros[j]);
+    }
 
     vectorsum.clear();
   } else {
-    vals.resize(numNz);
-    inds.resize(numNz);
+    vars.resize(numNz);
   }
 
-  for (HighsInt j = 0; j != numNz; ++j) {
-    HighsInt col = inds[j];
+  for (TransformedVar& var : vars) {
+    HighsInt col = var.col;
+    ColInfo& info = colInfo[col];
 
     if (enforceSameBds && boundTypes[col] != BoundType::kUnused) continue;
 
@@ -424,51 +402,49 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
     // finite; otherwise, complement integers with closest bound.
     // take into account 'integersPositive' provided by caller.
     if (integersPositive) {
-      if ((lb != -kHighsInf && vals[j] > 0) || ub == kHighsInf)
+      if ((lb != -kHighsInf && var.val > 0) || ub == kHighsInf)
         boundTypes[col] = BoundType::kSimpleLb;
       else
         boundTypes[col] = BoundType::kSimpleUb;
     } else {
-      if (lbDist[col] < ubDist[col])
+      if (info.lbDist < info.ubDist)
         boundTypes[col] = BoundType::kSimpleLb;
       else
         boundTypes[col] = BoundType::kSimpleUb;
     }
   }
 
-  upper.resize(numNz);
-  solval.resize(numNz);
-
-  for (HighsInt j = 0; j != numNz; ++j) {
-    HighsInt col = inds[j];
+  for (TransformedVar& var : vars) {
+    HighsInt col = var.col;
+    ColInfo& info = colInfo[col];
 
     double lb = getLb(col);
     double ub = getUb(col);
 
-    upper[j] = ub - lb;
+    var.upper = ub - lb;
 
     switch (boundTypes[col]) {
       case BoundType::kSimpleLb: {
         // shift (lower bound)
         assert(lb != -kHighsInf);
-        tmpRhs -= lb * vals[j];
-        solval[j] = lbDist[col];
+        tmpRhs -= static_cast<HighsCDouble>(lb) * var.val;
+        var.solval = info.lbDist;
         break;
       }
       case BoundType::kSimpleUb: {
         // complement (upper bound)
         assert(ub != kHighsInf);
-        tmpRhs -= ub * vals[j];
-        vals[j] = -vals[j];
-        solval[j] = ubDist[col];
+        tmpRhs -= static_cast<HighsCDouble>(ub) * var.val;
+        var.val = -var.val;
+        var.solval = info.ubDist;
         break;
       }
       case BoundType::kVariableLb: {
-        solval[j] = lbDist[col];
+        var.solval = info.lbDist;
         break;
       }
       case BoundType::kVariableUb: {
-        solval[j] = ubDist[col];
+        var.solval = info.ubDist;
         break;
       }
       case BoundType::kUnused: {
@@ -477,22 +453,25 @@ bool HighsTransformedLp::transform(std::vector<double>& vals,
       }
     }
 
+    var.flippedSolval = var.upper - var.solval;
+    var.complemented = false;
+    var.integral = lprelaxation.isColIntegral(col);
+
     // check if all integer-constrained variables have positive coefficients
-    if (lprelaxation.isColIntegral(col))
-      integersPositive = integersPositive && vals[j] > 0;
+    if (var.integral) integersPositive = integersPositive && var.val > 0;
   }
 
-  rhs = double(tmpRhs);
+  transformedRow.rhs = tmpRhs;
 
-  if (numNz == 0 && rhs >= -mip.mipdata_->feastol) return false;
+  if (numNz == 0 && transformedRow.rhs >= -mip.mipdata_->feastol) return false;
 
   return true;
 }
 
-bool HighsTransformedLp::untransform(std::vector<double>& vals,
-                                     std::vector<HighsInt>& inds, double& rhs,
-                                     bool integral) {
-  HighsCDouble tmpRhs = rhs;
+bool HighsTransformedLp::untransform(Row& row, bool integral) {
+  std::vector<double>& vals = row.vals;
+  std::vector<HighsInt>& inds = row.inds;
+  HighsCDouble tmpRhs = row.rhs;
   const HighsMipSolver& mip = lprelaxation.getMipSolver();
   const HighsInt slackOffset = mip.numCol();
 
@@ -501,54 +480,63 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
   for (HighsInt i = 0; i != numNz; ++i) {
     if (vals[i] == 0.0) continue;
     HighsInt col = inds[i];
+    ColInfo& info = colInfo[col];
 
     switch (boundTypes[col]) {
       case BoundType::kVariableLb: {
-        tmpRhs += bestVlb[col].second.constant * vals[i];
-        vectorsum.add(bestVlb[col].first, -vals[i] * bestVlb[col].second.coef);
+        tmpRhs += static_cast<HighsCDouble>(info.vlb.bound.constant) * vals[i];
+        vectorsum.add(info.vlb.col, static_cast<HighsCDouble>(-vals[i]) *
+                                        info.vlb.bound.coef);
         vectorsum.add(col, vals[i]);
         break;
       }
       case BoundType::kVariableUb: {
-        tmpRhs -= bestVub[col].second.constant * vals[i];
-        vectorsum.add(bestVub[col].first, vals[i] * bestVub[col].second.coef);
+        tmpRhs -= static_cast<HighsCDouble>(info.vub.bound.constant) * vals[i];
+        vectorsum.add(info.vub.col,
+                      static_cast<HighsCDouble>(vals[i]) * info.vub.bound.coef);
         vectorsum.add(col, -vals[i]);
         break;
       }
       case BoundType::kSimpleLb: {
         if (col < slackOffset) {
-          tmpRhs += vals[i] * globaldom_.col_lower_[col];
+          tmpRhs +=
+              static_cast<HighsCDouble>(vals[i]) * globaldom_.col_lower_[col];
           vectorsum.add(col, vals[i]);
         } else {
-          HighsInt row = col - slackOffset;
-          tmpRhs += vals[i] * lprelaxation.slackLower(row, globaldom_);
+          HighsInt slackRow = col - slackOffset;
+          tmpRhs += static_cast<HighsCDouble>(vals[i]) *
+                    lprelaxation.slackLower(slackRow, globaldom_);
 
           HighsInt rowlen;
           const HighsInt* rowinds;
           const double* rowvals;
-          lprelaxation.getRow(row, rowlen, rowinds, rowvals);
+          lprelaxation.getRow(slackRow, rowlen, rowinds, rowvals);
 
           for (HighsInt j = 0; j != rowlen; ++j)
-            vectorsum.add(rowinds[j], vals[i] * rowvals[j]);
+            vectorsum.add(rowinds[j],
+                          static_cast<HighsCDouble>(vals[i]) * rowvals[j]);
         }
         break;
       }
       case BoundType::kSimpleUb: {
         if (col < slackOffset) {
-          tmpRhs -= vals[i] * globaldom_.col_upper_[col];
+          tmpRhs -=
+              static_cast<HighsCDouble>(vals[i]) * globaldom_.col_upper_[col];
           vectorsum.add(col, -vals[i]);
         } else {
-          HighsInt row = col - slackOffset;
-          tmpRhs -= vals[i] * lprelaxation.slackUpper(row, globaldom_);
+          HighsInt slackRow = col - slackOffset;
+          tmpRhs -= static_cast<HighsCDouble>(vals[i]) *
+                    lprelaxation.slackUpper(slackRow, globaldom_);
           vals[i] = -vals[i];
 
           HighsInt rowlen;
           const HighsInt* rowinds;
           const double* rowvals;
-          lprelaxation.getRow(row, rowlen, rowinds, rowvals);
+          lprelaxation.getRow(slackRow, rowlen, rowinds, rowvals);
 
           for (HighsInt j = 0; j != rowlen; ++j)
-            vectorsum.add(rowinds[j], vals[i] * rowvals[j]);
+            vectorsum.add(rowinds[j],
+                          static_cast<HighsCDouble>(vals[i]) * rowvals[j]);
         }
         break;
       }
@@ -571,7 +559,7 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
     };
 
     vectorsum.cleanup(IsZero);
-    rhs = std::round(double(tmpRhs));
+    row.rhs = std::round(static_cast<double>(tmpRhs));
   } else {
     bool abort = false;
     auto IsZero = [&](HighsInt col, double val) {
@@ -586,12 +574,14 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
           if (globaldom_.col_lower_[col] == -kHighsInf)
             abort = true;
           else
-            tmpRhs -= val * globaldom_.col_lower_[col];
+            tmpRhs -=
+                static_cast<HighsCDouble>(val) * globaldom_.col_lower_[col];
         } else {
           if (globaldom_.col_upper_[col] == kHighsInf)
             abort = true;
           else
-            tmpRhs -= val * globaldom_.col_upper_[col];
+            tmpRhs -=
+                static_cast<HighsCDouble>(val) * globaldom_.col_upper_[col];
         }
         return true;
       }
@@ -603,7 +593,7 @@ bool HighsTransformedLp::untransform(std::vector<double>& vals,
       vectorsum.clear();
       return false;
     }
-    rhs = double(tmpRhs);
+    row.rhs = tmpRhs;
   }
 
   inds = vectorsum.getNonzeros();
