@@ -502,6 +502,10 @@ struct HighsOptionsStruct {
   // Options for MIP solver
   bool mip_detect_symmetry;
   bool mip_allow_restart;
+  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: parse SOS1/SOS2 sets and solve
+  // them with the experimental order-only branching; off = the stock
+  // "SOS not supported" behaviour
+  bool mip_experimental_sos_order_branching;
   HighsInt mip_max_nodes;
   HighsInt mip_max_stall_nodes;
   HighsInt mip_max_start_nodes;
@@ -680,6 +684,7 @@ struct HighsOptionsStruct {
         icrash_breakpoints(false),
         mip_detect_symmetry(false),
         mip_allow_restart(false),
+        mip_experimental_sos_order_branching(true),
         mip_max_nodes(0),
         mip_max_stall_nodes(0),
         mip_max_start_nodes(0),
@@ -1165,10 +1170,19 @@ class HighsOptions : public HighsOptionsStruct {
                                        advanced, &mip_allow_restart, true);
     records.push_back(record_bool);
 
+    record_bool = new OptionRecordBool(
+        "mip_experimental_sos_order_branching",
+        "Parse SOS1/SOS2 sets and solve them with the experimental order-only "
+        "branching (HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING); off keeps the "
+        "stock SOS rejection",
+        advanced, &mip_experimental_sos_order_branching, true);
+    records.push_back(record_bool);
+
     record_int = new OptionRecordInt("mip_max_nodes",
                                      "MIP solver max number of nodes", advanced,
                                      &mip_max_nodes, 0, kHighsIInf, kHighsIInf);
     records.push_back(record_int);
+
 
     record_int = new OptionRecordInt(
         "mip_max_stall_nodes",

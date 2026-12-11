@@ -15,7 +15,7 @@
 #include "lp_data/HighsLpUtils.h"
 #include "util/HighsMatrixUtils.h"
 
-bool HighsLp::isMip() const {
+bool HighsLp::isIntegral() const {
   size_t integrality_size = this->integrality_.size();
   if (integrality_size) {
     assert(static_cast<HighsInt>(integrality_size) == this->num_col_);
@@ -24,6 +24,10 @@ bool HighsLp::isMip() const {
   }
   return false;
 }
+
+// HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: an LP with SOS sets is a discrete problem and
+// must enter the MIP solver even with zero integer columns
+bool HighsLp::isMip() const { return isIntegral() || hasSos(); }
 
 bool HighsLp::hasInfiniteCost(const double infinite_cost) const {
   for (HighsInt iCol = 0; iCol < this->num_col_; iCol++) {
@@ -209,6 +213,8 @@ void HighsLp::clear() {
 
   this->sense_ = ObjSense::kMinimize;
   this->offset_ = 0;
+
+  this->sos_.clear();
 
   this->model_name_ = "";
   this->origin_name_ = "";

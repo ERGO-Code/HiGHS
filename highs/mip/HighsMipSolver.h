@@ -12,6 +12,7 @@
 #include "lp_data/HighsCallback.h"
 #include "lp_data/HighsOptions.h"
 #include "parallel/HighsParallel.h"
+#include "mip/HighsSOSOrderBranching.h"
 
 struct HighsMipSolverData;
 class HighsCutPool;
@@ -115,6 +116,13 @@ class HighsMipSolver {
     return model_->integrality_[col];
   }
 
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: membership flag per column, so that
+  // HighsDomain::removeContinuousChangedCols keeps SOS members' bound
+  // changes: an SOS branch fixes continuous columns, which would otherwise
+  // never reach the LP relaxation
+  std::vector<char> sos_member_cols_;
+#endif
   bool isColIntegral(const HighsInt col) const {
     return variableType(col) != HighsVarType::kContinuous;
   }
@@ -126,6 +134,13 @@ class HighsMipSolver {
   bool isColContinuous(const HighsInt col) const {
     return variableType(col) == HighsVarType::kContinuous;
   }
+
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+  bool isSOSMember(const HighsInt col) const {
+    return col < static_cast<HighsInt>(sos_member_cols_.size()) &&
+           sos_member_cols_[col] != 0;
+  }
+#endif
 
   HighsMipSolver(HighsCallback& callback, const HighsOptions& options,
                  const HighsLp& lp, const HighsSolution& solution,

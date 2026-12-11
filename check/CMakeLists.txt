@@ -78,6 +78,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestRays.cpp
       TestRunData.cpp
       TestSemiVariables.cpp
+      TestSOSOrderBranching.cpp
       TestSetup.cpp
       TestSolverSelect.cpp
       TestSort.cpp

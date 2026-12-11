@@ -41,6 +41,7 @@ struct HighsCommandLineOptions {
   std::string cmd_write_solution_file = "";
   std::string cmd_write_model_file = "";
   std::string cmd_ranging = "";
+  std::string cmd_mip_experimental_sos_order_branching = "";
 };
 
 void setupCommandLineOptions(CLI::App& app,
@@ -135,6 +136,12 @@ void setupCommandLineOptions(CLI::App& app,
                  "Compute cost, bound, RHS and basic\nsolution ranging:\n"
                  "\"on\"\n"
                  "\"off\" * default");
+
+  app.add_option("--mip_experimental_sos_order_branching",
+                 cmd_options.cmd_mip_experimental_sos_order_branching,
+                 "Set mip_experimental_sos_order_branching option to:\n"
+                 "\"true\" * default\n"
+                 "\"false\"");
 
   // Version.
   app.add_flag("--version,-v", cmd_options.cmd_version, "Print version");
@@ -284,6 +291,16 @@ bool loadOptions(const CLI::App& app, const HighsLogOptions& report_log_options,
     if (setLocalOptionValue(report_log_options, kRangingString,
                             options.log_options, options.records,
                             c.cmd_ranging) != OptionStatus::kOk)
+      return false;
+  }
+
+  // mip_experimental_sos_order_branching option.
+  if (c.cmd_mip_experimental_sos_order_branching != "") {
+    if (setLocalOptionValue(report_log_options,
+                            "mip_experimental_sos_order_branching",
+                            options.log_options, options.records,
+                            c.cmd_mip_experimental_sos_order_branching) !=
+        OptionStatus::kOk)
       return false;
   }
 

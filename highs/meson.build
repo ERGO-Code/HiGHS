@@ -282,6 +282,7 @@ _srcs = [
     'mip/HighsPseudocost.cpp',
     'mip/HighsRedcostFixing.cpp',
     'mip/HighsSearch.cpp',
+    'mip/HighsSOSOrderBranching.cpp',
     'mip/HighsSeparation.cpp',
     'mip/HighsSeparator.cpp',
     'mip/HighsTableauSeparator.cpp',

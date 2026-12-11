@@ -21,6 +21,7 @@
 #include "pdqsort/pdqsort.h"
 #include "util/HighsCDouble.h"
 #include "util/HighsRbTree.h"
+#include "mip/HighsSOSOrderBranching.h"
 
 class HighsCutPool;
 class HighsConflictPool;
@@ -592,7 +593,13 @@ class HighsDomain {
 
   void removeContinuousChangedCols() {
     for (HighsInt i : changedcols_)
-      changedcolsflags_[i] = mipsolver->isColIntegral(i);
+      changedcolsflags_[i] =
+#if HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING
+          // an SOS branch fixes a continuous member to zero: keep it in the
+          // LP flush
+          mipsolver->isSOSMember(i) ||
+#endif
+          mipsolver->isColIntegral(i);
 
     changedcols_.erase(
         std::remove_if(changedcols_.begin(), changedcols_.end(),

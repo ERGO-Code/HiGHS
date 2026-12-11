@@ -50,6 +50,20 @@ class HighsLp {
 
   std::vector<HighsVarType> integrality_;
 
+  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: SOS1/SOS2 sets as first-class model data
+  // (Beale & Tomlin 1969). Members are columns ordered by weight; weights
+  // are ordering metadata only.
+  struct HighsSOSMember {
+    HighsInt col;  // C++11: no NSDMI, this is an aggregate ({col, weight})
+    double weight;
+  };
+  struct HighsSOS {
+    std::string name;
+    HighsInt type = 0;  // 1 = SOS1, 2 = SOS2
+    std::vector<HighsSOSMember> members;  // stable-sorted by (weight, input order)
+  };
+  std::vector<HighsSOS> sos_;
+
   HighsNameHash col_hash_;
   HighsNameHash row_hash_;
 
@@ -68,6 +82,11 @@ class HighsLp {
   bool equalNames(const HighsLp& lp) const;
   bool equalScaling(const HighsLp& lp) const;
   bool isMip() const;
+  // HIGHERS_EXPERIMENTAL_SOS_ORDER_BRANCHING: isMip() now means "needs the MIP solver":
+  // integer columns or SOS sets. isIntegral() is the old isMip() body, for the
+  // call sites that mean "has integer columns".
+  bool isIntegral() const;
+  bool hasSos() const { return !this->sos_.empty(); }
   HighsInt numNz() const { return this->a_matrix_.numNz(); }
   bool isEmpty() const { return this->num_col_ <= 0 && this->num_row_ <= 0; }
   bool hasSemiVariables() const;
