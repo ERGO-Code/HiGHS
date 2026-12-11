@@ -346,6 +346,42 @@ TEST_CASE("test-hipo-ordering-stop", "[highs_hipo]") {
           0);
 }
 
+TEST_CASE("test-hipo-parallel-metis", "[highs_hipo]") {
+  // The METIS ordering is the same in serial and in parallel
+  if (!HighsExternalApi::isAvailable<HighsExtras::metis>()) return;
+
+  // A running scheduler keeps its number of threads, so restart it with 4
+  HighsTaskExecutor::shutdown(true);
+  highs::parallel::initialize_scheduler(4);
+
+  // Lower triangle of a 2D grid, with the diagonal, in CSC format, large
+  // enough for the subgraphs to be ordered in parallel
+  const hipo::Int m = 300;
+  const hipo::Int n = m * m;
+  std::vector<hipo::Int> ptr = {0};
+  std::vector<hipo::Int> rows;
+  for (hipo::Int k = 0; k < n; k++) {
+    rows.push_back(k);
+    if (k % m < m - 1) rows.push_back(k + 1);
+    if (k + m < n) rows.push_back(k + m);
+    ptr.push_back(static_cast<hipo::Int>(rows.size()));
+  }
+  const hipo::Int nz = static_cast<hipo::Int>(rows.size());
+  std::vector<hipo::Int> perm_serial(n);
+  std::vector<hipo::Int> perm_parallel(n);
+
+  hipo::FHsolver FH;
+  FH.setParallelMetis(false);
+  REQUIRE(FH.reorderMetis(n, nz, rows.data(), ptr.data(), perm_serial.data(),
+                          false, 0) == 0);
+  FH.setParallelMetis(true);
+  REQUIRE(FH.reorderMetis(n, nz, rows.data(), ptr.data(), perm_parallel.data(),
+                          false, 0) == 0);
+  REQUIRE(perm_serial == perm_parallel);
+
+  HighsTaskExecutor::shutdown(true);
+}
+
 TEST_CASE("test-hipo-linear-solver", "[highs_hipo]") {
   // problem size
   const HighsInt n = 5;
