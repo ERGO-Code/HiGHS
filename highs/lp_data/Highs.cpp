@@ -4793,10 +4793,8 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       HighsLp& lp = this->model_.lp_;
       this->info_.objective_function_value =
           computeObjectiveValue(lp, this->solution_);
-      const bool is_qp = this->model_.isQp();
-      assert(!is_qp);
       const bool get_residuals = true;
-      getKktFailures(this->options_, is_qp, this->model_.lp_, nullptr,
+      getKktFailures(this->options_, this->model_.lp_, nullptr,
                      this->solution_, this->info_, get_residuals);
       double& max_integrality_violation = this->info_.max_integrality_violation;
       max_integrality_violation = 0;
@@ -4907,10 +4905,8 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
                                             return_status, "callSolveLp");
         // Recover the options
         options_undo.reset();
-        const bool is_qp = this->model_.isQp();
-        assert(!is_qp);
         const bool get_residuals = true;
-        getKktFailures(this->options_, is_qp, this->model_.lp_, nullptr,
+        getKktFailures(this->options_, this->model_.lp_, nullptr,
                        this->solution_, this->info_, get_residuals);
         if (return_status == HighsStatus::kError)
           return returnFromPostsolveError();

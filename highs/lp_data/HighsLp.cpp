@@ -123,7 +123,10 @@ bool HighsLp::equalScaling(const HighsLp& lp) const {
 
 double HighsLp::objectiveValue(const std::vector<double>& solution) const {
   assert((int)solution.size() >= this->num_col_);
-  return double(objectiveValueQuad(solution));
+  double objective_function_value = this->offset_;
+  for (HighsInt iCol = 0; iCol < this->num_col_; iCol++)
+    objective_function_value += this->col_cost_[iCol] * solution[iCol];
+  return objective_function_value;
 }
 
 HighsCDouble HighsLp::objectiveValueQuad(
@@ -132,7 +135,7 @@ HighsCDouble HighsLp::objectiveValueQuad(
   HighsCDouble objective_function_value = this->offset_;
   for (HighsInt iCol = 0; iCol < this->num_col_; iCol++)
     objective_function_value +=
-        static_cast<HighsCDouble>(this->col_cost_[iCol]) * solution[iCol];
+      static_cast<HighsCDouble>(this->col_cost_[iCol]) * static_cast<HighsCDouble>(solution[iCol]);
   return objective_function_value;
 }
 

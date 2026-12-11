@@ -63,7 +63,7 @@ void getQpKktFailures(const HighsOptions& options, const HighsModel& model,
   assert(model.isQp());
   vector<HighsCDouble> hessian_gradient;
   model.hessianProductQuad(solution.col_value, hessian_gradient);
-  getKktFailures(options, model.isQp(), model.lp_, hessian_gradient.data(),
+  getKktFailures(options, model.lp_, hessian_gradient.data(),
                  solution, highs_info);
 }
 
@@ -73,7 +73,7 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       HighsInfo& highs_info,
                       HighsPrimalDualErrors* primal_dual_errors,
                       const bool get_residuals) {
-  getKktFailures(options, false, lp, nullptr, solution, highs_info,
+  getKktFailures(options, lp, nullptr, solution, highs_info,
                  get_residuals);
   if (primal_dual_errors != nullptr) {
     getPrimalDualBasisErrors(options, lp, solution, basis, *primal_dual_errors);
@@ -83,7 +83,7 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
 }
 
 // Inner method
-void getKktFailures(const HighsOptions& options, const bool is_qp,
+void getKktFailures(const HighsOptions& options, 
                     const HighsLp& lp, const HighsCDouble* hessian_gradient,
                     const HighsSolution& solution, HighsInfo& highs_info,
                     const bool get_residuals) {
@@ -501,11 +501,10 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
     //
     // The dual objective for a QP has a -(1/2)x^TQx term, so pass a
     // pointer to the hessian_gradient data if this is necessary
-    const HighsCDouble* hessian_gradient_p = is_qp ? hessian_gradient : nullptr;
     const double primal_objective_value = highs_info.objective_function_value;
     double dual_objective_value;
     bool dual_objective_status = computeDualObjectiveValueQuad(
-        hessian_gradient_p, lp, solution, dual_objective_value);
+        hessian_gradient, lp, solution, dual_objective_value);
     assert(dual_objective_status);
     const double abs_objective_difference =
         std::fabs(primal_objective_value - dual_objective_value);
@@ -555,7 +554,7 @@ void getKktFailures(const HighsOptions& options, const bool is_qp,
                     highs_info.max_dual_residual_error,
                     highs_info.max_relative_dual_residual_error);
     }
-    if (!is_qp && have_dual_solution)
+    if (have_dual_solution)
       highsLogDev(options.log_options, HighsLogType::kInfo,
                   "getKktFailures: objective gap        %8.3g\n",
                   highs_info.primal_dual_objective_error);

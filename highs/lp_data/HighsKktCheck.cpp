@@ -132,7 +132,7 @@ bool HighsKktCheck::kktCheck(
       hessian_objective += HighsCDouble(hessian_gradient[iCol]) * HighsCDouble(solution.col_value[iCol]);
     hessian_objective *= 0.5;
     info.objective_function_value = double(hessian_objective + lp.objectiveValueQuad(solution.col_value));
-    getKktFailures(options, true, lp, hessian_gradient, solution, info, get_residuals);
+    getKktFailures(options, lp, hessian_gradient, solution, info, get_residuals);
   } else {
     info.objective_function_value = double(lp.objectiveValueQuad(solution.col_value));
     getLpKktFailures(options, lp, solution, basis, info, nullptr, get_residuals);

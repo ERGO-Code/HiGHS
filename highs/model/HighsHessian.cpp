@@ -237,6 +237,9 @@ void HighsHessian::product(const std::vector<double>& solution,
                            std::vector<double>& product) const {
   HighsInt dim = this->dim();
   if (dim <= 0) return;
+  // Internally the Hessian will have been completed, so this is just
+  // for incautious external users
+  assert(static_cast<size_t>(dim) == solution.size());
   product.assign(dim, 0);
   if (this->isOracle()) {
     this->oracle_.product(solution, product);
@@ -310,10 +313,10 @@ void HighsHessian::alphaProductPlusY(const double alpha,
 }
 
 double HighsHessian::objectiveValue(const std::vector<double>& solution) const {
+  double objective_function_value = 0;
   HighsInt dim = this->dim();
   std::vector<double> q_solution(dim, 0);
   this->product(solution, q_solution);
-  double objective_function_value = 0;
   for (HighsInt iCol = 0; iCol < dim; iCol++)
     objective_function_value += solution[iCol] * q_solution[iCol];
   objective_function_value *= 0.5;
@@ -322,21 +325,42 @@ double HighsHessian::objectiveValue(const std::vector<double>& solution) const {
 
 HighsCDouble HighsHessian::objectiveValueQuad(
     const std::vector<double>& solution) const {
-  if (this->isOracle()) {
-    assert(111 == 888);
-    return static_cast<HighsCDouble>(this->objectiveValue(solution));
-  }
   HighsCDouble objective_function_value = HighsCDouble(0);
-  for (HighsInt iCol = 0; iCol < this->dim_; iCol++) {
-    HighsInt iEl = this->start_[iCol];
+  HighsInt dim = this->dim();
+  if (this->isOracle()) {
+    // Have to do this by hand, since there's no HighsCDouble product
+    // with an oracle
+    std::vector<HighsInt> col_index(dim);
+    std::vector<double> col_value(dim);
+    HighsInt col_num_entries;
+    for (HighsInt iCol = 0; iCol < dim; iCol++) {
+      HighsCDouble solution_value = HighsCDouble(solution[iCol]);
+      this->oracle_.getPackedColumn(iCol, col_num_entries, col_index.data(), col_value.data());
+      for (HighsInt iX = 0; iX < col_num_entries; iX++) 
+	objective_function_value +=
+	  solution_value *
+	  HighsCDouble(col_value[iX]) *
+	  HighsCDouble(solution[col_index[iX]]);
+    }
+    objective_function_value *= 0.5;
+  } else {
     // Assumes Hessian format is triangular
-    assert(this->index_[iEl] == iCol);
-    objective_function_value +=
-        0.5 * solution[iCol] * this->value_[iEl] * solution[iCol];
-    for (HighsInt iEl = this->start_[iCol] + 1; iEl < this->start_[iCol + 1];
-         iEl++)
+    assert(this->format_ == HessianFormat::kTriangular);
+    for (HighsInt iCol = 0; iCol < dim; iCol++) {
+      HighsCDouble solution_value = HighsCDouble(solution[iCol]);
+      HighsInt iEl = this->start_[iCol];
+      assert(this->index_[iEl] == iCol);
       objective_function_value +=
-          solution[iCol] * this->value_[iEl] * solution[this->index_[iEl]];
+        0.5 * solution_value *
+	HighsCDouble(this->value_[iEl]) *
+	solution_value;
+      for (HighsInt iEl = this->start_[iCol] + 1; iEl < this->start_[iCol + 1];
+	   iEl++)
+	objective_function_value +=
+          solution_value *
+	  HighsCDouble(this->value_[iEl]) *
+	  HighsCDouble(solution[this->index_[iEl]]);
+    }
   }
   return objective_function_value;
 }

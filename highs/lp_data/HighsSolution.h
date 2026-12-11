@@ -72,7 +72,7 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       const bool get_residuals = false);
 
 // Inner getKktFailures
-void getKktFailures(const HighsOptions& options, const bool is_qp,
+void getKktFailures(const HighsOptions& options, 
                     const HighsLp& lp, const HighsCDouble* hessian_gradient,
                     const HighsSolution& solution, HighsInfo& highs_info,
                     const bool get_residuals = false);
