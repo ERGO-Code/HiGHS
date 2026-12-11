@@ -1802,7 +1802,7 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   const HighsLp& lp = *model_.lpOrig();
   HighsModelStatus model_status = HighsModelStatus::kOptimal;
   HighsSolution highs_solution;
-  const bool allow_logging = logger_.debug(2);
+  const bool allow_logging = true;//logger_.debug(2);
 
   getHipoNonVertexSolution(Hoptions_, lp, model_.n_orig(), model_.m_orig(),
                            model_.rhsOrig(), model_.constraintsOrig(), *this,
@@ -1825,7 +1825,8 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
                 highs_info.num_dual_infeasibilities <= 0 &&
                 highs_info.num_semi_infeasibilities <= 0;
       */
-      success = true;
+      const HighsHessian& hessian = *model_.QOrig();
+      success = control_.kktCheck()->ok(model_status, lp, hessian, highs_solution, "During HiPO solve", kKktMaxAllowedRelativeViolation, allow_logging);
     }
 
   } else {

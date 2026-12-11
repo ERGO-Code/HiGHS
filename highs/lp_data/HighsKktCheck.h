@@ -26,6 +26,7 @@ class HighsKktCheck {
         original_model_(original_model),
         original_lp_(original_lp),
         presolve_(presolve) {}
+private:
   HighsInfo& info_;
   const HighsOptions& options_;
   const HighsModel* original_model_;
@@ -33,23 +34,6 @@ class HighsKktCheck {
   PresolveComponent* presolve_;
 
   //  void clear();
-  //  const HighsInfo& getInfo() const { return info_; }
-  bool ok(HighsModelStatus& model_status, const HighsLp& lp,
-          const HighsSolution& solution, const std::string& message,
-          const double max_allowed_tolerance_relative_violation =
-              kKktMaxAllowedRelativeViolation,
-          const bool allow_logging = true);
-  bool ok(HighsModelStatus& model_status, const HighsModel& model,
-          const HighsSolution& solution, const std::string& message,
-          const double max_allowed_tolerance_relative_violation =
-              kKktMaxAllowedRelativeViolation,
-          const bool allow_logging = true);
-  bool ok(HighsModelStatus& model_status, const HighsLp& lp,
-          const HighsSolution& solution, const HighsBasis& basis,
-          const std::string& message,
-          const double max_allowed_tolerance_relative_violation =
-              kKktMaxAllowedRelativeViolation,
-          const bool allow_logging = true);
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
           const HighsCDouble* hessian_gradient, const HighsSolution& solution,
           const HighsBasis& basis, const std::string& message,
@@ -61,6 +45,26 @@ class HighsKktCheck {
                 const HighsOptions& options, const std::string& message,
                 const double max_allowed_tolerance_relative_violation,
                 const bool allow_logging);
+ public:
+  //  const HighsInfo& getInfo() const { return info_; }
+  bool ok(HighsModelStatus& model_status, const HighsLp& lp,
+          const HighsSolution& solution, const std::string& message,
+          const double max_allowed_tolerance_relative_violation =
+              kKktMaxAllowedRelativeViolation,
+          const bool allow_logging = true);
+  bool ok(HighsModelStatus& model_status,
+	  const HighsLp& lp,
+	  const HighsHessian& hessian,
+          const HighsSolution& solution, const std::string& message,
+          const double max_allowed_tolerance_relative_violation =
+              kKktMaxAllowedRelativeViolation,
+          const bool allow_logging = true);
+  bool ok(HighsModelStatus& model_status, const HighsLp& lp,
+          const HighsSolution& solution, const HighsBasis& basis,
+          const std::string& message,
+          const double max_allowed_tolerance_relative_violation =
+              kKktMaxAllowedRelativeViolation,
+          const bool allow_logging = true);
 };
 
 #endif

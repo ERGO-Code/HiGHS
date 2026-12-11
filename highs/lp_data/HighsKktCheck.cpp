@@ -13,12 +13,7 @@
 #include "lp_data/HighsSolution.h"
 #include "lp_data/HighsSolve.h"
 
-/*
-void HighsKktCheck::clear() {
-  original_lp_ = nullptr;
-  presolve_ = nullptr;
-}
-*/
+// Public methods
 
 // KKT check for LP primal-dual solution (where the dual solution may
 // be invalid)
@@ -34,16 +29,18 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
 
 // KKT check for QP primal-dual solution (where the dual solution may
 // be invalid)
-bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsModel& model,
+bool HighsKktCheck::ok(HighsModelStatus& model_status, 
+		       const HighsLp& lp,
+		       const HighsHessian& hessian,
                        const HighsSolution& solution,
                        const std::string& message,
                        const double max_allowed_tolerance_relative_violation,
                        const bool allow_logging) {
-  assert(model.isQp());
+  assert(hessian.dim());
   std::vector<HighsCDouble> hessian_gradient;
-  model.hessianProductQuad(solution.col_value, hessian_gradient);
+  hessian.productQuad(solution.col_value, hessian_gradient);
   HighsBasis basis;
-  return this->ok(model_status, model.lp_, hessian_gradient.data(), solution,
+  return this->ok(model_status, lp, hessian_gradient.data(), solution,
                   basis, message, max_allowed_tolerance_relative_violation,
                   allow_logging);
 }
@@ -57,6 +54,16 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
   return this->ok(model_status, lp, nullptr, solution, basis, message,
                   max_allowed_tolerance_relative_violation, allow_logging);
 }
+
+// Private methods
+/*
+void HighsKktCheck::clear() {
+  original_lp_ = nullptr;
+  presolve_ = nullptr;
+}
+*/
+
+
 // KKT check with primal-dual-basic solution (where the dual solution
 // and basis may be invalid)
 bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
@@ -120,7 +127,11 @@ bool HighsKktCheck::kktCheck(
   }
   info.objective_function_value = lp.objectiveValue(solution.col_value);
   const bool get_residuals = !basis.valid;
-  getLpKktFailures(options, lp, solution, basis, info, nullptr, get_residuals);
+  if (hessian_gradient) {
+    getKktFailures(options, true, lp, hessian_gradient, solution, info, get_residuals);
+  } else {
+    getLpKktFailures(options, lp, solution, basis, info, nullptr, get_residuals);
+  }
   if (model_status == HighsModelStatus::kOptimal && allow_logging)
     reportKktFailures(lp, options, info, message);
   // get_residuals is false when there is a valid basis, since
