@@ -337,12 +337,12 @@ HighsCDouble HighsHessian::objectiveValueQuad(
     HighsInt col_num_entries;
     for (HighsInt iCol = 0; iCol < dim; iCol++) {
       HighsCDouble solution_value = HighsCDouble(solution[iCol]);
-      this->oracle_.getPackedColumn(iCol, col_num_entries, col_index.data(), col_value.data());
-      for (HighsInt iX = 0; iX < col_num_entries; iX++) 
-	objective_function_value +=
-	  solution_value *
-	  HighsCDouble(col_value[iX]) *
-	  HighsCDouble(solution[col_index[iX]]);
+      this->oracle_.getPackedColumn(iCol, col_num_entries, col_index.data(),
+                                    col_value.data());
+      for (HighsInt iX = 0; iX < col_num_entries; iX++)
+        objective_function_value += solution_value *
+                                    HighsCDouble(col_value[iX]) *
+                                    HighsCDouble(solution[col_index[iX]]);
     }
     objective_function_value *= 0.5;
   } else {
@@ -352,16 +352,14 @@ HighsCDouble HighsHessian::objectiveValueQuad(
       HighsCDouble solution_value = HighsCDouble(solution[iCol]);
       HighsInt iEl = this->start_[iCol];
       assert(this->index_[iEl] == iCol);
-      objective_function_value +=
-        0.5 * solution_value *
-	HighsCDouble(this->value_[iEl]) *
-	solution_value;
+      objective_function_value += 0.5 * solution_value *
+                                  HighsCDouble(this->value_[iEl]) *
+                                  solution_value;
       for (HighsInt iEl = this->start_[iCol] + 1; iEl < this->start_[iCol + 1];
-	   iEl++)
-	objective_function_value +=
-          solution_value *
-	  HighsCDouble(this->value_[iEl]) *
-	  HighsCDouble(solution[this->index_[iEl]]);
+           iEl++)
+        objective_function_value += solution_value *
+                                    HighsCDouble(this->value_[iEl]) *
+                                    HighsCDouble(solution[this->index_[iEl]]);
     }
   }
   return objective_function_value;

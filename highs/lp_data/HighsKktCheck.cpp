@@ -29,9 +29,8 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
 
 // KKT check for QP primal-dual solution (where the dual solution may
 // be invalid)
-bool HighsKktCheck::ok(HighsModelStatus& model_status, 
-		       const HighsLp& lp,
-		       const HighsHessian& hessian,
+bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
+                       const HighsHessian& hessian,
                        const HighsSolution& solution,
                        const std::string& message,
                        const double max_allowed_tolerance_relative_violation,
@@ -40,8 +39,8 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status,
   std::vector<HighsCDouble> hessian_gradient;
   hessian.productQuad(solution.col_value, hessian_gradient);
   HighsBasis basis;
-  return this->ok(model_status, lp, hessian_gradient.data(), solution,
-                  basis, message, max_allowed_tolerance_relative_violation,
+  return this->ok(model_status, lp, hessian_gradient.data(), solution, basis,
+                  message, max_allowed_tolerance_relative_violation,
                   allow_logging);
 }
 // KKT check with LP primal-dual-basic solution (where the dual
@@ -62,7 +61,6 @@ void HighsKktCheck::clear() {
   presolve_ = nullptr;
 }
 */
-
 
 // KKT check with primal-dual-basic solution (where the dual solution
 // and basis may be invalid)
@@ -129,13 +127,18 @@ bool HighsKktCheck::kktCheck(
   if (hessian_gradient) {
     HighsCDouble hessian_objective = 0;
     for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-      hessian_objective += HighsCDouble(hessian_gradient[iCol]) * HighsCDouble(solution.col_value[iCol]);
+      hessian_objective += HighsCDouble(hessian_gradient[iCol]) *
+                           HighsCDouble(solution.col_value[iCol]);
     hessian_objective *= 0.5;
-    info.objective_function_value = double(hessian_objective + lp.objectiveValueQuad(solution.col_value));
-    getKktFailures(options, lp, hessian_gradient, solution, info, get_residuals);
+    info.objective_function_value =
+        double(hessian_objective + lp.objectiveValueQuad(solution.col_value));
+    getKktFailures(options, lp, hessian_gradient, solution, info,
+                   get_residuals);
   } else {
-    info.objective_function_value = double(lp.objectiveValueQuad(solution.col_value));
-    getLpKktFailures(options, lp, solution, basis, info, nullptr, get_residuals);
+    info.objective_function_value =
+        double(lp.objectiveValueQuad(solution.col_value));
+    getLpKktFailures(options, lp, solution, basis, info, nullptr,
+                     get_residuals);
   }
   if (model_status == HighsModelStatus::kOptimal && allow_logging)
     reportKktFailures(lp, options, info, message);

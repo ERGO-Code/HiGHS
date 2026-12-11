@@ -102,12 +102,11 @@ HighsDebugStatus debugHighsSolution(
   // checking - or if it's not known
   HighsInfo local_highs_info;
   if (check_model_status_and_highs_info) {
-    double local_objective_function_value = 0;
-    if (solution.value_valid)
-      local_objective_function_value =
-          lp.objectiveValue(solution.col_value) +
-          hessian.objectiveValue(solution.col_value);
-    local_highs_info.objective_function_value = local_objective_function_value;
+    local_highs_info.objective_function_value =
+        solution.value_valid
+            ? double(lp.objectiveValueQuad(solution.col_value) +
+                     hessian.objectiveValueQuad(solution.col_value))
+            : 0;
   }
   HighsPrimalDualErrors primal_dual_errors;
   // Determine the extent to which KKT conditions are not satisfied,
@@ -125,8 +124,8 @@ HighsDebugStatus debugHighsSolution(
     hessian_gradient_p = nullptr;
   }
 
-  getKktFailures(options, lp, hessian_gradient_p, solution,
-                 local_highs_info, get_residuals);
+  getKktFailures(options, lp, hessian_gradient_p, solution, local_highs_info,
+                 get_residuals);
   getPrimalDualBasisErrors(options, lp, solution, basis, primal_dual_errors);
   getPrimalDualGlpsolErrors(options, lp, hessian_gradient_p, solution,
                             primal_dual_errors);

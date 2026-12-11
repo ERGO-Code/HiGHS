@@ -135,7 +135,8 @@ HighsCDouble HighsLp::objectiveValueQuad(
   HighsCDouble objective_function_value = this->offset_;
   for (HighsInt iCol = 0; iCol < this->num_col_; iCol++)
     objective_function_value +=
-      static_cast<HighsCDouble>(this->col_cost_[iCol]) * static_cast<HighsCDouble>(solution[iCol]);
+        static_cast<HighsCDouble>(this->col_cost_[iCol]) *
+        static_cast<HighsCDouble>(solution[iCol]);
   return objective_function_value;
 }
 

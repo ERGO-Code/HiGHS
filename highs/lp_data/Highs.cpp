@@ -2242,7 +2242,8 @@ bool Highs::lpPostsolve(OptimizeModelContext& context,
 
     lp_state.postsolve_time = -timer_.read(timer_.postsolve_clock);
     timer_.start(timer_.postsolve_clock);
-    HighsPostsolveStatus postsolve_status = this->callRunPostsolve(presolve, lp);
+    HighsPostsolveStatus postsolve_status =
+        this->callRunPostsolve(presolve, lp);
     timer_.stop(timer_.postsolve_clock);
     lp_state.postsolve_time += timer_.read(timer_.postsolve_clock);
     presolve.info_.postsolve_time = lp_state.postsolve_time;
@@ -2698,7 +2699,11 @@ HighsStatus Highs::getDualObjectiveValue(
   this->logHeader();
   bool have_dual_objective_value = computeDualObjectiveValueQuad(
       model_, solution_, dual_objective_function_value);
-  return have_dual_objective_value ? HighsStatus::kOk : HighsStatus::kError;
+  if (have_dual_objective_value) return HighsStatus::kOk;
+  highsLogUser(options_.log_options, HighsLogType::kError,
+               "getDualObjectiveValue: Do not have either primal or dual "
+               "values so cannot compute dual objective value\n");
+  return HighsStatus::kError;
 }
 
 HighsStatus Highs::getBasicVariables(HighsInt* basic_variables) {
@@ -4421,7 +4426,7 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
 }
 
 HighsPostsolveStatus Highs::callRunPostsolve(PresolveComponent& presolve,
-					     const HighsLp& lp) {
+                                             const HighsLp& lp) {
   return runPostsolve(presolve, lp, this->options_);
 }
 
@@ -4666,7 +4671,8 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
   const bool has_original_lp = original_lp;
   const bool has_presolve = presolve;
   assert(has_original_lp == has_presolve);
-  HighsKktCheck kkt_check(this->info_, this->options_, nullptr/*original_model*/, original_lp, presolve);
+  HighsKktCheck kkt_check(this->info_, this->options_,
+                          nullptr /*original_model*/, original_lp, presolve);
   HighsLpSolverObject solver_object =
       this->getLpSolverObject(lp, basis_, message, &kkt_check);
 
@@ -4794,8 +4800,8 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       this->info_.objective_function_value =
           computeObjectiveValue(lp, this->solution_);
       const bool get_residuals = true;
-      getKktFailures(this->options_, this->model_.lp_, nullptr,
-                     this->solution_, this->info_, get_residuals);
+      getKktFailures(this->options_, this->model_.lp_, nullptr, this->solution_,
+                     this->info_, get_residuals);
       double& max_integrality_violation = this->info_.max_integrality_violation;
       max_integrality_violation = 0;
       for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
@@ -5359,7 +5365,7 @@ HighsStatus Highs::crossover(const HighsSolution& user_solution) {
     if (return_status == HighsStatus::kError) return return_status;
     // Get the objective and any KKT failures
     info_.objective_function_value =
-        model_.lp_.objectiveValue(solution_.col_value);
+        double(model_.objectiveValueQuad(solution_.col_value));
     getLpKktFailures(options_, model_.lp_, solution_, basis_, info_);
   }
   return returnFromHighs(return_status);

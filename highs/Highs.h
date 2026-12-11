@@ -683,7 +683,8 @@ class Highs {
   double getObjectiveValue() const { return info_.objective_function_value; }
 
   /**
-   * @brief Try to get the current dual objective function value
+   * @brief Try to get the current dual objective function value -
+   * which is only computed in quad precision
    */
   HighsStatus getDualObjectiveValue(double& dual_objective_value) const;
 
@@ -1795,7 +1796,7 @@ class Highs {
     return callRunPostsolve(presolve_, model_.lp_);
   }
   HighsPostsolveStatus callRunPostsolve(PresolveComponent& presolve,
-					const HighsLp& lp);
+                                        const HighsLp& lp);
 
   HighsStatus openWriteFile(const std::string& filename,
                             const std::string& method_name, FILE*& file,

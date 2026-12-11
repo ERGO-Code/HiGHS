@@ -63,8 +63,8 @@ void getQpKktFailures(const HighsOptions& options, const HighsModel& model,
   assert(model.isQp());
   vector<HighsCDouble> hessian_gradient;
   model.hessianProductQuad(solution.col_value, hessian_gradient);
-  getKktFailures(options, model.lp_, hessian_gradient.data(),
-                 solution, highs_info);
+  getKktFailures(options, model.lp_, hessian_gradient.data(), solution,
+                 highs_info);
 }
 
 // Entry point for LPs
@@ -73,8 +73,7 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       HighsInfo& highs_info,
                       HighsPrimalDualErrors* primal_dual_errors,
                       const bool get_residuals) {
-  getKktFailures(options, lp, nullptr, solution, highs_info,
-                 get_residuals);
+  getKktFailures(options, lp, nullptr, solution, highs_info, get_residuals);
   if (primal_dual_errors != nullptr) {
     getPrimalDualBasisErrors(options, lp, solution, basis, *primal_dual_errors);
     getPrimalDualGlpsolErrors(options, lp, nullptr, solution,
@@ -83,8 +82,8 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
 }
 
 // Inner method
-void getKktFailures(const HighsOptions& options, 
-                    const HighsLp& lp, const HighsCDouble* hessian_gradient,
+void getKktFailures(const HighsOptions& options, const HighsLp& lp,
+                    const HighsCDouble* hessian_gradient,
                     const HighsSolution& solution, HighsInfo& highs_info,
                     const bool get_residuals) {
   double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
@@ -1162,15 +1161,16 @@ bool computeDualObjectiveValueQuad(const HighsModel& model,
                                    const HighsSolution& solution,
                                    double& dual_objective_value) {
   const HighsLp& lp = model.lp_;
-  if (!model.isQp())
-    return computeDualObjectiveValueQuad(nullptr, lp, solution,
-                                         dual_objective_value);
   assert(solution.col_value.size() == static_cast<size_t>(lp.num_col_));
-  // Model is QP, so compute hessian_gradient Qx so generic
-  // computeDualObjectiveValueQuad can be used
   std::vector<HighsCDouble> hessian_gradient;
-  model.hessianProductQuad(solution.col_value, hessian_gradient);
-  return computeDualObjectiveValueQuad(hessian_gradient.data(), lp, solution,
+  HighsCDouble* hessian_gradient_p = nullptr;
+  if (model.isQp()) {
+    // Model is QP, so compute hessian_gradient Qx so generic
+    // computeDualObjectiveValueQuad can be used
+    model.hessianProductQuad(solution.col_value, hessian_gradient);
+    hessian_gradient_p = hessian_gradient.data();
+  }
+  return computeDualObjectiveValueQuad(hessian_gradient_p, lp, solution,
                                        dual_objective_value);
 }
 
@@ -1179,6 +1179,7 @@ bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
                                    const HighsSolution& solution,
                                    double& dual_objective_value) {
   dual_objective_value = 0;
+  if (!solution.value_valid) return false;
   if (!solution.dual_valid) return false;
   // #2184 Make sure that the solution corresponds to this LP
   assert(solution.col_value.size() == static_cast<size_t>(lp.num_col_));
