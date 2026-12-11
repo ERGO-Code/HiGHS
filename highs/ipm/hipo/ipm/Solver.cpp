@@ -1408,8 +1408,8 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
       break;
 
     case RecoveryAction::kIncreaseReg:
-      controls_.reg_p_scale *= kRegIncreaseFactor;
-      controls_.reg_d_scale *= kRegIncreaseFactor;
+      controls_.reg_p_scale *= kRegPrimalIncreaseFactor;
+      controls_.reg_d_scale *= kRegDualIncreaseFactor;
       log_stream << "Applied " << name << ", regularisation scales "
                  << sci(controls_.reg_p_scale, 0, 1) << " "
                  << sci(controls_.reg_d_scale, 0, 1) << "\n";

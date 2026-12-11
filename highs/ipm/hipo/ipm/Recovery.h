@@ -29,15 +29,16 @@ enum class RecoveryAction {
 //   stagnation:           centre ---------> switch -> (reg+) -> stop
 //   absorbed rows/cols:   lreg-
 //
-// Primal regularisation scale:
-//   reg+      x kRegIncreaseFactor, Rp and Rd, at most kMaxRegChanges times
-//               1 -> 1e2 -> 1e4
+// Regularisation scales:
+//   reg+      Rp x kRegPrimalIncreaseFactor, Rd x kRegDualIncreaseFactor, at
+//             most kMaxRegChanges times
+//               Rp: 1 -> 1e1 -> 1e2,  Rd: 1 -> 1e2 -> 1e4
 //   reg-      / kRegDecreaseFactor, Rp only, after kCleanIterBeforeRegDecrease
 //             clean iterations, while a reg-undo is left; stops at 1
-//               1e4 -> 1e3 -> 1e2 -> 1e1 -> 1
+//               1e2 -> 1e1 -> 1
 //   reg-undo  x kRegDecreaseFactor, Rp only, if I or W, or no step of at least
 //             kRegUndoAlpha, follows a reg-; at most kMaxRegUndos times
-//               reverts the last reg-, e.g. 1e2 -> 1e3
+//               reverts the last reg-, e.g. 1e1 -> 1e2
 struct ActionProperties {
   const char* name;
   bool reset_to_best;
