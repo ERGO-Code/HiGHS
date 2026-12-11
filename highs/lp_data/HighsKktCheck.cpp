@@ -78,7 +78,7 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
   this->presolve_->data_.recovered_solution_ = solution;
 
   HighsPostsolveStatus postsolve_status =
-      solve_runPostsolve(*presolve_, *original_lp_, options);
+      runPostsolve(*presolve_, *original_lp_, options);
   if (postsolve_status == HighsPostsolveStatus::kSolutionRecovered) {
     HighsInfo original_lp_info;
     HighsModelStatus original_lp_model_status = model_status;

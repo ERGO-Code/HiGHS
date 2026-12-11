@@ -1791,7 +1791,7 @@ class Highs {
   HighsPresolveStatus runPresolve(PresolveComponent& presolve, HighsLp& lp,
                                   const bool force_lp_presolve,
                                   const bool force_presolve = false);
-  HighsPostsolveStatus runPostsolve() {
+  HighsPostsolveStatus callRunPostsolve() {
     return callRunPostsolve(presolve_, model_.lp_);
   }
   HighsPostsolveStatus callRunPostsolve(PresolveComponent& presolve,

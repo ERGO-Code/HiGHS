@@ -4422,7 +4422,7 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
 
 HighsPostsolveStatus Highs::callRunPostsolve(PresolveComponent& presolve,
 					     const HighsLp& lp) {
-  return solve_runPostsolve(presolve, lp, this->options_);
+  return runPostsolve(presolve, lp, this->options_);
 }
 
 void Highs::clearDerivedModelProperties() {
@@ -4784,7 +4784,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
     // Ignore any basis
     presolve_.data_.recovered_basis_.valid = false;
 
-    HighsPostsolveStatus postsolve_status = runPostsolve();
+    HighsPostsolveStatus postsolve_status = callRunPostsolve();
 
     if (postsolve_status == HighsPostsolveStatus::kSolutionRecovered) {
       this->solution_ = presolve_.data_.recovered_solution_;
@@ -4853,7 +4853,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
     presolve_.data_.recovered_basis_ = basis;
     presolve_.data_.recovered_basis_.valid = basis_supplied;
 
-    HighsPostsolveStatus postsolve_status = runPostsolve();
+    HighsPostsolveStatus postsolve_status = callRunPostsolve();
 
     if (postsolve_status == HighsPostsolveStatus::kSolutionRecovered) {
       highsLogDev(options_.log_options, HighsLogType::kVerbose,
