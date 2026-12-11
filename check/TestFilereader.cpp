@@ -1310,3 +1310,30 @@ TEST_CASE("issue-3878", "[highs_filereader]") {
 
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("issue-3922", "[highs_filereader]") {
+  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
+  std::string mps_file = test_name + ".mps";
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+
+  h.addVar(0, kHighsInf);
+  h.addVar(0, kHighsInf);
+  h.passColName(0, "x");
+  h.passColName(1, "y");
+  h.changeColCost(1, 1.0);
+
+  HighsHessian hessian;
+  hessian.dim_ = 2;
+  hessian.start_ = {0, 1, 1};
+  hessian.index_ = {0};
+  hessian.value_ = {2};
+
+  h.passHessian(hessian);
+  h.writeModel(mps_file);
+  REQUIRE(h.readModel(mps_file) == HighsStatus::kOk);
+
+  std::remove(mps_file.c_str());
+
+  h.resetThreadScheduler(true);
+}
