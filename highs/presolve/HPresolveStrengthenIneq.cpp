@@ -198,6 +198,7 @@ HPresolve::Result HPresolve::strengthenInequalities(
       }
       assert(slackupper >= 0.0);
       step = min(step, maxviolation / coverrhs);
+      if (step == 0.0) break;  // Another pass would repeat the same cover.
       maxviolation -= step * coverrhs;
 
       // only the cover members' reduced costs change, so only they can become
