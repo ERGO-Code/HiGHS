@@ -230,6 +230,27 @@ void Iterate::dualInfeasUnscaled() {
   }
   dinf /= (1.0 + model.normUnscaledObj());
 }
+void Iterate::regInfeas() {
+  // same measures as primalInfeasUnscaled and dualInfeasUnscaled
+  pinf_reg = 0.0;
+  dinf_reg = 0.0;
+  if (Rd.size() == static_cast<size_t>(model.m())) {
+    for (Int i = 0; i < model.m(); ++i) {
+      double val = std::abs(Rd[i] * delta.y[i]);
+      if (model.scaled()) val /= model.rowScale(i);
+      pinf_reg = std::max(pinf_reg, val);
+    }
+  }
+  if (Rp.size() == static_cast<size_t>(model.n())) {
+    for (Int i = 0; i < model.n(); ++i) {
+      double val = std::abs(Rp[i] * delta.x[i]);
+      if (model.scaled()) val /= model.colScale(i);
+      dinf_reg = std::max(dinf_reg, val);
+    }
+  }
+  pinf_reg /= (1.0 + model.normUnscaledRhs());
+  dinf_reg /= (1.0 + model.normUnscaledObj());
+}
 
 void Iterate::residual1234() {
   Clock clock;

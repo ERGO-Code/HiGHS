@@ -863,6 +863,7 @@ void Solver::stepSizes() {
 void Solver::makeStep() {
   Clock clock;
   stepSizes();
+  it_->regInfeas();
   it_->makeStep(alpha_primal_, alpha_dual_);
   it_->residual1234();
   it_->computeMu();
@@ -1133,10 +1134,14 @@ double Solver::sigmaInfeasLag() {
   if (ref_dinf_mu_ < 0.0 || dinf_mu < ref_dinf_mu_) ref_dinf_mu_ = dinf_mu;
   if (ref_pinf_mu_ < 0.0 || pinf_mu < ref_pinf_mu_) ref_pinf_mu_ = pinf_mu;
 
+  // the regularisation must account for the infeasibility, otherwise a larger
+  // mu does not help
   const double tol = options_.feasibility_tol;
   const bool dual_lag = controls_.reg_p_scale > 1.0 && it_->dinf > tol &&
+                        it_->dinf_reg >= kInfeasLagRegShare * it_->dinf &&
                         dinf_mu > kInfeasLagRatio * ref_dinf_mu_;
   const bool primal_lag = controls_.reg_d_scale > 1.0 && it_->pinf > tol &&
+                          it_->pinf_reg >= kInfeasLagRegShare * it_->pinf &&
                           pinf_mu > kInfeasLagRatio * ref_pinf_mu_;
 
   return dual_lag || primal_lag ? kInfeasLagSigmaMin : 0.0;

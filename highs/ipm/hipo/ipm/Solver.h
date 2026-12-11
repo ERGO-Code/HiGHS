@@ -311,11 +311,17 @@ class Solver {
   void sigmaCorrectors();
   double sigmaFromStepsizes() const;
 
-  // While the primal (dual) regularisation is raised, dinf (pinf) can stall
-  // while mu keeps decreasing, and the ipm converges to an infeasible point.
-  // If dinf / mu (pinf / mu) is more than kInfeasLagRatio times its smallest
-  // value since the last reg+, and the infeasibility is above the tolerance,
-  // sigma is at least kInfeasLagSigmaMin. Return that floor, or 0.
+  // A step leaves Rp * dx in the dual residual (Rd * dy in the primal one), so
+  // with raised regularisation dinf (pinf) can stall while mu keeps falling.
+  // The ipm then converges to a complementary but infeasible point, where
+  // reg- comes too late to help. Sigma is kept at least kInfeasLagSigmaMin,
+  // to buy time for reg-, if:
+  // - the regularisation is raised and the infeasibility is above tolerance;
+  // - Rp * dx (Rd * dy) is at least kInfeasLagRegShare of the infeasibility,
+  //   so the regularisation causes it and a larger mu can help;
+  // - dinf / mu (pinf / mu) grew more than kInfeasLagRatio over its smallest
+  //   value since the last reg+, so mu is outrunning the infeasibility.
+  // Return that floor, or 0.
   double sigmaInfeasLag();
 
   // ===================================================================================
