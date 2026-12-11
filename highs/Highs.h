@@ -1792,10 +1792,10 @@ class Highs {
                                   const bool force_lp_presolve,
                                   const bool force_presolve = false);
   HighsPostsolveStatus runPostsolve() {
-    return runPostsolve(presolve_, model_.lp_);
+    return callRunPostsolve(presolve_, model_.lp_);
   }
-  HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
-                                    const HighsLp& lp);
+  HighsPostsolveStatus callRunPostsolve(PresolveComponent& presolve,
+					const HighsLp& lp);
 
   HighsStatus openWriteFile(const std::string& filename,
                             const std::string& method_name, FILE*& file,

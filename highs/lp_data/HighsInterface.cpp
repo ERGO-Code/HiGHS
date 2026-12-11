@@ -2900,7 +2900,7 @@ void Highs::clearZeroHessian() {
 }
 
 void Highs::lpKktCheck(const HighsLp& lp, const std::string& message) {
-  HighsKktCheck kkt_check(this->info_, this->options_, nullptr, nullptr);
+  HighsKktCheck kkt_check(this->info_, this->options_);
   kkt_check.ok(this->model_status_, lp, this->solution_, this->basis_, message);
 }
 

@@ -38,7 +38,7 @@ HighsStatus checkOptimality(const std::string& solver_type,
                             const HighsInfo& info_,
                             HighsModelStatus& model_status_);
 
-HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
+HighsPostsolveStatus solve_runPostsolve(PresolveComponent& presolve,
                                   const HighsLp& lp,
                                   const HighsOptions& options);
 #endif  // LP_DATA_HIGHSSOLVE_H_

@@ -1382,7 +1382,7 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   return return_status;
 }
 
-HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
+HighsPostsolveStatus solve_runPostsolve(PresolveComponent& presolve,
                                   const HighsLp& lp,
                                   const HighsOptions& options) {
   const bool have_primal_solution =

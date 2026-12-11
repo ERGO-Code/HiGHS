@@ -2242,7 +2242,7 @@ bool Highs::lpPostsolve(OptimizeModelContext& context,
 
     lp_state.postsolve_time = -timer_.read(timer_.postsolve_clock);
     timer_.start(timer_.postsolve_clock);
-    HighsPostsolveStatus postsolve_status = runPostsolve(presolve, lp);
+    HighsPostsolveStatus postsolve_status = this->callRunPostsolve(presolve, lp);
     timer_.stop(timer_.postsolve_clock);
     lp_state.postsolve_time += timer_.read(timer_.postsolve_clock);
     presolve.info_.postsolve_time = lp_state.postsolve_time;
@@ -4136,7 +4136,7 @@ HighsStatus Highs::postsolve(const HighsSolution& solution,
   HighsProfiling profiling;
   const bool already_profiling = this->profiling_;
   if (!already_profiling) this->initializeSingleThreadedProfiling(&profiling);
-  HighsStatus return_status = callRunPostsolve(solution, basis);
+  HighsStatus return_status = this->callRunPostsolve(solution, basis);
   if (!already_profiling) this->clearProfiling();
   return returnFromHighs(return_status);
 }
@@ -4420,47 +4420,9 @@ HighsPresolveStatus Highs::runPresolve(PresolveComponent& presolve, HighsLp& lp,
   return presolve_return_status;
 }
 
-HighsPostsolveStatus Highs::runPostsolve(PresolveComponent& presolve,
-                                         const HighsLp& lp) {
-  // assert(presolve.has_run_);
-  const bool have_primal_solution =
-      presolve.data_.recovered_solution_.value_valid;
-  // Need at least a primal solution
-  if (!have_primal_solution)
-    return HighsPostsolveStatus::kNoPrimalSolutionError;
-  const bool have_dual_solution = presolve.data_.recovered_solution_.dual_valid;
-  const HighsInt report_3040_col = -578;
-  const bool have_basis = presolve.data_.recovered_basis_.valid;
-  presolve.data_.postSolveStack.undo(
-      options_, presolve.data_.recovered_solution_,
-      presolve.data_.recovered_basis_, 0, report_3040_col);
-  if (have_basis && !isBasisConsistent(lp, presolve.data_.recovered_basis_)) {
-    // Recovered basis was assumed to be consistent, but #3323
-    // exposes that in exceptional circumstances it may not be,
-    // so check here and return solver error if it is
-    // inconsistent
-    highsLogUser(options_.log_options, HighsLogType::kError,
-                 "Highs::runPostsolve: Error in basis after postsolve\n");
-    return HighsPostsolveStatus::kBasisError;
-  }
-  // Compute the row activities
-  assert(lp.a_matrix_.isColwise());
-  calculateRowValuesQuad(lp, presolve.data_.recovered_solution_);
-
-  if (have_dual_solution && lp.sense_ == ObjSense::kMaximize) {
-    // Negate the dual values since lp is a maximization
-    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-      presolve.data_.recovered_solution_.col_dual[iCol] *= -1;
-    for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
-      presolve.data_.recovered_solution_.row_dual[iRow] *= -1;
-  }
-
-  // Ensure that the postsolve status is used to set
-  // presolve.postsolve_status_, as well as being returned
-  HighsPostsolveStatus postsolve_status =
-      HighsPostsolveStatus::kSolutionRecovered;
-  presolve.postsolve_status_ = postsolve_status;
-  return postsolve_status;
+HighsPostsolveStatus Highs::callRunPostsolve(PresolveComponent& presolve,
+					     const HighsLp& lp) {
+  return solve_runPostsolve(presolve, lp, this->options_);
 }
 
 void Highs::clearDerivedModelProperties() {
@@ -4704,7 +4666,7 @@ HighsStatus Highs::callSolveLp(HighsLp& lp, const std::string& message,
   const bool has_original_lp = original_lp;
   const bool has_presolve = presolve;
   assert(has_original_lp == has_presolve);
-  HighsKktCheck kkt_check(this->info_, this->options_, original_lp, presolve);
+  HighsKktCheck kkt_check(this->info_, this->options_, nullptr/*original_model*/, original_lp, presolve);
   HighsLpSolverObject solver_object =
       this->getLpSolverObject(lp, basis_, message, &kkt_check);
 
