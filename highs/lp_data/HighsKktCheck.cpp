@@ -70,12 +70,16 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
                        const std::string& message,
                        const double max_allowed_tolerance_relative_violation,
                        const bool allow_logging) {
+  assert(max_allowed_tolerance_relative_violation > 0);
   const HighsOptions& options = this->options_;
   const bool ok = this->kktCheck(
       model_status, this->info_, lp, hessian_gradient, solution, basis, options,
       message, max_allowed_tolerance_relative_violation, allow_logging);
 
-  if (!this->original_lp_) return ok;
+  if (!ok || !this->original_lp_) return ok;
+
+  // KKT check passes for the presolved problem, so see whether it
+  // passes for the original problem
 
   // Perform primal-dual-basis postsolve
   this->presolve_->data_.recovered_solution_ = solution;
@@ -94,7 +98,6 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
     assert(111 == 456);
     return ok;
   }
-  HighsInfo original_info;
   HighsModelStatus original_model_status = model_status;
   const HighsSolution& original_solution = this->presolve_->data_.recovered_solution_;
   std::vector<HighsCDouble> original_hessian_gradient;
@@ -106,10 +109,19 @@ bool HighsKktCheck::ok(HighsModelStatus& model_status, const HighsLp& lp,
 					 original_hessian_gradient);
     original_hessian_gradient_p = original_hessian_gradient.data();
   }
-  return this->kktCheck(original_model_status, original_info, *original_lp_,
-			original_hessian_gradient_p, original_solution, basis,
-			options, message, max_allowed_tolerance_relative_violation,
-			allow_logging);
+  this->original_model_info_ = this->info_;
+  const bool original_ok =
+    this->kktCheck(original_model_status, this->original_model_info_, *original_lp_,
+		   original_hessian_gradient_p, original_solution, basis,
+		   options, message, max_allowed_tolerance_relative_violation,
+		   allow_logging);
+  if (!original_ok //&& allow_logging // Ultimately make this silencable
+     ) {
+    std::string message;
+    if (this->primalDualPostsolveWarning(message)) 
+      highsLogUser(this->options_.log_options, HighsLogType::kWarning, "%s\n", message.c_str());
+  }
+  return original_ok;
 }
 
 bool HighsKktCheck::kktCheck(
@@ -193,9 +205,12 @@ bool HighsKktCheck::kktCheck(
             info.sum_primal_infeasibilities, primal_feasibility_tolerance);
     }
     if (info.num_dual_infeasibilities > 0) {
+      double tolerance_relative_violation =
+	info.max_dual_infeasibility / dual_feasibility_tolerance;
+      assert(tolerance_relative_violation >= 1);
       max_dual_tolerance_relative_violation =
-          std::max(info.max_dual_infeasibility / dual_feasibility_tolerance,
-                   max_dual_tolerance_relative_violation);
+	std::max(tolerance_relative_violation,
+		 max_dual_tolerance_relative_violation);
       foundOptimalityError();
       if (was_optimal && allow_logging)
         highsLogUser(log_options, HighsLogType::kWarning,
@@ -228,15 +243,23 @@ bool HighsKktCheck::kktCheck(
           unexpected_error_if_optimal ||
           info.num_relative_primal_residual_errors != 0 ||
           info.num_relative_dual_residual_errors != 0;
-      max_primal_tolerance_relative_violation = std::max(
-          info.max_relative_primal_residual_error / primal_residual_tolerance,
-          max_primal_tolerance_relative_violation);
-      max_dual_tolerance_relative_violation = std::max(
-          info.max_relative_dual_residual_error / dual_residual_tolerance,
-          max_dual_tolerance_relative_violation);
+      if (info.num_relative_primal_residual_errors > 0) {
+	double tolerance_relative_violation =
+	  info.max_relative_primal_residual_error / primal_residual_tolerance;
+	assert(tolerance_relative_violation >= 1);
+	max_primal_tolerance_relative_violation =
+	  std::max(tolerance_relative_violation,
+		   max_primal_tolerance_relative_violation);
+      }
+      if (info.num_relative_dual_residual_errors > 0) {
+	double tolerance_relative_violation =
+	  info.max_relative_dual_residual_error / dual_residual_tolerance;
+	assert(tolerance_relative_violation >= 1);
+	max_dual_tolerance_relative_violation =
+	  std::max(tolerance_relative_violation,
+		   max_dual_tolerance_relative_violation);
+      }
     }
-    primal_dual_objective_tolerance_relative_violation =
-        info.primal_dual_objective_error / optimality_tolerance;
 
     if (was_optimal && unexpected_error_if_optimal && allow_logging) {
       highsLogUser(
@@ -296,65 +319,87 @@ bool HighsKktCheck::kktCheck(
     // errors, and complementarity errors - due to the convergence
     // being based on relative primal-dual objective error, so test
     // the latter
-    double tolerance_relative_violation =
+    if (info.num_primal_infeasibilities > 0) {
+      double tolerance_relative_violation =
         info.max_relative_primal_infeasibility / primal_feasibility_tolerance;
-    max_primal_tolerance_relative_violation = std::max(
-        tolerance_relative_violation, max_primal_tolerance_relative_violation);
-    if (info.num_relative_primal_infeasibilities > 0) {
-      foundOptimalityError();
-      if (was_optimal && allow_logging)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max %6d / %8.3g relative primal infeasibilities "
-                     "(tolerance = %4.0e)\n",
-                     int(info.num_relative_primal_infeasibilities),
-                     info.max_relative_primal_infeasibility,
-                     primal_feasibility_tolerance);
+      max_primal_tolerance_relative_violation = std::max(
+							 tolerance_relative_violation,
+							 max_primal_tolerance_relative_violation);
+      if (info.num_relative_primal_infeasibilities > 0) {
+	foundOptimalityError();
+	if (was_optimal && allow_logging)
+	  highsLogUser(log_options, HighsLogType::kWarning,
+		       "   num/max %6d / %8.3g relative primal infeasibilities "
+		       "(tolerance = %4.0e)\n",
+		       int(info.num_relative_primal_infeasibilities),
+		       info.max_relative_primal_infeasibility,
+		       primal_feasibility_tolerance);
+      }
     }
-    tolerance_relative_violation =
+    if (info.num_dual_infeasibilities > 0) {
+      double tolerance_relative_violation =
         info.max_relative_dual_infeasibility / dual_feasibility_tolerance;
-    max_dual_tolerance_relative_violation = std::max(
-        tolerance_relative_violation, max_dual_tolerance_relative_violation);
-    if (info.num_relative_dual_infeasibilities > 0) {
-      foundOptimalityError();
-      if (was_optimal && allow_logging)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max %6d / %8.3g relative   dual infeasibilities "
-                     "(tolerance = %4.0e)\n",
-                     int(info.num_relative_dual_infeasibilities),
-                     info.max_relative_dual_infeasibility,
-                     dual_feasibility_tolerance);
+      if (tolerance_relative_violation < 1) {
+      printf("KKtCheck: num_dual_infeasibilities = %d; num_relative_dual_infeasibilities = %d;"
+	     " max_dual_infeasibility = %g; max_relative_dual_infeasibility = %g\n",
+	     int(info.num_dual_infeasibilities),
+	     int(info.num_relative_dual_infeasibilities),
+	     info.max_dual_infeasibility,
+	     info.max_relative_dual_infeasibility);
+      }
+      assert(tolerance_relative_violation >= 1);
+      max_dual_tolerance_relative_violation =
+	std::max(tolerance_relative_violation,
+		 max_dual_tolerance_relative_violation);
+      if (info.num_relative_dual_infeasibilities > 0) {
+	foundOptimalityError();
+	if (was_optimal && allow_logging)
+	  highsLogUser(log_options, HighsLogType::kWarning,
+		       "   num/max %6d / %8.3g relative   dual infeasibilities "
+		       "(tolerance = %4.0e)\n",
+		       int(info.num_relative_dual_infeasibilities),
+		       info.max_relative_dual_infeasibility,
+		       dual_feasibility_tolerance);
+      }
     }
-    tolerance_relative_violation =
+    if (info.num_primal_residual_errors > 0) {
+      double tolerance_relative_violation =
         info.max_relative_primal_residual_error / primal_residual_tolerance;
-    max_primal_tolerance_relative_violation = std::max(
-        tolerance_relative_violation, max_primal_tolerance_relative_violation);
-    if (info.num_relative_primal_residual_errors > 0) {
-      foundOptimalityError();
-      if (was_optimal && allow_logging)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max %6d / %8.3g relative primal residual errors "
-                     "(tolerance = %4.0e)\n",
-                     int(info.num_relative_primal_residual_errors),
-                     info.max_relative_primal_residual_error,
-                     primal_residual_tolerance);
+      max_primal_tolerance_relative_violation =
+	std::max(tolerance_relative_violation,
+		 max_primal_tolerance_relative_violation);
+      if (info.num_relative_primal_residual_errors > 0) {
+	foundOptimalityError();
+	if (was_optimal && allow_logging)
+	  highsLogUser(log_options, HighsLogType::kWarning,
+		       "   num/max %6d / %8.3g relative primal residual errors "
+		       "(tolerance = %4.0e)\n",
+		       int(info.num_relative_primal_residual_errors),
+		       info.max_relative_primal_residual_error,
+		       primal_residual_tolerance);
+      }
     }
-    tolerance_relative_violation =
+    if (info.num_dual_residual_errors > 0) {
+      double tolerance_relative_violation =
         info.max_relative_dual_residual_error / dual_residual_tolerance;
-    max_dual_tolerance_relative_violation = std::max(
-        tolerance_relative_violation, max_dual_tolerance_relative_violation);
-    if (info.num_relative_dual_residual_errors > 0) {
-      foundOptimalityError();
-      if (was_optimal && allow_logging)
-        highsLogUser(log_options, HighsLogType::kWarning,
-                     "   num/max %6d / %8.3g relative   dual residual errors "
-                     "(tolerance = %4.0e)\n",
-                     int(info.num_relative_dual_residual_errors),
-                     info.max_relative_dual_residual_error,
-                     dual_residual_tolerance);
+      assert(tolerance_relative_violation >= 1);
+      max_dual_tolerance_relative_violation =
+	std::max(tolerance_relative_violation,
+		 max_dual_tolerance_relative_violation);
+      if (info.num_relative_dual_residual_errors > 0) {
+	foundOptimalityError();
+	if (was_optimal && allow_logging)
+	  highsLogUser(log_options, HighsLogType::kWarning,
+		       "   num/max %6d / %8.3g relative   dual residual errors "
+		       "(tolerance = %4.0e)\n",
+		       int(info.num_relative_dual_residual_errors),
+		       info.max_relative_dual_residual_error,
+		       dual_residual_tolerance);
+      }
     }
     if (info.primal_dual_objective_error > optimality_tolerance) {
       primal_dual_objective_tolerance_relative_violation =
-          info.primal_dual_objective_error / optimality_tolerance;
+	info.primal_dual_objective_error / optimality_tolerance;
       foundOptimalityError();
       if (was_optimal && allow_logging)
         highsLogUser(
@@ -384,7 +429,31 @@ bool HighsKktCheck::kktCheck(
                max_tolerance_relative_violation);
   max_tolerance_relative_violation = std::max(
       max_dual_tolerance_relative_violation, max_tolerance_relative_violation);
-  //
+
+  // Record the maximum relative violation of primal/dual tolerances
+  info.max_tolerance_relative_violation = max_tolerance_relative_violation;
+  // Validate the condition for max_tolerance_relative_violation being zero
+  if (info.num_primal_infeasibilities == 0 &&
+      info.num_dual_infeasibilities == 0 &&
+      info.primal_dual_objective_error <= optimality_tolerance) {
+    const bool have_residual_errors =
+        info.num_primal_residual_errors != kHighsIllegalResidualCount;
+    const HighsInt num_residual_errors = info.num_primal_residual_errors != kHighsIllegalResidualCount ?
+      std::max(info.num_primal_residual_errors, info.num_dual_residual_errors) : 0;
+    if (num_residual_errors == 0)
+      assert(max_tolerance_relative_violation == 0);
+  }
+  // The values contributing to max_tolerance_relative_violation
+  // should only have been computed with violations exceeding the
+  // tolerance, so should be greater than 1
+  if (max_tolerance_relative_violation != 0) {
+    printf("max_tolerance_relative_violation  = %g; P-D obj (%g), P tol (%g) D tol (%g)\n",
+	   max_tolerance_relative_violation,
+	   primal_dual_objective_tolerance_relative_violation,
+	   max_primal_tolerance_relative_violation,
+	   max_dual_tolerance_relative_violation);
+    assert(max_tolerance_relative_violation > 1);
+  }
   // Now see whether optimality is compromised or permitted given the tolerance
   // failures
   if (model_status == HighsModelStatus::kOptimal) {
@@ -418,5 +487,52 @@ bool HighsKktCheck::kktCheck(
       highsLogUser(log_options, HighsLogType::kWarning,
                    "Model status changed from \"Unknown\" to \"Optimal\"\n");
   }
+  info.valid = true;
   return model_status == HighsModelStatus::kOptimal;
+}
+
+bool HighsKktCheck::primalDualPostsolveWarning(std::string& message,
+					       double threshold) const {
+  // Without valid info for the original model, no warning can be
+  // assessed
+  if (!this->original_model_info_.valid) {
+    message = "No valid info for the original model, so any primal-dual postsolve error cannot be assessed";
+    return false;
+  }
+  // Valid info for the reduced model must be valid for it to be
+  // sensible to call this method
+  assert(this->info_.valid);
+  // Cannot expect KKT errors to be less for the original model than
+  // the presolved model
+  assert(threshold >= 1.0);
+  // this->original_model_info_.valid 
+  double reduced_model_max_tolerance_relative_violation =
+    this->info_.max_tolerance_relative_violation;
+  // The reduced model's maximum relative violation of tolerances is
+  // zero if the absolute primal and dual infeasibility tolerances are
+  // satisfied, the primal-dual objecive tolerance is satisfied, and
+  // (if known) the primal or dual residual errors are within the
+  // tolerance
+  double original_model_max_tolerance_relative_violation =
+    this->original_model_info_.max_tolerance_relative_violation;
+  bool issue_postsolve_warning = false;
+  if (reduced_model_max_tolerance_relative_violation > 0) {
+    issue_postsolve_warning =
+      original_model_max_tolerance_relative_violation >
+      threshold * reduced_model_max_tolerance_relative_violation;
+  } else {
+    // No primal/dual infeasibilities or residual errors in the reduced model
+    issue_postsolve_warning =
+      original_model_max_tolerance_relative_violation > threshold;
+  }
+  if (issue_postsolve_warning) {
+    message = highsFormatToString("Relative violation of primal-dual tolerances in the original model (%8.3g) exceeds that for the presolved model (%8.3g) by a factor of %8.3g, suggesting error in postsolve\n",
+		   original_model_max_tolerance_relative_violation,
+		   reduced_model_max_tolerance_relative_violation,
+		   original_model_max_tolerance_relative_violation/
+		   reduced_model_max_tolerance_relative_violation);
+    return true;
+  }
+  message = "No primal-dual postsolve error suspected";
+  return false;
 }

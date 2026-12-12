@@ -1810,22 +1810,28 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
 
   bool success = false;
 
+  HighsKktCheck* kkt_check = control_.kktCheck();
+
   if (model_.qp()) {
     const HighsHessian& hessian = *model_.QOrig();
-    success = control_.kktCheck()->ok(model_status, lp, hessian, highs_solution,
-				      "During HiPO solve", kKktMaxAllowedRelativeViolation, allow_logging);
+    success = kkt_check->ok(model_status, lp, hessian, highs_solution,
+			    "During HiPO solve", kKktMaxAllowedRelativeViolation, allow_logging);
   } else {
     const double max_violation = stagnation ? kKktStagnationRelativeViolation
                                             : kKktMaxAllowedRelativeViolation;
-    success = control_.kktCheck()->ok(model_status, lp, highs_solution,
-				      "During HiPO solve", max_violation, allow_logging);
+    success = kkt_check->ok(model_status, lp, highs_solution,
+			    "During HiPO solve", max_violation, allow_logging);
   }
 
-  if (success)
+  if (success) {
     logger_.printInfo("Kkt check successful\n");
-  else
+  } else {
+    // Possibly warn of postsolve error;
+    std::string message;
+    const bool postsolve_warning = kkt_check->primalDualPostsolveWarning(message);
+    if (postsolve_warning) logger_.printInfo(message.c_str());
     logger_.printInfo("Kkt check failed\n");
-
+  }
   return success;
 }
 

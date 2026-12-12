@@ -53,6 +53,7 @@ void HighsInfo::invalidatePrimalKkt() {
   max_relative_primal_residual_error = kHighsIllegalResidualMeasure;
   num_complementarity_violations = kHighsIllegalComplementarityCount;
   max_complementarity_violation = kHighsIllegalComplementarityViolation;
+  max_tolerance_relative_violation = kHighsIllegalComplementarityViolation;
   primal_dual_objective_error = kHighsIllegalComplementarityViolation;
   active_bound_norm = kHighsIllegalDoubleMeasure;
 }
@@ -70,6 +71,7 @@ void HighsInfo::invalidateDualKkt() {
   max_relative_dual_residual_error = kHighsIllegalResidualMeasure;
   num_complementarity_violations = kHighsIllegalComplementarityCount;
   max_complementarity_violation = kHighsIllegalComplementarityViolation;
+  max_tolerance_relative_violation = kHighsIllegalComplementarityViolation;
   primal_dual_objective_error = kHighsIllegalComplementarityViolation;
   active_cost_norm = kHighsIllegalDoubleMeasure;
 }
@@ -112,6 +114,7 @@ void HighsInfo::copyKkt(HighsInfo& info_) const {
   // Both
   info_.num_complementarity_violations = this->num_complementarity_violations;
   info_.max_complementarity_violation = this->max_complementarity_violation;
+  info_.max_tolerance_relative_violation = this->max_tolerance_relative_violation;
   info_.primal_dual_objective_error = this->primal_dual_objective_error;
 }
 
@@ -272,6 +275,10 @@ bool HighsInfo::equal(const HighsInfo& info_) const {
   if (!doubleEqual("max_complementarity_violation",
                    info_.max_complementarity_violation,
                    this->max_complementarity_violation))
+    return false;
+  if (!doubleEqual("max_tolerance_relative_violation",
+                   info_.max_tolerance_relative_violation,
+                   this->max_tolerance_relative_violation))
     return false;
   if (!doubleEqual("primal_dual_objective_error",
                    info_.primal_dual_objective_error,

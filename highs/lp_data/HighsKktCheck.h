@@ -25,7 +25,9 @@ class HighsKktCheck {
         options_(options),
         original_hessian_(original_hessian),
         original_lp_(original_lp),
-        presolve_(presolve) {}
+        presolve_(presolve) {
+    original_model_info_.invalidate();
+  }
 
  private:
   HighsInfo& info_;
@@ -33,6 +35,7 @@ class HighsKktCheck {
   const HighsHessian* original_hessian_;
   const HighsLp* original_lp_;
   PresolveComponent* presolve_;
+  HighsInfo original_model_info_;
 
   //  void clear();
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
@@ -46,9 +49,9 @@ class HighsKktCheck {
                 const HighsOptions& options, const std::string& message,
                 const double max_allowed_tolerance_relative_violation,
                 const bool allow_logging);
-
  public:
-  //  const HighsInfo& getInfo() const { return info_; }
+  const HighsInfo& getInfo() const { return info_; }
+  const HighsInfo& getOriginalModelInfo() const { return original_model_info_; }
   bool ok(HighsModelStatus& model_status, const HighsLp& lp,
           const HighsSolution& solution, const std::string& message,
           const double max_allowed_tolerance_relative_violation =
@@ -66,6 +69,8 @@ class HighsKktCheck {
           const double max_allowed_tolerance_relative_violation =
               kKktMaxAllowedRelativeViolation,
           const bool allow_logging = true);
+  bool primalDualPostsolveWarning(std::string& message,
+				  double threshold = 10.0) const;
 };
 
 #endif
