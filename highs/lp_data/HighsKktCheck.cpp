@@ -341,11 +341,13 @@ bool HighsKktCheck::kktCheck(
         info.max_relative_dual_infeasibility / dual_feasibility_tolerance;
       if (tolerance_relative_violation < 1) {
       printf("KKtCheck: num_dual_infeasibilities = %d; num_relative_dual_infeasibilities = %d;"
-	     " max_dual_infeasibility = %g; max_relative_dual_infeasibility = %g\n",
+	     " max_dual_infeasibility = %g; max_relative_dual_infeasibility = %g; tolerance_relative_violation = %g; ||c|| = %g\n",
 	     int(info.num_dual_infeasibilities),
 	     int(info.num_relative_dual_infeasibilities),
 	     info.max_dual_infeasibility,
-	     info.max_relative_dual_infeasibility);
+	     info.max_relative_dual_infeasibility,
+	     tolerance_relative_violation,
+	    info.active_cost_norm);
       }
       assert(tolerance_relative_violation >= 1);
       max_dual_tolerance_relative_violation =
