@@ -204,11 +204,11 @@ bool reportKktFailures(const HighsLp& lp, const HighsOptions& options,
 
 bool computeDualObjectiveValueQuad(const HighsModel& model,
                                    const HighsSolution& solution,
-                                   double& dual_objective_value);
+                                   HighsCDouble& dual_objective_value);
 
 bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
                                    const HighsLp& lp,
                                    const HighsSolution& solution,
-                                   double& dual_objective_value);
+                                   HighsCDouble& dual_objective_value);
 
 #endif

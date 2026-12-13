@@ -268,7 +268,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
     // primal or dual residual errors or meaningful primal dual
     // objective error
     bool unexpected_error_if_optimal = info.num_complementarity_violations != 0;
-    double local_dual_objective = 0;
+    HighsCDouble local_dual_objective = 0;
     if (info.primal_dual_objective_error > optimality_tolerance) {
       // Ignore primal-dual objective errors if both objectives are small
       const bool ok_dual_objective = computeDualObjectiveValueQuad(
@@ -276,7 +276,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
       assert(ok_dual_objective);
       if (info.objective_function_value * info.objective_function_value >
               optimality_tolerance &&
-          local_dual_objective * local_dual_objective > optimality_tolerance)
+          double(local_dual_objective * local_dual_objective) > optimality_tolerance)
         unexpected_error_if_optimal = true;
     }
     const bool know_residual_errors =
@@ -312,7 +312,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
           "(%g)\n",
           int(info.num_complementarity_violations),
           info.primal_dual_objective_error, info.objective_function_value,
-          local_dual_objective);
+          double(local_dual_objective));
       if (know_residual_errors) {
         highsLogUser(
             log_options, HighsLogType::kWarning,
@@ -1115,17 +1115,18 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     // The dual objective for a QP has a -(1/2)x^TQx term, so pass a
     // pointer to the hessian_gradient data if this is necessary
     const double primal_objective_value = highs_info.objective_function_value;
-    double dual_objective_value;
+    HighsCDouble primal_objective_value_quad = HighsCDouble(primal_objective_value);
+    HighsCDouble dual_objective_value_quad;
     bool dual_objective_status = computeDualObjectiveValueQuad(
-        hessian_gradient, lp, solution, dual_objective_value);
+        hessian_gradient, lp, solution, dual_objective_value_quad);
     assert(dual_objective_status);
     const double abs_objective_difference =
-        std::fabs(primal_objective_value - dual_objective_value);
+        std::fabs(double(primal_objective_value_quad - dual_objective_value_quad));
     primal_dual_objective_error = abs_objective_difference;
     const double primal_objective_value_less_offset =
-        primal_objective_value - lp.offset_;
+        double(primal_objective_value_quad) - lp.offset_;
     const double dual_objective_value_less_offset =
-        dual_objective_value - lp.offset_;
+        double(dual_objective_value_quad) - lp.offset_;
     double denominator = 1.0 + std::fabs(primal_objective_value_less_offset) +
                          std::fabs(dual_objective_value_less_offset);
     primal_dual_objective_error = primal_dual_objective_error / denominator;
@@ -1784,7 +1785,7 @@ bool getComplementarityViolations(const HighsLp& lp,
 
 bool computeDualObjectiveValueQuad(const HighsModel& model,
                                    const HighsSolution& solution,
-                                   double& dual_objective_value) {
+                                   HighsCDouble& dual_objective_value) {
   const HighsLp& lp = model.lp_;
   assert(solution.col_value.size() == static_cast<size_t>(lp.num_col_));
   std::vector<HighsCDouble> hessian_gradient;
@@ -1802,8 +1803,8 @@ bool computeDualObjectiveValueQuad(const HighsModel& model,
 bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
                                    const HighsLp& lp,
                                    const HighsSolution& solution,
-                                   double& dual_objective_value) {
-  dual_objective_value = 0;
+                                   HighsCDouble& dual_objective_value) {
+  dual_objective_value = HighsCDouble(0);
   if (!solution.value_valid) return false;
   if (!solution.dual_valid) return false;
   // #2184 Make sure that the solution corresponds to this LP
@@ -1812,15 +1813,15 @@ bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
   assert(solution.row_value.size() == static_cast<size_t>(lp.num_row_));
   assert(solution.row_dual.size() == static_cast<size_t>(lp.num_row_));
 
-  HighsCDouble extended_dual_objective_value = lp.offset_;
+  dual_objective_value = HighsCDouble(lp.offset_);
   if (hessian_gradient) {
     // The dual objective for a QP has a -(1/2)x^TQx term, so a
     // pointer to the hessian_gradient data is passed if this is
     // necessary
-    HighsCDouble extended_quad_value = 0;
+    HighsCDouble quad_value = 0;
     for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
-      extended_quad_value += hessian_gradient[iCol] * solution.col_value[iCol];
-    extended_dual_objective_value -= 0.5 * extended_quad_value;
+      quad_value += hessian_gradient[iCol] * solution.col_value[iCol];
+    dual_objective_value -= 0.5 * quad_value;
   }
   double bound = 0;
   for (HighsInt iVar = 0; iVar < lp.num_col_ + lp.num_row_; iVar++) {
@@ -1839,9 +1840,8 @@ bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
       const double mid = (lower + upper) * 0.5;
       bound = primal < mid ? lower : upper;
     }
-    extended_dual_objective_value += HighsCDouble(bound) * dual;
+    dual_objective_value += HighsCDouble(bound) * HighsCDouble(dual);
   }
-  dual_objective_value = double(extended_dual_objective_value);
   return true;
 }
 

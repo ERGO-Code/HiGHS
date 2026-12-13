@@ -2695,11 +2695,15 @@ HighsStatus Highs::getIis(HighsIis& iis) {
 }
 
 HighsStatus Highs::getDualObjectiveValue(
-    double& dual_objective_function_value) const {
+    double& dual_objective_value) const {
   this->logHeader();
+  HighsCDouble dual_objective_value_quad;
   bool have_dual_objective_value = computeDualObjectiveValueQuad(
-      model_, solution_, dual_objective_function_value);
-  if (have_dual_objective_value) return HighsStatus::kOk;
+      model_, solution_, dual_objective_value_quad);
+  if (have_dual_objective_value) {
+    dual_objective_value = double(dual_objective_value_quad);
+    return HighsStatus::kOk;
+  }
   highsLogUser(options_.log_options, HighsLogType::kError,
                "getDualObjectiveValue: Do not have either primal or dual "
                "values so cannot compute dual objective value\n");
