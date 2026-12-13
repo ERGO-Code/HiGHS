@@ -30,6 +30,7 @@ class Factorise {
 
   // numerical factorisation, which receives the result
   Numeric& num_;
+  Int64 num_bytes_{};
 
   // generated elements, aka Schur complements, when the tree is processed in
   // parallel. Managed outside of Factorise, so that it can be reused for all

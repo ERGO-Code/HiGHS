@@ -385,8 +385,7 @@ void Factorise::processGroup(Int group) {
 
 bool Factorise::exceedsMemoryLimit(Int64 extra_bytes) const {
   if (FH_opt_.memory_limit >= kHighsInf) return false;
-  return num_.heldBytes() + memory_.heldBytes() + extra_bytes >
-         FH_opt_.memory_limit;
+  return num_bytes_ + memory_.heldBytes() + extra_bytes > FH_opt_.memory_limit;
 }
 
 void Factorise::processTreeSerial() {
@@ -444,6 +443,9 @@ Int Factorise::run() {
   // one (empty) contribution per supernode and group; allocated only if there
   // are more than before
   cliques_.resize(S_.sn(), S_.factoriseSchedule().groups());
+
+  // Memory of Numeric doesn't change while the tree is processed
+  num_bytes_ = num_.heldBytes();
 
   // Layout of the factor: the frontal matrix of each supernode, one after the
   // other. factor_ reuses the memory of previous factorisations, and allocates
