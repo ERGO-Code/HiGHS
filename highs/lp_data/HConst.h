@@ -48,6 +48,11 @@ const double kExcessivelyLargeIntegerBoundValue = 1e5;
 const HighsInt kNoThreadInstance = -1;
 const bool kAllowDeveloperAssert = false;
 const bool kExtendInvertWhenAddingRows = false;
+// Carry over dual steepest edge weights when rows are added with basic
+// slacks, rather than recomputing them all at the next dual simplex
+// solve (experimental, and only active when the runtime option
+// carry_over_dse_weights_when_adding_rows is set)
+const bool kCarryOverDseWeightsWhenAddingRows = true;
 const HighsInt kSimplexCallbackFrequencyDefault = 100;
 
 enum class HighsLogType { kInfo = 1, kDetailed, kVerbose, kWarning, kError };

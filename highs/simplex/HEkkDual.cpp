@@ -130,6 +130,15 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
   if (ekk_instance_.bailout())
     return ekk_instance_.returnFromSolve(HighsStatus::kWarning);
 
+  // If the dual steepest edge weights were carried over when rows were
+  // added, but the scaling of the LP has changed since, they are no
+  // longer norms in the space of the current LP, so discard them
+  if (status.has_dual_steepest_edge_weights &&
+      ekk_instance_.discardCarriedDualEdgeWeightsIfScaleChanged()) {
+    highsLogDev(options.log_options, HighsLogType::kInfo,
+                "Dual steepest edge weights carried over when adding rows "
+                "are discarded as the scaling of the LP has changed\n");
+  }
   // Consider initialising edge weights
   if (status.has_dual_steepest_edge_weights) {
     // Dual steepest edge weights are known, so possibly check

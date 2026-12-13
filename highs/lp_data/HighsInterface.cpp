@@ -521,6 +521,29 @@ HighsStatus Highs::addColsInterface(
   return return_status;
 }
 
+// Returns true if every basic variable of the EKK simplex basis is
+// basic in the HiGHS basis - the converse also holding when both bases
+// are valid, since they then have the same number of basic variables -
+// so that the two bases are the same, irrespective of the order of the
+// basic variables in the EKK basis
+static bool ekkBasisSetIsHighsBasis(const SimplexBasis& ekk_basis,
+                                    const HighsBasis& highs_basis,
+                                    const HighsInt num_col,
+                                    const HighsInt num_row) {
+  if (HighsInt(ekk_basis.basicIndex_.size()) < num_row) return false;
+  for (HighsInt i = 0; i < num_row; i++) {
+    const HighsInt iVar = ekk_basis.basicIndex_[i];
+    if (iVar < num_col) {
+      if (highs_basis.col_status[iVar] != HighsBasisStatus::kBasic)
+        return false;
+    } else {
+      if (highs_basis.row_status[iVar - num_col] != HighsBasisStatus::kBasic)
+        return false;
+    }
+  }
+  return true;
+}
+
 HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
                                     const double* ext_row_lower,
                                     const double* ext_row_upper,
@@ -635,7 +658,50 @@ HighsStatus Highs::addRowsInterface(HighsInt ext_num_new_row,
   // Deduce the consequences of adding new rows
   invalidateModelStatusSolutionAndInfo();
   // Determine any implications for simplex data
-  ekk_instance_.addRows(lp, local_ar_matrix);
+  // Possibly carry over the dual steepest edge weights when rows are
+  // added (option "carry_over_dse_weights_when_adding_rows"). Adding
+  // rows with a useful and valid HiGHS basis extends that basis - and
+  // the resident simplex basis in EKK - with basic slacks for the new
+  // rows, and the basis of the next solve is precisely that basis, so
+  // the weights can be carried over only when the dual steepest edge
+  // weights resident in EKK were computed for the same basic variables
+  // - the order of the basic variables in the EKK basis being changed
+  // by INVERT and simplex iterations, the weights are identified with
+  // the basic variables, not their positions in the basis. They are
+  // returned to the order in which HEkk::setBasis will form the basis
+  // of the next solve (basic columns in column order, then basic rows
+  // in row order) so that the weights in HEkk::dual_edge_weight_ are
+  // in the order of the basis of the next solve
+  const HighsInt num_row_before_add = lp.num_row_ - ext_num_new_row;
+  const bool carry_over_dse_weights =
+      options_.carry_over_dse_weights_when_adding_rows && useful_basis &&
+      basis.valid && ekk_instance_.status_.has_dual_steepest_edge_weights &&
+      HighsInt(ekk_instance_.dual_edge_weight_.size()) == num_row_before_add &&
+      HighsInt(ekk_instance_.basis_.basicIndex_.size()) == lp.num_row_ &&
+      ekkBasisSetIsHighsBasis(ekk_instance_.basis_, basis, lp.num_col_,
+                              num_row_before_add);
+  std::vector<double> carried_dual_edge_weight;
+  if (carry_over_dse_weights) {
+    // Scatter the weights so that they are identified with the basic
+    // variables, and gather them in the order of the basis of the next
+    // solve
+    const HighsInt num_col = lp.num_col_;
+    const HighsInt num_row = num_row_before_add;
+    std::vector<double> scattered(num_col + num_row);
+    for (HighsInt i = 0; i < num_row; i++)
+      scattered[ekk_instance_.basis_.basicIndex_[i]] =
+          ekk_instance_.dual_edge_weight_[i];
+    carried_dual_edge_weight.resize(num_row);
+    HighsInt num_basic = 0;
+    for (HighsInt iCol = 0; iCol < num_col; iCol++)
+      if (basis.col_status[iCol] == HighsBasisStatus::kBasic)
+        carried_dual_edge_weight[num_basic++] = scattered[iCol];
+    for (HighsInt iRow = 0; iRow < num_row; iRow++)
+      if (basis.row_status[iRow] == HighsBasisStatus::kBasic)
+        carried_dual_edge_weight[num_basic++] = scattered[num_col + iRow];
+  }
+  ekk_instance_.addRows(lp, local_ar_matrix, carry_over_dse_weights,
+                        carried_dual_edge_weight);
 
   return return_status;
 }

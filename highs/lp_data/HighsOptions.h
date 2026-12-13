@@ -540,6 +540,10 @@ struct HighsOptionsStruct {
 
   // Logging callback identifiers
   HighsLogOptions log_options;
+  // Carry over dual steepest edge weights when rows are added with
+  // basic slacks instead of recomputing them at the next dual simplex
+  // solve (experimental, default off)
+  bool carry_over_dse_weights_when_adding_rows;
   virtual ~HighsOptionsStruct() {}
 
   HighsOptionsStruct()
@@ -715,7 +719,8 @@ struct HighsOptionsStruct {
         mip_lifting_for_probing(-1),
         mip_search_simulate_concurrency(false),
         // clang-format off
-        mip_allow_cut_separation_at_nodes(true) {};
+        mip_allow_cut_separation_at_nodes(true),
+        carry_over_dse_weights_when_adding_rows(false) {};
   // clang-format on
 };
 
@@ -1789,6 +1794,14 @@ class HighsOptions : public HighsOptionsStruct {
         "use_original_HFactor_logic",
         "Use original HFactor logic for sparse vs hyper-sparse TRANs", advanced,
         &use_original_HFactor_logic, true);
+    records.push_back(record_bool);
+
+    record_bool = new OptionRecordBool(
+        "carry_over_dse_weights_when_adding_rows",
+        "Carry over dual steepest edge weights when rows are added with "
+        "basic slacks instead of recomputing them at the next dual simplex "
+        "solve (experimental)",
+        advanced, &carry_over_dse_weights_when_adding_rows, false);
     records.push_back(record_bool);
 
     record_bool = new OptionRecordBool(
