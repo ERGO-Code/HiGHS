@@ -423,21 +423,9 @@ void Factorise::processTreeParallel() {
     return;
   }
 
-  // The roots are single nodes or small roots, each with its own task. The
-  // other roots are spawned, and the first one runs on this thread, which
-  // otherwise would only wait.
-  highs::parallel::TaskGroup tg;
-  Int first_root = -1;
-  for (Int sn = 0; sn < S_.sn(); ++sn) {
-    if (S_.snParent(sn) != -1) continue;
-    if (first_root == -1)
-      first_root = sn;
-    else
-      tg.spawn([=]() { processTask(sn); });
-  }
-  if (first_root != -1) processTask(first_root);
-  HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
-  tg.taskWait();
+  // Many roots would overflow the deque if each had its own task.
+  timedForEach(S_.factoriseSchedule().roots, data_, kTimeFactoriseWaitTree,
+               [this](Int sn) { processTask(sn); });
 }
 
 Int Factorise::run() {

@@ -1380,6 +1380,11 @@ void Analyse::computeSolveSchedule() {
 
   childrenLinkedList(solve_schedule_.task_parent, solve_schedule_.first_child,
                      solve_schedule_.next_child);
+
+  // Compute roots of the tree
+  for (Int task = 0; task < solve_schedule_.count(); ++task)
+    if (solve_schedule_.task_parent[task] == -1)
+      solve_schedule_.roots.push_back(task);
 }
 
 void Analyse::computeFactoriseSchedule() {
@@ -1511,6 +1516,10 @@ void Analyse::computeFactoriseSchedule() {
     split.recursion_depth =
         std::max(split.recursion_depth, recursion_depth[sn]);
   }
+
+  // Compute roots of the tree
+  for (Int sn = 0; sn < sn_count_; ++sn)
+    if (sn_parent_[sn] == -1) split.roots.push_back(sn);
 }
 
 void Analyse::computeDepthParity() {

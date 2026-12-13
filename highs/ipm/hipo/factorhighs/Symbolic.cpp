@@ -12,6 +12,7 @@ void SolveSchedule::clear() {
   task_parent.clear();
   first_child.clear();
   next_child.clear();
+  roots.clear();
   valid = false;
 }
 
@@ -20,10 +21,12 @@ Int64 Symbolic::heldBytes() const {
          vectorBytes(sn_parent_) + vectorBytes(sn_start_) +
          vectorBytes(relind_cols_) + vectorBytes(relind_clique_) +
          vectorBytes(consecutive_sums_) + vectorBytes(pivot_sign_) +
+         vectorBytes(solve_schedule_.roots) +
          vectorBytes(solve_schedule_.sn_per_task) +
          vectorBytes(solve_schedule_.task_parent) +
          vectorBytes(solve_schedule_.first_child) +
          vectorBytes(solve_schedule_.next_child) +
+         vectorBytes(factorise_schedule_.roots) +
          vectorBytes(factorise_schedule_.task) +
          vectorBytes(factorise_schedule_.group_ptr) +
          vectorBytes(factorise_schedule_.group_heads) +

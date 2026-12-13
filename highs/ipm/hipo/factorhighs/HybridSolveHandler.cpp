@@ -226,14 +226,8 @@ void HybridSolveHandler::forwardSolve(double* x) const {
     task_rows_.resize(S_.solveSchedule().count());
     task_vals_.resize(S_.solveSchedule().count());
 
-    highs::parallel::TaskGroup tg;
-    for (Int task = 0; task < S_.solveSchedule().count(); ++task) {
-      if (S_.solveSchedule().task_parent[task] == -1) {
-        tg.spawn([=, &x]() { processForwardTask(task, x); });
-      }
-    }
-    HIPO_TIME_SCOPE(data_, kTimeSolveWaitTree);
-    tg.taskWait();
+    timedForEach(S_.solveSchedule().roots, data_, kTimeSolveWaitTree,
+                 [this, x](Int task) { processForwardTask(task, x); });
 
   } else {
     ScratchBuffer<double> work(scratch_, S_.largestFront());
@@ -395,14 +389,8 @@ void HybridSolveHandler::backwardSolve(double* x) const {
     // ancestor is the only sn running in a given branch when it writes the
     // update, so no special care needs to be taken for the writes. Respecting
     // the dependencies of the tree is enough.
-    highs::parallel::TaskGroup tg;
-    for (Int task = 0; task < S_.solveSchedule().count(); ++task) {
-      if (S_.solveSchedule().task_parent[task] == -1) {
-        tg.spawn([=, &x]() { processBackwardTask(task, x); });
-      }
-    }
-    HIPO_TIME_SCOPE(data_, kTimeSolveWaitTree);
-    tg.taskWait();
+    timedForEach(S_.solveSchedule().roots, data_, kTimeSolveWaitTree,
+                 [this, x](Int task) { processBackwardTask(task, x); });
 
   } else {
     ScratchBuffer<double> work(scratch_, S_.largestFront());
