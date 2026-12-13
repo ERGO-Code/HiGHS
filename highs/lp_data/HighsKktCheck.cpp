@@ -1116,6 +1116,8 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     // pointer to the hessian_gradient data if this is necessary
     const double primal_objective_value = highs_info.objective_function_value;
     HighsCDouble primal_objective_value_quad = HighsCDouble(primal_objective_value);
+    //    primal_objective_value_quad = lp.objectiveValueQuad(solution.col_value);
+    
     HighsCDouble dual_objective_value_quad;
     bool dual_objective_status = computeDualObjectiveValueQuad(
         hessian_gradient, lp, solution, dual_objective_value_quad);
@@ -1124,9 +1126,9 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
         std::fabs(double(primal_objective_value_quad - dual_objective_value_quad));
     primal_dual_objective_error = abs_objective_difference;
     const double primal_objective_value_less_offset =
-        double(primal_objective_value_quad) - lp.offset_;
+      double(primal_objective_value_quad - HighsCDouble(lp.offset_));
     const double dual_objective_value_less_offset =
-        double(dual_objective_value_quad) - lp.offset_;
+      double(dual_objective_value_quad - HighsCDouble(lp.offset_));
     double denominator = 1.0 + std::fabs(primal_objective_value_less_offset) +
                          std::fabs(dual_objective_value_less_offset);
     primal_dual_objective_error = primal_dual_objective_error / denominator;
