@@ -16,7 +16,7 @@ const double egout_optimal_objective = 568.1007;
 const double egout_objective_target = 610;
 const HighsInt adlittle_ipm_iteration_limit = 5;
 const HighsInt adlittle_simplex_iteration_limit = 30;
-const HighsInt adlittle_pdlp_iteration_limit = 1;
+const HighsInt afiro_pdlp_iteration_limit = 1;
 const HighsInt simplex_callback_frequency = 5;
 const HighsInt primal1_qp_iteration_limit = 5;
 
@@ -171,7 +171,7 @@ HighsCallbackFunctionType userInterruptCallback =
                 callback_type, local_callback_data, message.c_str(),
                 int(data_out->pdlp_iteration_count));
           data_in->user_interrupt =
-              data_out->pdlp_iteration_count > adlittle_pdlp_iteration_limit;
+              data_out->pdlp_iteration_count > afiro_pdlp_iteration_limit;
         } else if (callback_type == kCallbackMipInterrupt) {
           if (dev_run)
             printf(
@@ -533,8 +533,7 @@ TEST_CASE("highs-callback-ipm-interrupt", "[highs_callback]") {
 }
 
 TEST_CASE("highs-callback-pdlp-interrupt", "[highs_callback]") {
-  std::string filename =
-      std::string(HIGHS_DIR) + "/check/instances/adlittle.mps";
+  std::string filename = std::string(HIGHS_DIR) + "/check/instances/afiro.mps";
   Highs highs;
   highs.setOptionValue("output_flag", dev_run);
   // Don't presolve, so that PDLP solves the original LP
@@ -545,7 +544,7 @@ TEST_CASE("highs-callback-pdlp-interrupt", "[highs_callback]") {
   highs.readModel(filename);
   REQUIRE(highs.run() == HighsStatus::kWarning);
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kInterrupt);
-  REQUIRE(highs.getInfo().pdlp_iteration_count > adlittle_pdlp_iteration_limit);
+  REQUIRE(highs.getInfo().pdlp_iteration_count > afiro_pdlp_iteration_limit);
   // The solution returned is the latest iterate, rather than the
   // initial point
   const HighsSolution& solution = highs.getSolution();

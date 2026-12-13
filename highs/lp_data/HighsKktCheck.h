@@ -49,6 +49,7 @@ class HighsKktCheck {
                 const HighsOptions& options, const std::string& message,
                 const double max_allowed_tolerance_relative_violation,
                 const bool allow_logging);
+
  public:
   const HighsInfo& getInfo() const { return info_; }
   const HighsInfo& getOriginalModelInfo() const { return original_model_info_; }
@@ -70,7 +71,7 @@ class HighsKktCheck {
               kKktMaxAllowedRelativeViolation,
           const bool allow_logging = true);
   bool primalDualPostsolveWarning(std::string& message,
-				  double threshold = 10.0) const;
+                                  double threshold = 10.0) const;
 };
 
 #endif

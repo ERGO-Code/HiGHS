@@ -401,13 +401,8 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
 
             if (relative_dual_infeasibility > dual_feasibility_tolerance)
               num_relative_dual_infeasibility++;
-            if (max_relative_dual_infeasibility < relative_dual_infeasibility) {
-	      printf("%s %4d; dual_infeasibility = %11.5g; relative_dual_infeasibility = %11.5g, max_relative_dual_infeasibility = %11.5g\n",
-		     is_col ? "Col" : "Row",
-		     is_col ? int(iVar) : int(iVar - lp.num_col_),
-		     dual_infeasibility, relative_dual_infeasibility, max_relative_dual_infeasibility);
+            if (max_relative_dual_infeasibility < relative_dual_infeasibility)
               max_relative_dual_infeasibility = relative_dual_infeasibility;
-	    }
           }
         }
         if (!is_col && get_residuals) {
@@ -524,7 +519,7 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
 
   // Relative infeasibilities and residual errors should be smaller
   // than absolute infeasibilities and residual errors, and so should
-  //the counts
+  // the counts
   assert(max_primal_infeasibility >= max_relative_primal_infeasibility);
   assert(max_dual_infeasibility >= max_relative_dual_infeasibility);
   assert(max_primal_residual_error >= max_relative_primal_residual_error);
