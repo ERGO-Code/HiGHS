@@ -19,7 +19,7 @@ versions of PDLP.
 ## Javascript
 
  * HiGHS can be used from Javascript directly inside a web browser thanks to
-   [highs-js](https://github.com/lovasoa/highs-js). See the [demo](https://lovasoa.github.io/highs-js/)
+   [highs-js](https://github.com/ERGO-Code/highs-js). See the [demo](https://ERGO-Code.github.io/highs-js/)
    and the [npm package](https://www.npmjs.com/package/highs).
  * Alternatively, HiGHS also has a [native Node.js](https://www.npmjs.com/package/highs-solver)
    interface. The last release was in August 2025, so it may not include recent
