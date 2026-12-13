@@ -11,6 +11,7 @@
 #ifndef LP_DATA_HIGHS_KKT_H_
 #define LP_DATA_HIGHS_KKT_H_
 
+//#include "lp_data/HighsStruct.h"
 #include "lp_data/HighsInfo.h"
 #include "model/HighsHessian.h"
 #include "presolve/PresolveComponent.h"
@@ -41,6 +42,12 @@ enum class HighsKktCheckStatus {
   kPostsolveWarning,
   kPostsolveFailure
 };
+
+const uint8_t kHighsSolutionLo = -1;
+const uint8_t kHighsSolutionNo = 0;
+const uint8_t kHighsSolutionUp = 1;
+
+const bool kKktPrintf = false;  // true;  //
 
 class HighsKktCheck {
  public:
@@ -109,5 +116,99 @@ class HighsKktCheck {
       const double postsolve_warning_threshold);
   std::string checkStatusToString(const HighsKktCheckStatus check_status) const;
 };
+
+// Collecting absolute and relative errors, and the corresponding
+// indices is required for Glpsol output
+struct HighsError {
+  double absolute_value;
+  HighsInt absolute_index;
+  double relative_value;
+  HighsInt relative_index;
+  void print(const std::string& message);
+  void reset();
+  void invalidate();
+};
+
+// These are values used for HighsSolutionDebug, or for Glpsol output,
+// so not worthy of being in HighsInfo
+struct HighsPrimalDualErrors {
+  HighsInt num_nonzero_basic_duals;
+  double max_nonzero_basic_dual;
+  double sum_nonzero_basic_duals;
+  HighsInt num_off_bound_nonbasic;
+  double max_off_bound_nonbasic;
+  double sum_off_bound_nonbasic;
+  HighsInt glpsol_num_primal_residual_errors;
+  HighsInt glpsol_num_dual_residual_errors;
+  HighsError glpsol_max_primal_residual;
+  HighsError glpsol_max_primal_infeasibility;
+  HighsError glpsol_max_dual_residual;
+  HighsError glpsol_max_dual_infeasibility;
+};
+
+void getKktFailures(const HighsOptions& options, const HighsModel& model,
+                    const HighsSolution& solution, const HighsBasis& basis,
+                    HighsInfo& highs_info,
+                    HighsPrimalDualErrors* primal_dual_errors = nullptr,
+                    const bool get_residuals = false);
+
+void getQpKktFailures(const HighsOptions& options, const HighsModel& model,
+                      const HighsSolution& solution, HighsInfo& highs_info);
+
+void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
+                      const HighsSolution& solution, const HighsBasis& basis,
+                      HighsInfo& highs_info,
+                      HighsPrimalDualErrors* primal_dual_errors = nullptr,
+                      const bool get_residuals = false);
+
+// Inner getKktFailures
+void getKktFailures(const HighsOptions& options, const HighsLp& lp,
+                    const HighsCDouble* hessian_gradient,
+                    const HighsSolution& solution, HighsInfo& highs_info,
+                    const bool get_residuals = false);
+
+void getVariableKktFailures(const double primal_feasibility_tolerance,
+                            const double dual_feasibility_tolerance,
+                            const double mip_feasibility_tolerance,
+                            const double lower, const double upper,
+                            const double value, const double dual,
+                            const HighsVarType integrality,
+                            double& primal_infeasibility,
+                            double& dual_infeasibility,
+                            double& semi_infeasibility, uint8_t& at_status,
+                            uint8_t& mid_status, const HighsInt index = 0);
+
+std::vector<double> getEffectiveCosts(const HighsLp& lp,
+                                      const HighsOptions& options);
+
+void getPrimalDualGlpsolErrors(const HighsOptions& options, const HighsLp& lp,
+                               const HighsCDouble* hessian_gradient,
+                               const HighsSolution& solution,
+                               HighsPrimalDualErrors& primal_dual_errors);
+
+void getPrimalDualBasisErrors(const HighsOptions& options, const HighsLp& lp,
+                              const HighsSolution& solution,
+                              const HighsBasis& basis,
+                              HighsPrimalDualErrors& primal_dual_errors);
+
+bool getComplementarityViolations(const HighsLp& lp,
+                                  const HighsSolution& solution,
+                                  const double optimality_tolerance,
+                                  HighsInt& num_complementarity_violations,
+                                  double& max_complementarity_violation);
+
+
+bool reportKktFailures(const HighsLp& lp, const HighsOptions& options,
+                       const HighsInfo& highs_info,
+                       const std::string& message = "");
+
+bool computeDualObjectiveValueQuad(const HighsModel& model,
+                                   const HighsSolution& solution,
+                                   double& dual_objective_value);
+
+bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
+                                   const HighsLp& lp,
+                                   const HighsSolution& solution,
+                                   double& dual_objective_value);
 
 #endif

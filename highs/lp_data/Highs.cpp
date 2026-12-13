@@ -4797,8 +4797,7 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       this->model_status_ = HighsModelStatus::kUnknown;
       invalidateInfo();
       HighsLp& lp = this->model_.lp_;
-      this->info_.objective_function_value =
-          computeObjectiveValue(lp, this->solution_);
+      this->info_.objective_function_value = double(lp.objectiveValueQuad(this->solution_.col_value));
       const bool get_residuals = true;
       getKktFailures(this->options_, this->model_.lp_, nullptr, this->solution_,
                      this->info_, get_residuals);
