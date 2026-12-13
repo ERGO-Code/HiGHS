@@ -17,36 +17,40 @@
 
 // KKT check for LP primal-dual solution (where the dual solution may
 // be invalid)
-HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status, const HighsLp& lp,
-                       const HighsSolution& solution,
-                       const std::string& call_message,
-                       HighsKktCheckControl* control) {
+HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
+                                          const HighsLp& lp,
+                                          const HighsSolution& solution,
+                                          const std::string& call_message,
+                                          HighsKktCheckControl* control) {
   HighsBasis basis;
   return this->status(model_status, lp, solution, basis, call_message, control);
 }
 
 // KKT check for QP primal-dual solution (where the dual solution may
 // be invalid)
-HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status, const HighsLp& lp,
-                       const HighsHessian& hessian,
-                       const HighsSolution& solution,
-                       const std::string& call_message,
-                       HighsKktCheckControl* control) {
+HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
+                                          const HighsLp& lp,
+                                          const HighsHessian& hessian,
+                                          const HighsSolution& solution,
+                                          const std::string& call_message,
+                                          HighsKktCheckControl* control) {
   assert(hessian.dim());
   std::vector<HighsCDouble> hessian_gradient;
   hessian.productQuad(solution.col_value, hessian_gradient);
   HighsBasis basis;
-  return this->status(model_status, lp, hessian_gradient.data(), solution, basis,
-                  call_message, control);
+  return this->status(model_status, lp, hessian_gradient.data(), solution,
+                      basis, call_message, control);
 }
 // KKT check with LP primal-dual-basic solution (where the dual
 // solution and basis may be invalid)
-HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status, const HighsLp& lp,
-                       const HighsSolution& solution, const HighsBasis& basis,
-                       const std::string& call_message,
-                       HighsKktCheckControl* control) {
+HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
+                                          const HighsLp& lp,
+                                          const HighsSolution& solution,
+                                          const HighsBasis& basis,
+                                          const std::string& call_message,
+                                          HighsKktCheckControl* control) {
   return this->status(model_status, lp, nullptr, solution, basis, call_message,
-                  control);
+                      control);
 }
 
 // Private methods
@@ -59,53 +63,61 @@ void HighsKktCheck::clear() {
 
 // KKT check with primal-dual-basic solution (where the dual solution
 // and basis may be invalid)
-HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status, const HighsLp& lp,
-                       const HighsCDouble* hessian_gradient,
-                       const HighsSolution& solution, const HighsBasis& basis,
-                       const std::string& call_message,
-                       HighsKktCheckControl* control) {
+HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
+                                          const HighsLp& lp,
+                                          const HighsCDouble* hessian_gradient,
+                                          const HighsSolution& solution,
+                                          const HighsBasis& basis,
+                                          const std::string& call_message,
+                                          HighsKktCheckControl* control) {
+  std::string model_class = hessian_gradient ? "QP " : "LP ";
+  std::string presolved = this->original_lp_ ? "Presolved " : "";
+  std::string model_type = presolved + model_class;
 
-  auto statusReturn = [&] (const HighsKktCheckStatus kkt_check_status) {
+  auto statusReturn = [&](const HighsKktCheckStatus kkt_check_status) {
+    this->optimality_statement_ = model_type + this->optimality_statement_;
     assert(kkt_check_status != HighsKktCheckStatus::kNotSet);
     return kkt_check_status;
   };
 
   const double max_allowed_tolerance_relative_violation =
-    control ?
-    control->max_violation :
-    kKktMaxAllowedRelativeViolation;
+      control ? control->max_violation : kKktDefaultMaxAllowedRelativeViolation;
   const bool allow_logging = control ? control->allow_logging : true;
   assert(max_allowed_tolerance_relative_violation > 0);
   const HighsOptions& options = this->options_;
-  const HighsKktCheckStatus model_kkt_status = this->kktCheck(
-      model_status, this->info_, lp, hessian_gradient, solution, basis, options,
-      call_message, control);
+  const HighsKktCheckStatus model_kkt_status =
+      this->kktCheck(model_status, this->info_, lp, hessian_gradient, solution,
+                     basis, options, call_message, control);
 
   if (control) {
     // Feed back the active cost/bound norms and possibly comment on
     // any user-suppled values
-    if (control->cost_norm > 0 &&
-	control->bound_norm > 0 &&
-	allow_logging) 
-    highsLogUser(options.log_options, HighsLogType::kInfo,
-                 "HighsKktCheck::ok Cost/bound norms: user-supplied (%8.3g/%8.3g) "
-		 "differ from active (%8.3g/%8.3g) "
-		 "by factors (%8.3g/%8.3g)\n",
-		 control->cost_norm, control->bound_norm,
-		 this->info_.active_cost_norm, this->info_.active_bound_norm,
-		 control->cost_norm/this->info_.active_cost_norm,
-		 control->bound_norm/this->info_.active_bound_norm);
-    control->cost_norm = this->info_.active_cost_norm;
-    control->bound_norm = this->info_.active_bound_norm;
+    if (control->cost_norm > 0 && control->bound_norm > 0) {
+      this->cost_bound_norm_statement_ = highsFormatToString(
+          "Cost/bound norms: user-supplied (%8.3g/%8.3g) "
+          "differ from active (%8.3g/%8.3g) "
+          "by factors (%8.3g/%8.3g)",
+          control->cost_norm, control->bound_norm, this->info_.active_cost_norm,
+          this->info_.active_bound_norm,
+          control->cost_norm / this->info_.active_cost_norm,
+          control->bound_norm / this->info_.active_bound_norm);
+      if (allow_logging)
+        highsLogUser(options.log_options, HighsLogType::kInfo,
+                     "HighsKktCheck::status %s\n",
+                     this->cost_bound_norm_statement_.c_str());
+      control->cost_norm = this->info_.active_cost_norm;
+      control->bound_norm = this->info_.active_bound_norm;
+    }
   }
   if (model_kkt_status != HighsKktCheckStatus::kSatisfied ||
-      !this->original_lp_) 
+      !this->original_lp_) {
     return statusReturn(model_kkt_status);
-
+  }
 
   // KKT satisfied for the presolved problem and there is data to test
   // for the original problem, so check KKT for original problem
-  //
+  model_type = "Original " + model_class;
+
   // Requires data in control
   assert(control);
 
@@ -120,9 +132,10 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status, const 
     // Postsolve can only fail if there is no primal solution, or if
     // there is an error in forming the basis
     assert(!solution.value_valid || basis.valid);
-    control->postsolve_message = highsFormatToString(
-                 "HighsKktCheck::ok Postsolve return status: %s\n",
-                 utilPostsolveStatusToString(postsolve_status).c_str());
+    this->postsolve_statement_ = highsFormatToString(
+        "HighsKktCheck::status Postsolve return status: %s\n",
+        utilPostsolveStatusToString(postsolve_status).c_str());
+    this->optimality_statement_ = "Postsolve failure";
     return statusReturn(HighsKktCheckStatus::kPostsolveFailure);
   }
   HighsModelStatus original_model_status = model_status;
@@ -138,12 +151,14 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status, const 
     original_hessian_gradient_p = original_hessian_gradient.data();
   }
   this->original_model_info_ = this->info_;
-  const HighsKktCheckStatus original_model_kkt_status = this->kktCheck(
-      original_model_status, this->original_model_info_, *original_lp_,
-      original_hessian_gradient_p, original_solution, basis, options, call_message,
-      control);
+  const HighsKktCheckStatus original_model_kkt_status =
+      this->kktCheck(original_model_status, this->original_model_info_,
+                     *original_lp_, original_hessian_gradient_p,
+                     original_solution, basis, options, call_message, control);
   if (original_model_kkt_status != HighsKktCheckStatus::kSatisfied) {
-    if (this->primalDualPostsolveWarning(control) == HighsKktCheckStatus::kPostsolveFailure)
+    if (this->primalDualPostsolveWarning(
+            control->postsolve_warning_threshold) ==
+        HighsKktCheckStatus::kPostsolveFailure)
       return statusReturn(HighsKktCheckStatus::kPostsolveFailure);
   }
   return statusReturn(original_model_kkt_status);
@@ -156,9 +171,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
     const std::string& call_message, HighsKktCheckControl* control) {
   if (!solution.value_valid) return HighsKktCheckStatus::kError;
   const double max_allowed_tolerance_relative_violation =
-    control ?
-    control->max_violation :
-    kKktMaxAllowedRelativeViolation;
+      control ? control->max_violation : kKktDefaultMaxAllowedRelativeViolation;
   const bool allow_logging = control ? control->allow_logging : true;
   const bool has_dual_values = solution.dual_valid;
   const HighsLogOptions& log_options = options.log_options;
@@ -474,18 +487,23 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
   // arithmetic, but let's not try too hard...)
   assert(max_tolerance_relative_violation == 0 ||
          max_tolerance_relative_violation >= 1);
+  // Default statement
+  this->optimality_statement_ = highsFormatToString(
+      "Not optimal: relative violation of absolute tolerances is %8.3g",
+      max_tolerance_relative_violation);
   // Now see whether optimality is compromised or permitted given the tolerance
   // failures
   if (model_status == HighsModelStatus::kOptimal) {
     if (max_tolerance_relative_violation >
         max_allowed_tolerance_relative_violation) {
       model_status = HighsModelStatus::kUnknown;
+      this->optimality_statement_ = highsFormatToString(
+          "Model status changed from \"Optimal\" to \"Unknown\""
+          " since relative violation of absolute tolerances is %8.3g",
+          max_tolerance_relative_violation);
       if (allow_logging) {
-        highsLogUser(
-            log_options, HighsLogType::kWarning,
-            "Model status changed from \"Optimal\" to \"Unknown\""
-            " since relative violation of absolute tolerances is %8.3g\n",
-            max_tolerance_relative_violation);
+        highsLogUser(log_options, HighsLogType::kWarning, "%s\n",
+                     this->optimality_statement_.c_str());
         highsLogUser(
             log_options, HighsLogType::kInfo,
             "         Using active cost norm = %8.3g; active bound norm "
@@ -497,36 +515,43 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
       // violations (ie greater than 1)
       if (max_allowed_tolerance_relative_violation > 1 &&
           max_tolerance_relative_violation > 1) {
+        this->optimality_statement_ = highsFormatToString(
+            "Model status remains \"Optimal\" since relative violation of "
+            "absolute tolerances is no more than %8.3g",
+            max_tolerance_relative_violation);
         if (allow_logging)
-          highsLogUser(
-              log_options, HighsLogType::kInfo,
-              "Model status is \"Optimal\" since relative violation of "
-              "absolute tolerances is no more than %8.3g\n",
-              max_tolerance_relative_violation);
+          highsLogUser(log_options, HighsLogType::kInfo, "%s\n",
+                       this->optimality_statement_.c_str());
+      } else {
+        this->optimality_statement_ =
+            "Model status remains \"Optimal\" since absolute tolerances are "
+            "satisfied";
       }
     }
   } else if (model_status == HighsModelStatus::kUnknown &&
              max_tolerance_relative_violation <=
                  max_allowed_tolerance_relative_violation) {
     model_status = HighsModelStatus::kOptimal;
+    this->optimality_statement_ =
+        "Model status changed from \"Unknown\" to \"Optimal\"";
     if (allow_logging)
-      highsLogUser(log_options, HighsLogType::kWarning,
-                   "Model status changed from \"Unknown\" to \"Optimal\"\n");
+      highsLogUser(log_options, HighsLogType::kWarning, "%s\n",
+                   this->optimality_statement_.c_str());
   }
   info.valid = true;
-  return model_status == HighsModelStatus::kOptimal ?
-    HighsKktCheckStatus::kSatisfied : HighsKktCheckStatus::kNotSatisfied;
+  return model_status == HighsModelStatus::kOptimal
+             ? HighsKktCheckStatus::kSatisfied
+             : HighsKktCheckStatus::kNotSatisfied;
 }
 
-HighsKktCheckStatus HighsKktCheck::primalDualPostsolveWarning(HighsKktCheckControl* control,
-                                               double threshold) const {
-  assert(control);
-  control->postsolve_message = "";
-  control->postsolve_warning = false;
+HighsKktCheckStatus HighsKktCheck::primalDualPostsolveWarning(
+    const double postsolve_warning_threshold) {
+  this->postsolve_statement_ = "";
+  this->postsolve_warning_ = false;
   HighsKktCheckStatus postsolve_status = HighsKktCheckStatus::kNotSet;
 
-  auto primalDualPostsolveWarningReturn = [&] () {
-    assert(control->postsolve_message != "");
+  auto primalDualPostsolveWarningReturn = [&]() {
+    assert(this->postsolve_statement_ != "");
     assert(postsolve_status != HighsKktCheckStatus::kNotSet);
     return postsolve_status;
   };
@@ -534,7 +559,7 @@ HighsKktCheckStatus HighsKktCheck::primalDualPostsolveWarning(HighsKktCheckContr
   // Without valid info for the original model, no warning can be
   // assessed
   if (!this->original_model_info_.valid) {
-    control->postsolve_message =
+    this->postsolve_statement_ =
         "No valid info for the original model, so any primal-dual postsolve "
         "error cannot be assessed";
     postsolve_status = HighsKktCheckStatus::kPostsolveFailure;
@@ -545,7 +570,7 @@ HighsKktCheckStatus HighsKktCheck::primalDualPostsolveWarning(HighsKktCheckContr
   assert(this->info_.valid);
   // Cannot expect KKT errors to be less for the original model than
   // the presolved model
-  assert(threshold >= 1.0);
+  assert(postsolve_warning_threshold >= 1.0);
   // this->original_model_info_.valid
   double reduced_model_max_tolerance_relative_violation =
       this->info_.max_tolerance_relative_violation;
@@ -560,14 +585,15 @@ HighsKktCheckStatus HighsKktCheck::primalDualPostsolveWarning(HighsKktCheckContr
   if (reduced_model_max_tolerance_relative_violation > 0) {
     issue_postsolve_warning =
         original_model_max_tolerance_relative_violation >
-        threshold * reduced_model_max_tolerance_relative_violation;
+        postsolve_warning_threshold *
+            reduced_model_max_tolerance_relative_violation;
   } else {
     // No primal/dual infeasibilities or residual errors in the reduced model
-    issue_postsolve_warning =
-        original_model_max_tolerance_relative_violation > threshold;
+    issue_postsolve_warning = original_model_max_tolerance_relative_violation >
+                              postsolve_warning_threshold;
   }
   if (issue_postsolve_warning) {
-    control->postsolve_message = highsFormatToString(
+    this->postsolve_statement_ = highsFormatToString(
         "Relative violation of primal-dual tolerances in the original model "
         "(%8.3g) exceeds that for the presolved model (%8.3g) by a factor of "
         "%8.3g, suggesting error in postsolve\n",
@@ -575,18 +601,18 @@ HighsKktCheckStatus HighsKktCheck::primalDualPostsolveWarning(HighsKktCheckContr
         reduced_model_max_tolerance_relative_violation,
         original_model_max_tolerance_relative_violation /
             reduced_model_max_tolerance_relative_violation);
-    control->postsolve_warning = true;
+    this->postsolve_warning_ = true;
     postsolve_status = HighsKktCheckStatus::kPostsolveWarning;
     return primalDualPostsolveWarningReturn();
   }
-  control->postsolve_message = "No primal-dual postsolve error suspected";
+  this->postsolve_statement_ = "No primal-dual postsolve error suspected";
   postsolve_status = HighsKktCheckStatus::kPostsolveOk;
   return primalDualPostsolveWarningReturn();
 }
 
 /*
 void HighsKktCheckControl::clear() {
-  this->max_violation = kKktMaxAllowedRelativeViolation;
+  this->max_violation = kKktDefaultMaxAllowedRelativeViolation;
   this->allow_logging = true;
   this->cost_norm = -1;
   this->bound_norm = -1;
@@ -594,22 +620,23 @@ void HighsKktCheckControl::clear() {
 }
 */
 
-std::string HighsKktCheck::checkStatusToString(const HighsKktCheckStatus check_status) const {
+std::string HighsKktCheck::checkStatusToString(
+    const HighsKktCheckStatus check_status) const {
   switch (check_status) {
-  case HighsKktCheckStatus::kNotSet :
-    return "Not set";
-  case HighsKktCheckStatus::kSatisfied :
-    return "Satisfied";
-  case HighsKktCheckStatus::kNotSatisfied :
-    return "Not satsfied";
-  case HighsKktCheckStatus::kError :
-    return "Error";
-  case HighsKktCheckStatus::kPostsolveOk :
-    return "Postsolve OK";
-  case HighsKktCheckStatus::kPostsolveWarning :
-    return "Postsolve warning";
-  case HighsKktCheckStatus::kPostsolveFailure :
-    return "Postsolve failure";
+    case HighsKktCheckStatus::kNotSet:
+      return "Not set";
+    case HighsKktCheckStatus::kSatisfied:
+      return "Satisfied";
+    case HighsKktCheckStatus::kNotSatisfied:
+      return "Not satsfied";
+    case HighsKktCheckStatus::kError:
+      return "Error";
+    case HighsKktCheckStatus::kPostsolveOk:
+      return "Postsolve OK";
+    case HighsKktCheckStatus::kPostsolveWarning:
+      return "Postsolve warning";
+    case HighsKktCheckStatus::kPostsolveFailure:
+      return "Postsolve failure";
   }
   return "Not known";
 }

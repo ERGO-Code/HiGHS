@@ -1810,6 +1810,12 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   HighsKktCheck* kkt_check = control_.kktCheck();
   HighsKktCheckControl kkt_check_control;
   kkt_check_control.allow_logging = logger_.debug(2);
+  // By passing the user's values for the cost and bound norms, a
+  // comparison with the "active" values used for the KKT check (with
+  // the presolved model) will be made, and the internal values will
+  // overwrite these values
+  kkt_check_control.cost_norm = model_.normScaledObj();
+  kkt_check_control.bound_norm = model_.normScaledRhs();
 
   HighsKktCheckStatus kkt_status;
   if (model_.qp()) {
@@ -1818,7 +1824,7 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
 				   "During HiPO solve", &kkt_check_control);
   } else {
     kkt_check_control.max_violation =
-      stagnation ? kKktStagnationRelativeViolation : kKktMaxAllowedRelativeViolation;
+      stagnation ? kKktStagnationRelativeViolation : kKktDefaultMaxAllowedRelativeViolation;
     kkt_status = kkt_check->status(model_status, lp, highs_solution,
 				   "During HiPO solve", &kkt_check_control);
   }
@@ -1830,28 +1836,36 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   //
   // By default the KKT check fails
   bool success = false;
+  const std::string cost_bound_norm_statement = kkt_check->getCostBoundNormStatement() + "\n";
+  logger_.print(cost_bound_norm_statement.c_str());
+  const std::string optimality_statement = kkt_check->getOptimalityStatement() + "\n";
   switch (kkt_status) {
   case HighsKktCheckStatus::kSatisfied :
+    logger_.print(optimality_statement.c_str());
     success = true;
     break;
   case HighsKktCheckStatus::kNotSatisfied :
+    logger_.print(optimality_statement.c_str());
     break;
-  case HighsKktCheckStatus::kPostsolveWarning : {
-    std::string message = message = "Kkt check postsolve: " + kkt_check_control.postsolve_message;
-    logger_.printInfo(message.c_str());}
+  case HighsKktCheckStatus::kPostsolveWarning :
+    {
+      const std::string postsolve_statement = "Kkt check postsolve: " + kkt_check->getPostsolveStatement() + "\n";
+      logger_.print(postsolve_statement.c_str());
+    }
   default :
     // Log a KKT check problem:
     //
     // kError so shouldn't happen, since it's a coding error 
     //
     // kPostsolveWarning suggests that there is an error in
-    // primal-dual postsolve, and kkt_check_control.postsolve_message
+    // primal-dual postsolve, and kkt_check_control.postsolve_statement
     // contains some relevant information
     //
     // kPostsolveFailure shouldn't happen since it can only occur if
     // there's a coding error, or for primal-dual-basis postsolve
-    std::string message = "Kkt check status = \"" + kkt_check->checkStatusToString(kkt_status) + "\"";
-    logger_.printInfo(message.c_str());
+    const std::string kkt_statement = "Kkt check status = \"" +
+      kkt_check->checkStatusToString(kkt_status) + "\"\n";
+    logger_.print(kkt_statement.c_str());
   }
   if (success) {
     logger_.printInfo("Kkt check successful\n");
