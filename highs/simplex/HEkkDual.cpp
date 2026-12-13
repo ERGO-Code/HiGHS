@@ -352,15 +352,8 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
                   info.sum_dual_infeasibilities);
       HighsStatus return_status = HighsStatus::kOk;
       analysis->simplexTimerStart(SimplexPrimalPhase2Clock);
-      // Switch off any bound perturbation
-      double save_primal_simplex_bound_perturbation_multiplier =
-          info.primal_simplex_bound_perturbation_multiplier;
-      info.primal_simplex_bound_perturbation_multiplier = 0;
       HEkkPrimal primal_solver(ekk_instance_);
       HighsStatus call_status = primal_solver.solve(true);
-      // Restore any bound perturbation
-      info.primal_simplex_bound_perturbation_multiplier =
-          save_primal_simplex_bound_perturbation_multiplier;
       analysis->simplexTimerStop(SimplexPrimalPhase2Clock);
       assert(ekk_instance_.called_return_from_solve_);
       return_status = interpretCallStatus(options.log_options, call_status,
