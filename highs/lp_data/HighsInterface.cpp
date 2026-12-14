@@ -2205,9 +2205,19 @@ HighsStatus Highs::elasticityFilterReturn(
     this->model_.lp_.a_matrix_.productQuad(this->solution_.row_value,
                                            this->solution_.col_value);
     this->solution_.value_valid = true;
-    // Set the feasibility objective and any KKT failures
-    info_.objective_function_value = objective_function_value;
+    // The feasibility objective is not the LP objective value and,
+    // prior to creating the HighsKktCheck class, the feasibility
+    // objective was returned by setting
+    //
+    // info_.objective_function_value = objective_function_value;
+    //
+    // here
     getKktFailures(options_, model_, solution_, basis_, info_);
+    // Since getKktFailures records the LP objective value in
+    // info_.objective_function_value, if there's a desire to revert
+    // to recording the feasibility objective, set
+    // info_.objective_function_value = objective_function_value here
+    assert(info_.valid);
     info_.valid = true;
   }
 

@@ -1092,16 +1092,10 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     assert(have_values);
   }
 
-  HighsCDouble primal_objective_value_quad = computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value);
-  HighsCDouble check_primal_objective_value_quad = HighsCDouble(highs_info.objective_function_value);
-  double diff =
-    std::fabs(double(primal_objective_value_quad - check_primal_objective_value_quad)) /
-    (1.0 + std::fabs(double(primal_objective_value_quad)) + std::fabs(double(check_primal_objective_value_quad)));
-  if (diff > 1e-12) {
-    printf("Objective value diff = %g; obj0 = %g; obj2 = %g\n", diff,
-			   double(primal_objective_value_quad), double(check_primal_objective_value_quad));
-    //    assert(diff<1e-12);
-  }
+  // Compute the primal objective value in quad precision, at least
+  // for the highs_info record
+  HighsCDouble primal_objective_value_quad =
+    computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value);
   highs_info.objective_function_value = double(primal_objective_value_quad);
   if (have_dual_solution) {
     // Determine the primal-dual objective error

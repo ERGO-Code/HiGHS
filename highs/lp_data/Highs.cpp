@@ -4801,7 +4801,6 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       this->model_status_ = HighsModelStatus::kUnknown;
       invalidateInfo();
       HighsLp& lp = this->model_.lp_;
-      this->info_.objective_function_value = double(lp.objectiveValueQuad(this->solution_.col_value));
       const bool get_residuals = true;
       getKktFailures(this->options_, this->model_.lp_, nullptr, this->solution_,
                      this->info_, get_residuals);
@@ -5366,9 +5365,7 @@ HighsStatus Highs::crossover(const HighsSolution& user_solution) {
     return_status = callCrossover(options_, model_.lp_, basis_, solution_,
                                   model_status_, info_, callback_);
     if (return_status == HighsStatus::kError) return return_status;
-    // Get the objective and any KKT failures
-    info_.objective_function_value =
-        double(model_.objectiveValueQuad(solution_.col_value));
+    // Get any KKT failures
     getLpKktFailures(options_, model_.lp_, solution_, basis_, info_);
   }
   return returnFromHighs(return_status);
