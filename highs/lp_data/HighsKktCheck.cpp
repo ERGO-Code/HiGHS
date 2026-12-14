@@ -188,7 +188,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
     optimality_tolerance = options.kkt_tolerance;
   }
   const bool get_residuals = !basis.valid;
-  info.objective_function_value = double(computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value));
+  //  info.objective_function_value = double(computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value));
   if (hessian_gradient) {
     getKktFailures(options, lp, hessian_gradient, solution, info,
                    get_residuals);
@@ -1093,8 +1093,8 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     assert(have_values);
   }
 
-  HighsCDouble primal_objective_value_quad = HighsCDouble(highs_info.objective_function_value);
-  HighsCDouble check_primal_objective_value_quad = computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value);
+  HighsCDouble primal_objective_value_quad = computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value);
+  HighsCDouble check_primal_objective_value_quad = HighsCDouble(highs_info.objective_function_value);
   double diff =
     std::fabs(double(primal_objective_value_quad - check_primal_objective_value_quad)) /
     (1.0 + std::fabs(double(primal_objective_value_quad)) + std::fabs(double(check_primal_objective_value_quad)));
