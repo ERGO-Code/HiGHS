@@ -187,6 +187,14 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
     dual_residual_tolerance = options.kkt_tolerance;
     optimality_tolerance = options.kkt_tolerance;
   }
+
+  const bool solve_as_mip = lp.isMip() && !options.solve_relaxation;
+  HighsKktTolerances tolerances = options.getKktTolerances(solve_as_mip);
+  primal_feasibility_tolerance = tolerances.primal_feasibility;
+  dual_feasibility_tolerance = tolerances.dual_feasibility;
+  primal_residual_tolerance = tolerances.primal_residual;
+  dual_residual_tolerance = tolerances.dual_residual;
+  optimality_tolerance = tolerances.optimality;
   
   const bool get_residuals = !basis.valid;
   if (hessian_gradient) {
@@ -705,6 +713,13 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     dual_residual_tolerance = options.kkt_tolerance;
     optimality_tolerance = options.kkt_tolerance;
   }
+  const bool solve_as_mip = lp.isMip() && !options.solve_relaxation;
+  HighsKktTolerances tolerances = options.getKktTolerances(solve_as_mip);
+  primal_feasibility_tolerance = tolerances.primal_feasibility;
+  dual_feasibility_tolerance = tolerances.dual_feasibility;
+  primal_residual_tolerance = tolerances.primal_residual;
+  dual_residual_tolerance = tolerances.dual_residual;
+  optimality_tolerance = tolerances.optimality;
   // highs_info are the values computed in this method
 
   HighsInt& num_primal_infeasibility = highs_info.num_primal_infeasibilities;
@@ -1860,6 +1875,14 @@ bool reportKktFailures(const HighsLp& lp, const HighsOptions& options,
     dual_residual_tolerance = options.kkt_tolerance;
     optimality_tolerance = options.kkt_tolerance;
   }
+  const bool solve_as_mip = lp.isMip() && !options.solve_relaxation;
+  HighsKktTolerances tolerances = options.getKktTolerances(solve_as_mip);
+  mip_feasibility_tolerance = tolerances.mip_feasibility;
+  primal_feasibility_tolerance = tolerances.primal_feasibility;
+  dual_feasibility_tolerance = tolerances.dual_feasibility;
+  primal_residual_tolerance = tolerances.primal_residual;
+  dual_residual_tolerance = tolerances.dual_residual;
+  optimality_tolerance = tolerances.optimality;
 
   const bool force_report = options.log_dev_level >= kHighsLogDevLevelInfo;
   const bool complementarity_error =

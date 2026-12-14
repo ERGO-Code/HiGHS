@@ -3164,15 +3164,7 @@ HighsStatus Highs::userScaleSolution(HighsUserScaleData& data,
   if (has_integrality)
     info_.mip_dual_bound *= (bound_scale_value * objective_scale_value);
 
-  HighsUndoStack options_undo;
-  // Remember to check primal feasibility using the tolerance used
-  // when the model was solved
-  if (model_.isMip() && !options_.solve_relaxation)
-    options_undo.set(options_.primal_feasibility_tolerance,
-                     options_.getMipPrimalFeasibilityTolerance());
   getKktFailures(options_, model_, solution_, basis_, info_);
-  // Restore the primal feasibility tolerance
-  options_undo.reset();
   return reportKktFailures(model_.lp_, options_, info_,
                            "After removing user scaling")
              ? HighsStatus::kWarning

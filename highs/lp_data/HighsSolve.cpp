@@ -1341,11 +1341,6 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   HighsBasis basis;
   // Get the objective and any KKT failures
   info.objective_function_value = solver.solution_objective_;
-  // Remember to judge primal feasibility according to
-  // mip_feasibility_tolerance, so take a copy of the original
-  // value...
-  options_undo.set(options.primal_feasibility_tolerance,
-                   options.getMipPrimalFeasibilityTolerance());
   // NB getKktFailures sets the primal and dual solution status
   getLpKktFailures(options, lp, solution, basis, info);
   // Recover the primal feasibility tolerance
