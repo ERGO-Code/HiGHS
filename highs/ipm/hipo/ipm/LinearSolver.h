@@ -13,6 +13,9 @@
 
 namespace hipo {
 
+struct Iterate;
+struct KktMatrix;
+
 // Interface class for solving augmented system or normal equations.
 //
 // Any linear solver needs to define the functions:
@@ -109,10 +112,6 @@ class LinearSolver {
   // memory held, in bytes
   virtual Int64 heldBytes() const { return 0; }
 
-  // memory held by HiPO outside the linear solver, in bytes, counted against
-  // the memory limit
-  virtual void setBaseMemory(Int64) {}
-
   // Whether the factorisation can drop bad pivots, see dropBadPivots.
   virtual bool canDropPivots() const { return false; }
 
@@ -131,6 +130,11 @@ inline std::string LinearSolverTypeToString(LinearSolverType t) {
   if (found != type_map.end()) return found->second;
   return "XUnknown";
 }
+
+// memory held by HiPO outside the linear solver, in bytes; it and kkt may be
+// null
+Int64 baseMemoryBytes(const Model& model, const Iterate* it,
+                      const KktMatrix* kkt);
 
 }  // namespace hipo
 

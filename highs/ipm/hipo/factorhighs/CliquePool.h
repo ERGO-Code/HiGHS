@@ -2,7 +2,6 @@
 #define FACTORHIGHS_CLIQUE_POOL_H
 
 #include <atomic>
-#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -37,9 +36,7 @@ class CliquePool {
 
  private:
   struct Block {
-    std::unique_ptr<double[]> alloc;
-    double* data = nullptr;
-    Int64 bytes = 0;
+    AlignedBuffer<double> buffer;
     Int size_class = -1;
     bool in_use = false;
   };

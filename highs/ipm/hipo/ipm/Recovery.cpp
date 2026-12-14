@@ -76,13 +76,15 @@ Recovery::ProposedAction Recovery::proposeAction(
   else
     streak_of_clean_iter = 0;
 
+  if (report.alpha_min >= kShortStepAlpha) long_step_since_decrease = true;
+
   // Issues in decreasing order of priority; the first one for which an action
   // can be chosen is acted upon.
   RecoveryAction action = RecoveryAction::kNone;
 
-  // 1: reg- brought the numerical trouble back
+  // 1: reg- brought the numerical trouble back, or made the steps collapse
   const bool undo_decrease =
-      hasNumericalTrouble(report) &&
+      (hasNumericalTrouble(report) || !long_step_since_decrease) &&
       lastRegChange() == RecoveryAction::kDecreaseReg &&
       available(RecoveryAction::kUndoDecreaseReg, capabilities);
 
@@ -141,6 +143,7 @@ Recovery::ProposedAction Recovery::proposeAction(
   if (action != RecoveryAction::kNone) proposed_actions.push_back(proposed);
 
   if (action == RecoveryAction::kIncreaseReg) streak_of_clean_iter = 0;
+  if (action == RecoveryAction::kDecreaseReg) long_step_since_decrease = false;
 
   return proposed;
 }

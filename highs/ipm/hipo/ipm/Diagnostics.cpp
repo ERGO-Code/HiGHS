@@ -227,104 +227,122 @@ bool Diagnostics::residualReductionTest(const Iterate& it,
   return passed;
 }
 
-bool Diagnostics::progressTest(const Iterate& it, Int iter, double feas_tol,
-                               double opt_tol, double crossover_tol,
-                               bool& no_window_progress, bool& no_best_progress,
-                               bool& feas_progress,
-                               std::stringstream& log_stream) {
-  const Int num = kNumProgressQuantities;
-  // The progress of the gap is measured with mu. The relative gap saturates at
-  // 2 when one objective is much larger than the other, and then does not show
-  // any progress. The absolute gap |pobj - dobj| can pass close to zero when
-  // the objectives cross, which happens at infeasible points, and this gives a
-  // best value that later iterates cannot improve. mu is non-negative, does not
-  // saturate, and its ratios are scale-invariant. Whether the gap is above its
-  // tolerance is decided with the relative gap instead.
-  const double value[num] = {it.pinf, it.dinf, it.mu, it.infeas_drop};
-  const double tol_value[num] = {it.pinf, it.dinf, it.pdgap, it.infeas_drop};
-  const double tol[num] = {feas_tol, feas_tol, opt_tol, crossover_tol};
-  const char* name[num] = {"pinf", "dinf", "mu", "drop"};
+void Diagnostics::recordProgress(Int k, const ProgressInput& input, Int iter) {
+  std::vector<double>& history = progress_history[k];
+  std::vector<HighsBool>& above = above_tol_history[k];
 
-  // infeas_drop is computed only in some cases, otherwise it is zero
-  const bool available[num] = {true, true, true, it.infeas_drop > 0.0};
-
-  // Record the history and best value of each available quantity, whether it
-  // is tracked or not. This data is never reset, except by clear(), so that a
-  // quantity that moves above and below its tolerance cannot pass the tests
-  // just by restarting its window.
-  for (Int k = 0; k < num; ++k) {
-    if (!available[k]) continue;
-
-    std::vector<double>& history = progress_history[k];
-    std::vector<HighsBool>& above = above_tol_history[k];
-    history.push_back(value[k]);
-    above.push_back(tol_value[k] > tol[k]);
-    if (static_cast<Int>(history.size()) > kProgressMaxIter + 1) {
-      history.erase(history.begin());
-      above.erase(above.begin());
+  if (!input.available) {
+    // the window of pdgap restarts at each point where it is not measured
+    if (k == kGap) {
+      history.clear();
+      above.clear();
     }
-
-    if (value[k] < kProgressFactor * progress_ref[k]) {
-      progress_ref[k] = value[k];
-      progress_iter[k] = iter;
-    }
+    return;
   }
 
-  // A quantity is tracked only if it is above its tolerance, or if it was above
-  // its tolerance at the start of the window. Otherwise, a quantity that has
-  // just reached its tolerance would be ignored, even though it made progress
-  // in the window.
-  bool tracked[num];
+  history.push_back(input.value);
+  above.push_back(input.above_tol);
+  if (static_cast<Int>(history.size()) > kProgressMaxIter + 1) {
+    history.erase(history.begin());
+    above.erase(above.begin());
+  }
+
+  if (input.value < kProgressFactor * progress_ref[k]) {
+    progress_ref[k] = input.value;
+    progress_iter[k] = iter;
+  }
+}
+
+void Diagnostics::trackedQuantities(const ProgressInput* input,
+                                    bool* tracked) const {
+  bool trackable[kNumProgressQuantities];
+  for (Int k = 0; k < kNumProgressQuantities; ++k) {
+    trackable[k] = input[k].available;
+    // pdgap only with a full window, so that it does not pass the window test
+    // just because its history is short
+    if (k == kGap)
+      trackable[k] =
+          trackable[k] &&
+          static_cast<Int>(progress_history[k].size()) > kProgressMaxIter;
+  }
+
+  // Track a quantity above its tolerance, or that was above its tolerance at
+  // the start of the window: one that has just reached its tolerance may still
+  // have made progress in the window.
   bool any_tracked = false;
-  for (Int k = 0; k < num; ++k) {
+  for (Int k = 0; k < kNumProgressQuantities; ++k) {
     const std::vector<HighsBool>& above = above_tol_history[k];
     const bool was_above = !above.empty() && above.front();
-    tracked[k] = available[k] && (tol_value[k] > tol[k] || was_above);
+    tracked[k] = trackable[k] && (input[k].above_tol || was_above);
     if (tracked[k]) any_tracked = true;
   }
 
   // If no quantity is above its tolerance, but the ipm is still iterating,
   // track all of them.
   if (!any_tracked)
-    for (Int k = 0; k < num; ++k) tracked[k] = available[k];
+    for (Int k = 0; k < kNumProgressQuantities; ++k) tracked[k] = trackable[k];
+}
+
+bool Diagnostics::windowPassed(Int k) const {
+  const std::vector<double>& history = progress_history[k];
+  // not enough history yet
+  if (static_cast<Int>(history.size()) <= kProgressMaxIter) return true;
+  const double window_min =
+      *std::min_element(history.begin() + 1, history.end());
+  return window_min < kProgressFactor * history.front();
+}
+
+bool Diagnostics::bestPassed(Int k, Int iter) const {
+  return iter - progress_iter[k] < kProgressBestMaxIter;
+}
+
+bool Diagnostics::progressTest(const Iterate& it, Int iter, double feas_tol,
+                               double opt_tol, double crossover_tol,
+                               bool& no_window_progress, bool& no_best_progress,
+                               bool& feas_progress,
+                               std::stringstream& log_stream) {
+  const double gap_feas_tol = kProgressGapFeasFactor * feas_tol;
+  const bool nearly_feasible =
+      it.pinf <= gap_feas_tol && it.dinf <= gap_feas_tol;
+  const ProgressInput input[kNumProgressQuantities] = {
+      {"pinf", it.pinf, it.pinf > feas_tol, true},
+      {"dinf", it.dinf, it.dinf > feas_tol, true},
+      // the gap measured by mu: the relative gap can saturate at 2, and at
+      // infeasible points the absolute gap can cross zero
+      {"mu", it.mu, it.pdgap > opt_tol, true},
+      // computed only in some cases, otherwise zero
+      {"drop", it.infeas_drop, it.infeas_drop > crossover_tol,
+       it.infeas_drop > 0.0},
+      // at (nearly) feasible points mu can stall or grow while the gap still
+      // falls
+      {"pdgap", it.pdgap, it.pdgap > opt_tol, nearly_feasible},
+  };
+
+  for (Int k = 0; k < kNumProgressQuantities; ++k)
+    recordProgress(k, input[k], iter);
+
+  bool tracked[kNumProgressQuantities];
+  trackedQuantities(input, tracked);
 
   // The tests pass if any tracked quantity passes them.
   bool window_passed = false;
   bool best_passed = false;
   feas_progress = false;
-  for (Int k = 0; k < num; ++k) {
+  for (Int k = 0; k < kNumProgressQuantities; ++k) {
     if (!tracked[k]) continue;
-    const std::vector<double>& history = progress_history[k];
-
-    // Window test: check if, at some point in the last kProgressMaxIter
-    // iterations, the quantity was smaller by a factor kProgressFactor than
-    // kProgressMaxIter iterations ago. If there is not enough history yet, the
-    // test passes.
-    bool decreased_in_window =
-        static_cast<Int>(history.size()) <= kProgressMaxIter;
-    if (!decreased_in_window) {
-      const double window_min =
-          *std::min_element(history.begin() + 1, history.end());
-      decreased_in_window = window_min < kProgressFactor * history.front();
-    }
-    if (decreased_in_window) {
+    if (windowPassed(k)) {
       window_passed = true;
-      // k = 0, 1 are pinf and dinf
-      if (k <= 1) feas_progress = true;
+      if (k == kPinf || k == kDinf) feas_progress = true;
     }
-
-    // Best test: check if the best value was improved by a factor
-    // kProgressFactor in the last kProgressBestMaxIter iterations. This
-    // detects quantities that oscillate, which may pass the window test.
-    if (iter - progress_iter[k] < kProgressBestMaxIter) best_passed = true;
+    if (bestPassed(k, iter)) best_passed = true;
   }
 
   if (!window_passed) {
     log_stream << "No progress in last " << kProgressMaxIter << " iterations:";
-    for (Int k = 0; k < num; ++k) {
+    for (Int k = 0; k < kNumProgressQuantities; ++k) {
       if (!tracked[k]) continue;
-      log_stream << " " << name[k] << " " << sci(value[k], 0, 1) << " (was "
-                 << sci(progress_history[k].front(), 0, 1) << ")";
+      log_stream << " " << input[k].name << " " << sci(input[k].value, 0, 1)
+                 << " (was " << sci(progress_history[k].front(), 0, 1) << ")";
     }
     log_stream << "\n";
   }
@@ -332,10 +350,10 @@ bool Diagnostics::progressTest(const Iterate& it, Int iter, double feas_tol,
   if (!best_passed) {
     log_stream << "No improvement of best values in last "
                << kProgressBestMaxIter << " iterations:";
-    for (Int k = 0; k < num; ++k) {
+    for (Int k = 0; k < kNumProgressQuantities; ++k) {
       if (!tracked[k]) continue;
-      log_stream << " " << name[k] << " " << sci(value[k], 0, 1) << " (best "
-                 << sci(progress_ref[k], 0, 1) << ")";
+      log_stream << " " << input[k].name << " " << sci(input[k].value, 0, 1)
+                 << " (best " << sci(progress_ref[k], 0, 1) << ")";
     }
     log_stream << "\n";
   }

@@ -7,33 +7,34 @@ namespace hipo {
 
 void CliqueStack::reserve(Int64 size) {
   // the old stack is kept until its content is copied
-  std::unique_ptr<double[]> alloc;
-  double* stack = allocateAligned(alloc, size, kCacheAlignBytes);
+  AlignedBuffer<double> buffer;
+  buffer.reset(size);
+  double* stack = buffer.data();
+  const double* old_stack = buffer_.data();
 
   // the bottom part stays at the start, the top part moves to the new end
-  const Int64 top_size = capacity_ - top_end_;
-  const Int64 shift = size - capacity_;
-  if (bottom_end_ > 0) std::memcpy(stack, stack_, bottom_end_ * sizeof(double));
+  const Int64 top_size = buffer_.capacity() - top_end_;
+  const Int64 shift = size - buffer_.capacity();
+  if (bottom_end_ > 0)
+    std::memcpy(stack, old_stack, bottom_end_ * sizeof(double));
   if (top_size > 0)
-    std::memcpy(stack + top_end_ + shift, stack_ + top_end_,
+    std::memcpy(stack + top_end_ + shift, old_stack + top_end_,
                 top_size * sizeof(double));
   for (SnPushed& s : pushed_)
     if (s.on_top) s.offset += shift;
 
-  alloc_ = std::move(alloc);
-  stack_ = stack;
-  capacity_ = size;
+  buffer_ = std::move(buffer);
   top_end_ += shift;
 }
 
 void CliqueStack::init(Int64 stack_size) {
   bottom_end_ = 0;
-  top_end_ = capacity_;
+  top_end_ = buffer_.capacity();
   workspace_ = nullptr;
   worksize_ = 0;
   pushed_.clear();
 
-  if (capacity_ < stack_size) reserve(stack_size);
+  if (buffer_.capacity() < stack_size) reserve(stack_size);
 }
 
 double* CliqueStack::setup(Int64 clique_size, bool on_top, bool& reallocation) {
@@ -49,16 +50,13 @@ double* CliqueStack::setup(Int64 clique_size, bool on_top, bool& reallocation) {
     const Int64 free_space = top_end_ - bottom_end_;
     if (clique_size > free_space) {
       reallocation = true;
-      reserve(capacity_ + clique_size - free_space);
+      reserve(buffer_.capacity() + clique_size - free_space);
     }
 
     // the workspace is at the free end of its part
     workspace_ =
-        on_top ? stack_ + top_end_ - clique_size : stack_ + bottom_end_;
+        on_top ? buffer_.data() + top_end_ - clique_size : buffer_.data() + bottom_end_;
     worksize_ = clique_size;
-
-    // initialize workspace to zero
-    std::memset(workspace_, 0, worksize_ * sizeof(double));
   }
 
   return workspace_;
@@ -71,7 +69,7 @@ const double* CliqueStack::getChild(Int& child_sn) const {
   const SnPushed& child = pushed_.back();
   assert(child.on_top != work_on_top_ || !worksize_);
   child_sn = child.sn;
-  return stack_ + child.offset;
+  return buffer_.data() + child.offset;
 }
 
 void CliqueStack::popChild() {
@@ -100,7 +98,7 @@ void CliqueStack::pushWork(Int sn) {
       offset = bottom_end_;
       bottom_end_ += worksize_;
     }
-    assert(stack_ + offset == workspace_);
+    assert(buffer_.data() + offset == workspace_);
 
     // keep track of supernodes pushed
     pushed_.push_back({sn, worksize_, offset, work_on_top_});

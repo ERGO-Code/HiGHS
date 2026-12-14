@@ -28,6 +28,7 @@ const double kProgressFactor = 0.95;
 const Int kProgressMaxIter = 5;
 const Int kProgressBestMaxIter = 20;
 const double kFrozenTol = 1e-3;
+const double kProgressGapFeasFactor = 100.0;
 
 // parameters for correctors
 const double kGammaCorrector = 0.1;
@@ -81,12 +82,7 @@ const double kSystemSymbNzMult = 5.0;
 
 // parameters for choice of parallelism
 const double kParallelLargeFlopsThresh = 1e7;
-const double kParallelLargeSpeedupThresh = 1;
-const double kParallelLargeSnThresh = 20.0;
-const double kParallelSmallSnThresh = 5.0;
 const Int kParallelMinNumberSn = 10;
-const double kParallelLargeStorageGB = 20.0;
-const double kParallelMaxTreeDepth = 1000;
 
 // parameters for choice of ordering
 const double kOrderingFlopsThresh = 1.2;
@@ -121,6 +117,7 @@ const double kScalingSmallBoundDiff = 1e-3;
 // parameters for free variables
 const double kFreeVarsInitialBound = 1e4;
 const double kFreeVarsCloseRatio = 0.5;
+const double kFreeVarsMoveFactor = 10.0;
 
 // parameters for parallel NE
 const Int kParallelNEStructTasks = 50;   // 32 < . <= 64

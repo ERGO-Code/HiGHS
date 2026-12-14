@@ -1,14 +1,13 @@
 #ifndef FACTORHIGHS_CLIQUE_STACK_H
 #define FACTORHIGHS_CLIQUE_STACK_H
 
-#include <memory>
 #include <vector>
 
 #include "ipm/hipo/auxiliary/AlignedMemory.h"
 #include "ipm/hipo/auxiliary/IntConfig.h"
 
-// Class to manage the stack of cliques when processing the elimination tree in
-// serial.
+// Class to manage a stack of cliques, used when processing the elimination tree
+// in serial, or a group of small subtrees of the parallel tree.
 //
 // The stack has two parts: the bottom part grows from the start of the memory
 // upwards, the top part from the end downwards, and the free space is in
@@ -23,9 +22,10 @@
 //   needed. If the parameter is correct, there will be no reallocation of stack
 //   during its operation.
 // - use setup, with the size of the clique that is being computed and its part
-//   of the stack, to initialize enough elements in the workspace. This also
-//   returns a pointer to write the new clique. The workspace is the space at
-//   the free end of its part, where the clique is computed and then stays.
+//   of the stack, to reserve enough elements in the workspace, uninitialised.
+//   This also returns a pointer to write the new clique. The workspace is the
+//   space at the free end of its part, where the clique is computed and then
+//   stays.
 // - use getChild to obtain information about the child clique that was pushed
 //   last. This also returns a pointer to read the data of the child clique.
 // - use popChild when the last child clique is no longer needed, to move on to
@@ -37,13 +37,9 @@
 namespace hipo {
 
 class CliqueStack {
-  // memory as allocated, and stack_, its first kCacheAlignBytes boundary (see
-  // AlignedMemory.h), with room for capacity_ entries
-  std::unique_ptr<double[]> alloc_{};
-  double* stack_ = nullptr;
-  Int64 capacity_ = 0;
+  AlignedBuffer<double> buffer_{};
 
-  // the bottom part is [0, bottom_end_), the top part is [top_end_, capacity_)
+  // the bottom part is [0, bottom_end_), the top part is [top_end_, capacity)
   Int64 bottom_end_ = 0;
   Int64 top_end_ = 0;
 
@@ -69,13 +65,11 @@ class CliqueStack {
   void popChild();
   void pushWork(Int sn);
 
+  bool empty() const { return pushed_.empty() && !workspace_; }
+  Int64 capacity() const { return buffer_.capacity(); }
+
   // memory held, in bytes
-  Int64 heldBytes() const {
-    return capacity_ > 0
-               ? allocateAlignedSize<double>(capacity_, kCacheAlignBytes) *
-                     sizeof(double)
-               : 0;
-  }
+  Int64 heldBytes() const { return buffer_.heldBytes(); }
 };
 
 }  // namespace hipo

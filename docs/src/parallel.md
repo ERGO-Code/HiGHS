@@ -97,6 +97,19 @@ correct, but the options provide ways of overriding them.
 The extent to which parallelism is used in HiPO depends on the value of the
 [threads](@ref option-threads) option (see above).
 
+HiPO is deterministic: solving the same problem with the same options gives the same
+result. Tree level parallelism does not change the result. Node level parallelism
+splits the dense operations into parts, which can round differently from the same
+operations performed in one go, so enabling or disabling it can slightly change the
+results. Whether this actually happens depends on the BLAS library used.
+
+On machines with more than one processor socket (NUMA machines), memory is split
+between the sockets, and a thread accesses the memory of its own socket faster than
+that of another. The factorisation of large problems moves a lot of memory, so its
+performance on such machines can depend on where the operating system places the
+memory and threads, and on how it manages them (for example, automatic NUMA balancing
+on Linux).
+
 ### Memory used by HiPO
 HiPO produces an estimate of the memory that would be used in serial mode.
 If multi-threading is used during the factorisation, the memory actually used can be

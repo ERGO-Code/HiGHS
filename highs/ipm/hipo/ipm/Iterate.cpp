@@ -759,6 +759,24 @@ bool Iterate::resetBest(Int iter) {
   return true;
 }
 
+bool Iterate::swapBest() {
+  if (best_iter < 0) return false;
+
+  x.swap(best_x);
+  xl.swap(best_xl);
+  xu.swap(best_xu);
+  y.swap(best_y);
+  zl.swap(best_zl);
+  zu.swap(best_zu);
+  model.swapBounds();
+
+  computeMu();
+  residual1234();
+  indicators();
+
+  return true;
+}
+
 void Iterate::computeInfeasDrop(bool crossover_on, double feas_tol,
                                 double opt_tol) {
   const bool feasible_optimal =

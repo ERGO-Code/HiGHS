@@ -829,9 +829,16 @@ HighsStatus writeMps(
   fprintf(file, "COLUMNS\n");
 
   auto noCostZeroColumn = [&](const HighsInt c_n) {
+    // Determines whether to write out a zero column cost
+    //
+    // Not if column cost is nonzero
     if (col_cost[c_n]) return false;
+    // Not if column is not empty
     if (a_start[c_n] < a_start[c_n + 1]) return false;
-    if (q_dim > 0 && q_value[q_start[c_n]]) return false;
+    // Before #3922, not if the column will appear in the Hessian, but
+    // that yields MPS files that cannot be read by other software
+    //
+    //    if (q_dim > 0 && q_value[q_start[c_n]]) return false;
     return true;
   };
 

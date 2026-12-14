@@ -10,6 +10,7 @@
 #include "Symbolic.h"
 #include "ipm/hipo/auxiliary/IntConfig.h"
 #include "ipm/hipo/auxiliary/Logger.h"
+#include "parallel/HighsParallel.h"
 
 namespace hipo {
 
@@ -79,7 +80,8 @@ class Factorise {
   DataCollector& data_;
   const FHoptions& FH_opt_;
 
-  CliqueStack& stack_;
+  // stacks of cliques, see FactoriseMemory
+  std::vector<CliqueStack>& stacks_;
 
   // scratch memory of the dense kernels, managed outside of Factorise
   ScratchArena& scratch_;
@@ -90,9 +92,34 @@ class Factorise {
   // true if holding extra_bytes more would exceed the memory limit
   bool exceedsMemoryLimit(Int64 extra_bytes) const;
 
+  enum class NodeKind { kSerial, kSingle, kGroupMember, kGroupHead };
+  struct NodeContext {
+    NodeKind kind;
+    CliqueStack* stack;
+    Int group;
+    highs::parallel::TaskGroup* children_tg;
+
+    bool single() const { return kind == NodeKind::kSingle; }
+    bool inGroup() const {
+      return kind == NodeKind::kGroupMember || kind == NodeKind::kGroupHead;
+    }
+    bool cliqueOnStack() const {
+      return kind == NodeKind::kSerial || kind == NodeKind::kGroupMember;
+    }
+  };
+
+  double* getClique(Int sn, const NodeContext& node, bool parallel);
+  const double* getChildClique(Int child_sn, const NodeContext& node);
+  void freeChildClique(Int child_sn, const NodeContext& node);
+
   void processTreeSerial();
+  bool initGroupStacks();
   void processTreeParallel();
-  void processSupernode(Int sn);
+  void processTask(Int sn);
+  void processSingleChain(Int top);
+  void processGroup(Int group);
+  void processSupernode(Int sn, const NodeContext& node);
+  void processSupernodeTask(Int sn, const NodeContext& node);
 
  public:
   Factorise(const Symbolic& S, Numeric& num, Int n, Int nz, const Int* rows,

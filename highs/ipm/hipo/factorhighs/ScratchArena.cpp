@@ -35,33 +35,28 @@ void* ScratchArena::push(Int thread, Int64 bytes) {
 
   // Chunks below top are in use, chunks above top are empty.
   Chunk* chunk = &stack.chunks[stack.top];
-  if (chunk->capacity - chunk->used < bytes) {
+  if (chunk->buffer.capacity() - chunk->used < bytes) {
     // No room: move up if this chunk is in use, then grow the (empty) chunk.
+    // top moves only once the chunk is ready, so the stack stays consistent if
+    // the allocation throws.
+    Int next = stack.top;
     if (chunk->used > 0) {
-      ++stack.top;
-      if ((Int)stack.chunks.size() == stack.top)
-        stack.chunks.resize(stack.top + 1);
-      chunk = &stack.chunks[stack.top];
+      ++next;
+      if ((Int)stack.chunks.size() == next) stack.chunks.resize(next + 1);
     }
-    if (chunk->capacity < bytes) {
-      // the old chunk is freed first, and capacity is reset so that it is
-      // correct if new throws
-      if (chunk->capacity > 0)
-        held_bytes_ -=
-            allocateAlignedSize<unsigned char>(chunk->capacity, kAlignment);
-      chunk->data.reset();
-      chunk->base = nullptr;
-      chunk->capacity = 0;
-
-      // Offsets from base are multiples of kAlignment, so every buffer is
-      // aligned.
-      chunk->base = allocateAligned(chunk->data, bytes, kAlignment);
-      chunk->capacity = bytes;
-      held_bytes_ += allocateAlignedSize<unsigned char>(bytes, kAlignment);
+    chunk = &stack.chunks[next];
+    if (chunk->buffer.capacity() < bytes) {
+      // the old memory is freed first, so it is not counted if new throws
+      held_bytes_ -= chunk->buffer.heldBytes();
+      chunk->buffer.reset(bytes);
+      held_bytes_ += chunk->buffer.heldBytes();
     }
+    stack.top = next;
   }
 
-  void* ptr = chunk->base + chunk->used;
+  // Offsets from the start of the chunk are multiples of kAlignment, so every
+  // buffer is aligned.
+  void* ptr = chunk->buffer.data() + chunk->used;
   chunk->used += bytes;
   return ptr;
 }
@@ -73,7 +68,7 @@ void ScratchArena::pop(Int thread, const void* ptr, Int64 bytes) {
   Chunk& chunk = stack.chunks[stack.top];
   // ptr must be the last buffer pushed (LIFO order)
   assert(chunk.used >= bytes);
-  assert(ptr == chunk.base + chunk.used - bytes);
+  assert(ptr == chunk.buffer.data() + chunk.used - bytes);
   (void)ptr;
   chunk.used -= bytes;
   if (chunk.used == 0 && stack.top > 0) --stack.top;

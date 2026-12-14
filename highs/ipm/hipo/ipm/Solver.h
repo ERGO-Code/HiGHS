@@ -348,8 +348,9 @@ class Solver {
   shouldTerminate applyAction(IterationRecord& record);
 
   // ===================================================================================
-  // Give up because of stagnation: accept the point if it passes the KKT check,
-  // otherwise reset to the best iterate, and set the status.
+  // Give up because of stagnation and set the status: accept the best iterate
+  // if it passes the KKT check, otherwise the last one if it passes; if neither
+  // passes, keep the best one.
   // ===================================================================================
   void terminateStagnation();
 
@@ -434,10 +435,7 @@ class Solver {
 
   // memory held by HiPO, in bytes
   Int64 heldBytes() const;
-  // memory held by HiPO outside the linear solver, in bytes
-  Int64 baseMemoryBytes() const;
   void updatePeakMemory();
-  void setBaseMemory();
 
   void resetOptions();
   void reset();

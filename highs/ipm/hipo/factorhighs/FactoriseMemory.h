@@ -28,8 +28,9 @@ struct FactoriseMemory {
   // columns of the factorisation, stored by supernode
   FactorStorage factor;
 
-  // stack of cliques when the tree is processed in serial
-  CliqueStack serial_stack;
+  // stacks of cliques: stack 0 when the tree is processed in serial, one per
+  // thread for the groups of small subtrees when it is processed in parallel
+  std::vector<CliqueStack> stacks;
 
   // generated elements when the tree is processed in parallel
   ParallelCliques parallel_cliques;
@@ -39,11 +40,13 @@ struct FactoriseMemory {
 
   // memory held, in bytes; it can be read during a factorisation
   Int64 heldBytes() const {
+    Int64 stacks_bytes = 0;
+    for (const CliqueStack& stack : stacks) stacks_bytes += stack.heldBytes();
     return matrix.heldBytes() +
            (static_reg.capacity() + static_reg_permuted.capacity()) *
                sizeof(double) +
-           factor.heldBytes() + serial_stack.heldBytes() +
-           parallel_cliques.heldBytes() + scratch.heldBytes();
+           factor.heldBytes() + stacks_bytes + parallel_cliques.heldBytes() +
+           scratch.heldBytes();
   }
 };
 

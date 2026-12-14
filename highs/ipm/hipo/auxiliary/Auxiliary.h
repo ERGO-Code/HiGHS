@@ -30,11 +30,17 @@ void childrenLinkedList(const std::vector<Int>& parent, std::vector<Int>& head,
 void reverseLinkedList(std::vector<Int>& head, std::vector<Int>& next);
 void dfsPostorder(Int node, Int& start, std::vector<Int>& head,
                   const std::vector<Int>& next, std::vector<Int>& order);
-Int64 getDiagStart(Int n, Int k, Int nb, Int n_blocks,
-                   std::vector<Int64>& start, bool triang = false);
 inline Int64 diagStart(Int n, Int nb, Int j) {
   // block i < j stores nb columns of n - i * nb rows
   return (Int64)nb * ((Int64)j * n - (Int64)nb * j * (j - 1) / 2);
+}
+// Number of entries of a matrix of n rows and k columns, stored in blocks of nb
+// columns, each holding the rows from its diagonal down
+inline Int64 blockedEntries(Int n, Int k, Int nb) {
+  const Int n_blocks = (k - 1) / nb + 1;
+  const Int last_jb = k - (n_blocks - 1) * nb;
+  return diagStart(n, nb, n_blocks - 1) +
+         (Int64)(n - (n_blocks - 1) * nb) * last_jb;
 }
 Int maxDepthTree(const std::vector<Int>& parent);
 Int fullFromLower(Int n, Int nz, const Int* ptrL, const Int* rowsL,
