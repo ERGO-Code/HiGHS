@@ -1323,6 +1323,8 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   if (solution.value_valid &&
       activeModifiedUpperBounds(options, lp, solution.col_value)) {
     solution.value_valid = false;
+    solution.clear();
+    solver.solution_objective_ = kHighsInf;
     model_status = HighsModelStatus::kSolveError;
     return_status = HighsStatus::kError;
   }

@@ -690,6 +690,28 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
                     const HighsCDouble* hessian_gradient,
                     const HighsSolution& solution, HighsInfo& highs_info,
                     const bool get_residuals) {
+  double& active_cost_norm = highs_info.active_cost_norm;
+  double& active_bound_norm = highs_info.active_bound_norm;
+
+  const bool& have_primal_solution = solution.value_valid;
+  const bool& have_dual_solution = solution.dual_valid;
+  const bool have_integrality = (lp.integrality_.size() != 0);
+
+  // Primal/dual solution status on entry can be feasible or
+  // infeasible, because it refers to the previous problem solved, so
+  // can't check whether something meaningful is being changed
+  highs_info.primal_solution_status = kSolutionStatusNone;
+  highs_info.dual_solution_status = kSolutionStatusNone;
+
+  // Check that there is no dual solution if there's no primal solution
+  assert(have_primal_solution || !have_dual_solution);
+
+  // Invalidate all the KKT measures
+  highs_info.invalidateKkt();
+
+  // Without a primal solution, nothing can be done!
+  if (!have_primal_solution) return;
+
   // Set the solver-dependent tolerances
   const bool solved_as_mip = lp.isMip() && !options.solve_relaxation;
   HighsKktTolerances tolerances = options.getKktTolerances(solved_as_mip);
@@ -746,46 +768,28 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
 
   double& primal_dual_objective_error = highs_info.primal_dual_objective_error;
 
-  double& active_cost_norm = highs_info.active_cost_norm;
-  double& active_bound_norm = highs_info.active_bound_norm;
-
-  const bool& have_primal_solution = solution.value_valid;
-  const bool& have_dual_solution = solution.dual_valid;
-  const bool have_integrality = (lp.integrality_.size() != 0);
-
-  // Primal/dual solution status on entry can be feasible or
-  // infeasible, because it refers to the previous problem solved, so
-  // can't check whether something meaningful is being changed
-  highs_info.primal_solution_status = kSolutionStatusNone;
-  highs_info.dual_solution_status = kSolutionStatusNone;
-
-  // Check that there is no dual solution if there's no primal solution
-  assert(have_primal_solution || !have_dual_solution);
-
-  // Invalidate all the KKT measures
-  highs_info.invalidateKkt();
-
   std::vector<double> effective_costs = getEffectiveCosts(lp, options);
 
-  if (have_primal_solution) {
-    // There's a primal solution, so check its size and initialise the
-    // infeasibility counts
-    assert((int)solution.col_value.size() >= lp.num_col_);
-    assert((int)solution.row_value.size() >= lp.num_row_);
-    num_primal_infeasibility = 0;
-    max_primal_infeasibility = 0;
-    sum_primal_infeasibility = 0;
-    num_semi_infeasibility = 0;
-    max_semi_infeasibility = 0;
-    sum_semi_infeasibility = 0;
-    num_relative_primal_infeasibility = 0;
-    max_relative_primal_infeasibility = 0;
-    if (get_residuals) {
-      num_primal_residual_error = 0;
-      max_primal_residual_error = 0;
-      num_relative_primal_residual_error = 0;
-      max_relative_primal_residual_error = 0;
-    }
+  // Can assume that there is a primal solution
+  assert(have_primal_solution);
+
+  // There's a primal solution, so check its size and initialise the
+  // infeasibility counts
+  assert((int)solution.col_value.size() >= lp.num_col_);
+  assert((int)solution.row_value.size() >= lp.num_row_);
+  num_primal_infeasibility = 0;
+  max_primal_infeasibility = 0;
+  sum_primal_infeasibility = 0;
+  num_semi_infeasibility = 0;
+  max_semi_infeasibility = 0;
+  sum_semi_infeasibility = 0;
+  num_relative_primal_infeasibility = 0;
+  max_relative_primal_infeasibility = 0;
+  if (get_residuals) {
+    num_primal_residual_error = 0;
+    max_primal_residual_error = 0;
+    num_relative_primal_residual_error = 0;
+    max_relative_primal_residual_error = 0;
   }
   if (have_dual_solution) {
     // There's a dual solution, so check its size and initialise the
@@ -804,9 +808,6 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
       max_relative_dual_residual_error = 0;
     }
   }
-  // Without a primal solution, nothing can be done!
-  if (!have_primal_solution) return;
-
   // Possibly compute Ax and A^Ty (to form A^Ty-c) as residual check
   // for solution.row_value and -solution.col_dual
   std::vector<double> primal_activity;
