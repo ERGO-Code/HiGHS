@@ -490,14 +490,6 @@ HighsStatus solveHipo(const HighsOptions& options, HighsTimer& timer,
   // ipx_lps.control_ elapsed time
   hipo.setIpxTimerOffset(timer.read());
 
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    highsLogUser(options.log_options, HighsLogType::kInfo,
-                 "IpxWrapper: feasibility_tol = %g; optimality_tol = %g; "
-                 "crossover_tol = %g\n",
-                 options.kkt_tolerance, 1e-1 * options.kkt_tolerance,
-                 1e-1 * options.kkt_tolerance);
-  }
-
   hipo.setOptions(options);
   hipo.setTimer(timer);
   hipo.setCallback(callback);

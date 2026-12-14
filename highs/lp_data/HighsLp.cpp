@@ -132,7 +132,8 @@ double HighsLp::objectiveValue(const std::vector<double>& solution) const {
 HighsCDouble HighsLp::objectiveValueQuad(
     const std::vector<double>& solution) const {
   assert((int)solution.size() >= this->num_col_);
-  HighsCDouble objective_function_value = this->offset_;//static_cast<HighsCDouble>(this->offset_);
+  HighsCDouble objective_function_value =
+      this->offset_;  // static_cast<HighsCDouble>(this->offset_);
   for (HighsInt iCol = 0; iCol < this->num_col_; iCol++)
     objective_function_value +=
         static_cast<HighsCDouble>(this->col_cost_[iCol]) *

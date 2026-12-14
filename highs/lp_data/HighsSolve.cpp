@@ -553,7 +553,9 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     info.max_dual_infeasibility =
         std::max(dual_infeasibility, info.max_dual_infeasibility);
   }
-  info.objective_function_value = double(lp.objectiveValueQuad(solution.col_value));;
+  info.objective_function_value =
+      double(lp.objectiveValueQuad(solution.col_value));
+  ;
 
   solution.value_valid = true;
   solution.dual_valid = is_lp;
@@ -1034,15 +1036,11 @@ void assessExcessiveObjectiveBoundScaling(const HighsOptions& options,
 
   // Assess the reationship between extreme objective/bound values and
   // feasibility tolerances
-  const bool use_mip_feasibility_tolerances =
-      model.isMip() && !options.solve_relaxation;
-  const double use_primal_feasibility_tolerance =
-      use_mip_feasibility_tolerances
-          ? options.getMipPrimalFeasibilityTolerance()
-          : options.primal_feasibility_tolerance;
-  const double use_dual_feasibility_tolerance =
-      use_mip_feasibility_tolerances ? options.getMipDualFeasibilityTolerance()
-                                     : options.dual_feasibility_tolerance;
+  const bool solve_as_mip = model.isMip() && !options.solve_relaxation;
+  HighsKktTolerances tolerances = options.getKktTolerances(solve_as_mip);
+  const double use_primal_feasibility_tolerance = tolerances.primal_feasibility;
+  const double use_dual_feasibility_tolerance = tolerances.dual_feasibility;
+
   const double max_objective =
       std::max(max_effective_col_cost, max_hessian_value);
   const double max_bound =
@@ -1330,10 +1328,19 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   }
   // There is no dual solution: should be so by default
   assert(!solution.dual_valid);
-  // solver.solution_ may include extra binary variables required to
-  // convert semi-variables. These are just ignored, but need to make
-  // the solution the right size
-  solution.col_value.resize(lp.num_col_);
+  if (solution.value_valid) {
+    // solver.solution_ may include extra binary variables required to
+    // convert semi-variables. These are just ignored, but need to make
+    // the solution the right size
+    solution.col_value.resize(lp.num_col_);
+  } else {
+    // Without a primal solution, the objective won't be recomputed in
+    // getLpKktFailures - which only invalidates the KKT measures in
+    // info, so set the objective value (which will be inf)
+    assert(solution.col_value.size() == 0);
+    assert(solver.solution_objective_ == kHighsInf);
+    info.objective_function_value = solver.solution_objective_;    
+  }
   HighsBasis basis;
   // Get any KKT failures, noting that getKktFailures sets the primal
   // and dual solution status

@@ -1129,7 +1129,8 @@ void HighsOptions::setLogOptions() {
   this->log_options.log_dev_level = &this->log_dev_level;
 }
 
-HighsKktTolerances HighsOptions::getKktTolerances(const bool solved_as_mip) const {
+HighsKktTolerances HighsOptions::getKktTolerances(
+    const bool solved_as_mip) const {
   HighsKktTolerances tolerances;
   // Initialise using the values in this->options
   tolerances.mip_feasibility = this->mip_feasibility_tolerance;
@@ -1139,7 +1140,7 @@ HighsKktTolerances HighsOptions::getKktTolerances(const bool solved_as_mip) cons
   tolerances.dual_residual = this->dual_residual_tolerance;
   tolerances.optimality = this->optimality_tolerance;
   tolerances.start_crossover = this->start_crossover_tolerance;
-  
+
   if (this->kkt_tolerance != kDefaultKktTolerance) {
     tolerances.mip_feasibility = this->kkt_tolerance;
     tolerances.primal_feasibility = this->kkt_tolerance;
@@ -1149,10 +1150,10 @@ HighsKktTolerances HighsOptions::getKktTolerances(const bool solved_as_mip) cons
     tolerances.optimality = this->kkt_tolerance;
     tolerances.start_crossover = 1e-1 * this->kkt_tolerance;
   }
-  tolerances.ipm_feasibility = std::min(tolerances.primal_feasibility,
-					tolerances.dual_feasibility);
+  tolerances.ipm_feasibility =
+      std::min(tolerances.primal_feasibility, tolerances.dual_feasibility);
   tolerances.ipm_optimality = 1e-1 * tolerances.optimality;
-  
+
   if (solved_as_mip) {
     tolerances.primal_feasibility = tolerances.mip_feasibility;
     tolerances.dual_feasibility = 1e-1 * tolerances.mip_feasibility;
@@ -1214,4 +1215,3 @@ bool mayRequireBasisPostsolve(const HighsOptions* options) {
     return false;
   return true;
 }
-

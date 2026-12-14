@@ -11,7 +11,7 @@
 #ifndef LP_DATA_HIGHS_KKT_H_
 #define LP_DATA_HIGHS_KKT_H_
 
-//#include "lp_data/HighsStruct.h"
+// #include "lp_data/HighsStruct.h"
 #include "lp_data/HighsInfo.h"
 #include "model/HighsHessian.h"
 #include "presolve/PresolveComponent.h"
@@ -196,7 +196,6 @@ bool getComplementarityViolations(const HighsLp& lp,
                                   const double optimality_tolerance,
                                   HighsInt& num_complementarity_violations,
                                   double& max_complementarity_violation);
-
 
 bool reportKktFailures(const HighsLp& lp, const HighsOptions& options,
                        const HighsInfo& highs_info,

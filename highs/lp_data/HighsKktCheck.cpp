@@ -184,7 +184,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
   const double primal_residual_tolerance = tolerances.primal_residual;
   const double dual_residual_tolerance = tolerances.dual_residual;
   const double optimality_tolerance = tolerances.optimality;
-  
+
   const bool get_residuals = !basis.valid;
   if (hessian_gradient) {
     getKktFailures(options, lp, hessian_gradient, solution, info,
@@ -265,7 +265,8 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
       assert(ok_dual_objective);
       if (info.objective_function_value * info.objective_function_value >
               optimality_tolerance &&
-          double(local_dual_objective * local_dual_objective) > optimality_tolerance)
+          double(local_dual_objective * local_dual_objective) >
+              optimality_tolerance)
         unexpected_error_if_optimal = true;
     }
     const bool know_residual_errors =
@@ -1089,7 +1090,7 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
   // Compute the primal objective value in quad precision, at least
   // for the highs_info record
   HighsCDouble primal_objective_value_quad =
-    computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value);
+      computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value);
   highs_info.objective_function_value = double(primal_objective_value_quad);
   if (have_dual_solution) {
     // Determine the primal-dual objective error
@@ -1108,13 +1109,13 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     bool dual_objective_status = computeDualObjectiveValueQuad(
         hessian_gradient, lp, solution, dual_objective_value_quad);
     assert(dual_objective_status);
-    const double abs_objective_difference =
-        std::fabs(double(primal_objective_value_quad - dual_objective_value_quad));
+    const double abs_objective_difference = std::fabs(
+        double(primal_objective_value_quad - dual_objective_value_quad));
     primal_dual_objective_error = abs_objective_difference;
     const double primal_objective_value_less_offset =
-      double(primal_objective_value_quad - HighsCDouble(lp.offset_));
+        double(primal_objective_value_quad - HighsCDouble(lp.offset_));
     const double dual_objective_value_less_offset =
-      double(dual_objective_value_quad - HighsCDouble(lp.offset_));
+        double(dual_objective_value_quad - HighsCDouble(lp.offset_));
     double denominator = 1.0 + std::fabs(primal_objective_value_less_offset) +
                          std::fabs(dual_objective_value_less_offset);
     primal_dual_objective_error = primal_dual_objective_error / denominator;
@@ -1932,4 +1933,3 @@ bool reportKktFailures(const HighsLp& lp, const HighsOptions& options,
   }
   return has_kkt_failures;
 }
-

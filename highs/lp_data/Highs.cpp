@@ -2694,8 +2694,7 @@ HighsStatus Highs::getIis(HighsIis& iis) {
   return return_status;
 }
 
-HighsStatus Highs::getDualObjectiveValue(
-    double& dual_objective_value) const {
+HighsStatus Highs::getDualObjectiveValue(double& dual_objective_value) const {
   this->logHeader();
   HighsCDouble dual_objective_value_quad;
   bool have_dual_objective_value = computeDualObjectiveValueQuad(
