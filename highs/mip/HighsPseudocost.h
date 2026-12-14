@@ -478,12 +478,8 @@ class HighsPseudocost {
               pseudocost.ncutoffsup.begin());
     std::copy(ncutoffsdown.begin(), ncutoffsdown.end(),
               pseudocost.ncutoffsdown.begin());
-    std::copy(conflictscoreup.begin(), conflictscoreup.end(),
-              pseudocost.conflictscoreup.begin());
-    std::copy(conflictscoredown.begin(), conflictscoredown.end(),
-              pseudocost.conflictscoredown.begin());
-    pseudocost.conflict_weight = conflict_weight;
-    pseudocost.conflict_avg_score = conflict_avg_score;
+    // Don't overwrite worker's conflict scores
+    // They are scaled differently and lose information when synced
     pseudocost.cost_total = cost_total;
     pseudocost.inferences_total = inferences_total;
     pseudocost.nsamplestotal = nsamplestotal;
