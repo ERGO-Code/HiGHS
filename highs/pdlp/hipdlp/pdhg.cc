@@ -1901,19 +1901,13 @@ HighsStatus PDLPSolver::setup(const HighsOptions& options, HighsTimer& timer,
   params_.initialise();
   //  params.eta = 0; Not set in parse_options_file
   //  params.omega = 0; Not set in parse_options_file
-  params_.primal_feasibility_tolerance = options.primal_feasibility_tolerance;
-  params_.dual_feasibility_tolerance = options.dual_feasibility_tolerance;
-  params_.optimality_tolerance = options.optimality_tolerance;
-  // Possibly over-write with uniform KKT tolerance
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    params_.primal_feasibility_tolerance = options.kkt_tolerance;
-    params_.dual_feasibility_tolerance = options.kkt_tolerance;
-    params_.optimality_tolerance = options.kkt_tolerance;
-  }
+
+  // Set the solver-dependent tolerances
   HighsKktTolerances tolerances = options.getKktTolerances();
-  assert(params_.primal_feasibility_tolerance == tolerances.primal_feasibility);
-  assert(params_.dual_feasibility_tolerance == tolerances.dual_feasibility);
-  assert(params_.optimality_tolerance == tolerances.optimality);
+  params_.primal_feasibility_tolerance = tolerances.primal_feasibility;
+  params_.dual_feasibility_tolerance = tolerances.dual_feasibility;
+  params_.optimality_tolerance = tolerances.optimality;
+
   params_.max_iterations = options.pdlp_iteration_limit;
   params_.device_type = Device::CPU;
   params_.time_limit = options.time_limit;

@@ -75,21 +75,10 @@ void Solver::setOptions(const HighsOptions& highs_options) {
   // hipo::Logger::debug
 
   options_.timeless_log = highs_options.timeless_log;
-  options_.feasibility_tol =
-      std::min(highs_options.primal_feasibility_tolerance,
-               highs_options.dual_feasibility_tolerance);
-  options_.optimality_tol = 1e-1 * highs_options.optimality_tolerance;
-  options_.crossover_tol = highs_options.start_crossover_tolerance;
-
-  if (highs_options.kkt_tolerance != kDefaultKktTolerance) {
-    options_.feasibility_tol = highs_options.kkt_tolerance;
-    options_.optimality_tol = 1e-1 * highs_options.kkt_tolerance;
-    options_.crossover_tol = 1e-1 * highs_options.kkt_tolerance;
-  }
   HighsKktTolerances tolerances = highs_options.getKktTolerances();
-  assert(options_.feasibility_tol == tolerances.ipm_feasibility);
-  assert(options_.optimality_tol == tolerances.ipm_optimality);
-  assert(options_.crossover_tol == tolerances.start_crossover);
+  options_.feasibility_tol = tolerances.ipm_feasibility;
+  options_.optimality_tol = tolerances.ipm_optimality;
+  options_.crossover_tol = tolerances.start_crossover;
 
   // hipo uses same timer as highs, so it is fine to pass the same time limit
   options_.time_limit = highs_options.time_limit;

@@ -119,21 +119,10 @@ HighsStatus solveLpIpx(const HighsOptions& options, HighsTimer& timer,
     assert(111 == 222);
   }
 
-  parameters.ipm_feasibility_tol = min(options.primal_feasibility_tolerance,
-                                       options.dual_feasibility_tolerance);
-  parameters.ipm_optimality_tol = 1e-1 * options.optimality_tolerance;
-  parameters.start_crossover_tol = options.start_crossover_tolerance;
-
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    parameters.ipm_feasibility_tol = options.kkt_tolerance;
-    parameters.ipm_optimality_tol = 1e-1 * options.kkt_tolerance;
-    parameters.start_crossover_tol = 1e-1 * options.kkt_tolerance;
-  }
   HighsKktTolerances tolerances = options.getKktTolerances();
-  assert(parameters.ipm_feasibility_tol == tolerances.ipm_feasibility);
-  assert(parameters.ipm_optimality_tol == tolerances.ipm_optimality);
-  assert(parameters.start_crossover_tol == tolerances.start_crossover);
-  
+  parameters.ipm_feasibility_tol = tolerances.ipm_feasibility;
+  parameters.ipm_optimality_tol = tolerances.ipm_optimality;
+  parameters.start_crossover_tol = tolerances.start_crossover;
 
   parameters.analyse_basis_data =
       kHighsAnalysisLevelNlaData & options.highs_analysis_level;

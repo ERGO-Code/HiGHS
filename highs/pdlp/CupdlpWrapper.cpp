@@ -703,27 +703,18 @@ void getUserParamsFromOptions(const HighsOptions& options, HighsTimer& timer,
   if (adaptive_lineasearch == 0)
     highsLogUser(options.log_options, HighsLogType::kInfo,
                  "PDLP: Adaptive line search off\n");
-  //
+
+  // Set the solver-dependent tolerances
+  HighsKktTolerances tolerances = options.getKktTolerances();
   ifChangeFloatParam[D_PRIMAL_TOL] = true;
-  floatParam[D_PRIMAL_TOL] = options.primal_feasibility_tolerance;
+  floatParam[D_PRIMAL_TOL] = tolerances.primal_feasibility;
   //
   ifChangeFloatParam[D_DUAL_TOL] = true;
-  floatParam[D_DUAL_TOL] = options.dual_feasibility_tolerance;
+  floatParam[D_DUAL_TOL] = tolerances.dual_feasibility;
   //
   ifChangeFloatParam[D_GAP_TOL] = true;
-  floatParam[D_GAP_TOL] = options.optimality_tolerance;
-  // Possibly over-write with uniform KKT tolerance
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    floatParam[D_PRIMAL_TOL] = options.kkt_tolerance;
-    floatParam[D_DUAL_TOL] = options.kkt_tolerance;
-    floatParam[D_GAP_TOL] = options.kkt_tolerance;
-  }
-  HighsKktTolerances tolerances = options.getKktTolerances();
-  assert(floatParam[D_PRIMAL_TOL] == tolerances.primal_feasibility);
-  assert(floatParam[D_DUAL_TOL] == tolerances.dual_feasibility);
-  assert(floatParam[D_GAP_TOL] == tolerances.optimality);
+  floatParam[D_GAP_TOL] = tolerances.optimality;
 
-  //
   // cuPDLP-C has its own timer, so set its time limit according to
   // the time remaining with respect to the HiGHS time limit (if
   // finite)

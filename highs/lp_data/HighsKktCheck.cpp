@@ -175,26 +175,15 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
   const bool allow_logging = control ? control->allow_logging : true;
   const bool has_dual_values = solution.dual_valid;
   const HighsLogOptions& log_options = options.log_options;
-  double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
-  double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
-  double primal_residual_tolerance = options.primal_residual_tolerance;
-  double dual_residual_tolerance = options.dual_residual_tolerance;
-  double optimality_tolerance = options.optimality_tolerance;
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    primal_feasibility_tolerance = options.kkt_tolerance;
-    dual_feasibility_tolerance = options.kkt_tolerance;
-    primal_residual_tolerance = options.kkt_tolerance;
-    dual_residual_tolerance = options.kkt_tolerance;
-    optimality_tolerance = options.kkt_tolerance;
-  }
 
-  const bool solve_as_mip = lp.isMip() && !options.solve_relaxation;
-  HighsKktTolerances tolerances = options.getKktTolerances(solve_as_mip);
-  primal_feasibility_tolerance = tolerances.primal_feasibility;
-  dual_feasibility_tolerance = tolerances.dual_feasibility;
-  primal_residual_tolerance = tolerances.primal_residual;
-  dual_residual_tolerance = tolerances.dual_residual;
-  optimality_tolerance = tolerances.optimality;
+  // Set the solver-dependent tolerances
+  const bool solved_as_mip = lp.isMip() && !options.solve_relaxation;
+  HighsKktTolerances tolerances = options.getKktTolerances(solved_as_mip);
+  const double primal_feasibility_tolerance = tolerances.primal_feasibility;
+  const double dual_feasibility_tolerance = tolerances.dual_feasibility;
+  const double primal_residual_tolerance = tolerances.primal_residual;
+  const double dual_residual_tolerance = tolerances.dual_residual;
+  const double optimality_tolerance = tolerances.optimality;
   
   const bool get_residuals = !basis.valid;
   if (hessian_gradient) {
@@ -700,28 +689,17 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
                     const HighsCDouble* hessian_gradient,
                     const HighsSolution& solution, HighsInfo& highs_info,
                     const bool get_residuals) {
-  double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
-  double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
-  double mip_feasibility_tolerance = options.mip_feasibility_tolerance;
-  double primal_residual_tolerance = options.primal_residual_tolerance;
-  double dual_residual_tolerance = options.dual_residual_tolerance;
-  double optimality_tolerance = options.optimality_tolerance;
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    primal_feasibility_tolerance = options.kkt_tolerance;
-    dual_feasibility_tolerance = options.kkt_tolerance;
-    primal_residual_tolerance = options.kkt_tolerance;
-    dual_residual_tolerance = options.kkt_tolerance;
-    optimality_tolerance = options.kkt_tolerance;
-  }
-  const bool solve_as_mip = lp.isMip() && !options.solve_relaxation;
-  HighsKktTolerances tolerances = options.getKktTolerances(solve_as_mip);
-  primal_feasibility_tolerance = tolerances.primal_feasibility;
-  dual_feasibility_tolerance = tolerances.dual_feasibility;
-  primal_residual_tolerance = tolerances.primal_residual;
-  dual_residual_tolerance = tolerances.dual_residual;
-  optimality_tolerance = tolerances.optimality;
-  // highs_info are the values computed in this method
+  // Set the solver-dependent tolerances
+  const bool solved_as_mip = lp.isMip() && !options.solve_relaxation;
+  HighsKktTolerances tolerances = options.getKktTolerances(solved_as_mip);
+  const double mip_feasibility_tolerance = tolerances.mip_feasibility;
+  const double primal_feasibility_tolerance = tolerances.primal_feasibility;
+  const double dual_feasibility_tolerance = tolerances.dual_feasibility;
+  const double primal_residual_tolerance = tolerances.primal_residual;
+  const double dual_residual_tolerance = tolerances.dual_residual;
+  const double optimality_tolerance = tolerances.optimality;
 
+  // highs_info are the values computed in this method
   HighsInt& num_primal_infeasibility = highs_info.num_primal_infeasibilities;
   double& max_primal_infeasibility = highs_info.max_primal_infeasibility;
   double& sum_primal_infeasibility = highs_info.sum_primal_infeasibilities;
@@ -1858,31 +1836,16 @@ bool computeDualObjectiveValueQuad(const HighsCDouble* hessian_gradient,
 bool reportKktFailures(const HighsLp& lp, const HighsOptions& options,
                        const HighsInfo& info, const std::string& message) {
   const HighsLogOptions& log_options = options.log_options;
-  double mip_feasibility_tolerance = options.mip_feasibility_tolerance;
-  double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
-  double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
-  double primal_residual_tolerance = options.primal_residual_tolerance;
-  double dual_residual_tolerance = options.dual_residual_tolerance;
-  double optimality_tolerance = options.optimality_tolerance;
+
+  // Set the solver-dependent tolerances
   const bool solved_as_mip = lp.isMip() && !options.solve_relaxation;
-  if (solved_as_mip) {
-    primal_feasibility_tolerance = mip_feasibility_tolerance;
-  } else if (options.kkt_tolerance != kDefaultKktTolerance) {
-    mip_feasibility_tolerance = options.kkt_tolerance;
-    primal_feasibility_tolerance = options.kkt_tolerance;
-    dual_feasibility_tolerance = options.kkt_tolerance;
-    primal_residual_tolerance = options.kkt_tolerance;
-    dual_residual_tolerance = options.kkt_tolerance;
-    optimality_tolerance = options.kkt_tolerance;
-  }
-  const bool solve_as_mip = lp.isMip() && !options.solve_relaxation;
-  HighsKktTolerances tolerances = options.getKktTolerances(solve_as_mip);
-  mip_feasibility_tolerance = tolerances.mip_feasibility;
-  primal_feasibility_tolerance = tolerances.primal_feasibility;
-  dual_feasibility_tolerance = tolerances.dual_feasibility;
-  primal_residual_tolerance = tolerances.primal_residual;
-  dual_residual_tolerance = tolerances.dual_residual;
-  optimality_tolerance = tolerances.optimality;
+  HighsKktTolerances tolerances = options.getKktTolerances(solved_as_mip);
+  const double mip_feasibility_tolerance = tolerances.mip_feasibility;
+  const double primal_feasibility_tolerance = tolerances.primal_feasibility;
+  const double dual_feasibility_tolerance = tolerances.dual_feasibility;
+  const double primal_residual_tolerance = tolerances.primal_residual;
+  const double dual_residual_tolerance = tolerances.dual_residual;
+  const double optimality_tolerance = tolerances.optimality;
 
   const bool force_report = options.log_dev_level >= kHighsLogDevLevelInfo;
   const bool complementarity_error =
