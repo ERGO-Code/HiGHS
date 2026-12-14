@@ -1334,6 +1334,10 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   }
   // There is no dual solution: should be so by default
   assert(!solution.dual_valid);
+  // solver.solution_ may include extra binary variables required to
+  // convert semi-variables. These are just ignored, but need to make
+  // the solution the right size
+  solution.col_value.resize(lp.num_col_);
   HighsBasis basis;
   // Get the objective and any KKT failures
   info.objective_function_value = solver.solution_objective_;
