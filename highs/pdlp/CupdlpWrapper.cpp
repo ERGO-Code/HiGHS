@@ -718,6 +718,11 @@ void getUserParamsFromOptions(const HighsOptions& options, HighsTimer& timer,
     floatParam[D_DUAL_TOL] = options.kkt_tolerance;
     floatParam[D_GAP_TOL] = options.kkt_tolerance;
   }
+  HighsKktTolerances tolerances = options.getKktTolerances();
+  assert(floatParam[D_PRIMAL_TOL] == tolerances.primal_feasibility);
+  assert(floatParam[D_DUAL_TOL] == tolerances.dual_feasibility);
+  assert(floatParam[D_GAP_TOL] == tolerances.optimality);
+
   //
   // cuPDLP-C has its own timer, so set its time limit according to
   // the time remaining with respect to the HiGHS time limit (if

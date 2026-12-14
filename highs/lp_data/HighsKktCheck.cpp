@@ -175,11 +175,11 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
   const bool allow_logging = control ? control->allow_logging : true;
   const bool has_dual_values = solution.dual_valid;
   const HighsLogOptions& log_options = options.log_options;
-  const double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
-  const double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
-  const double primal_residual_tolerance = options.primal_residual_tolerance;
-  const double dual_residual_tolerance = options.dual_residual_tolerance;
-  const double optimality_tolerance = options.optimality_tolerance;
+  double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
+  double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
+  double primal_residual_tolerance = options.primal_residual_tolerance;
+  double dual_residual_tolerance = options.dual_residual_tolerance;
+  double optimality_tolerance = options.optimality_tolerance;
   if (options.kkt_tolerance != kDefaultKktTolerance) {
     primal_feasibility_tolerance = options.kkt_tolerance;
     dual_feasibility_tolerance = options.kkt_tolerance;
@@ -187,6 +187,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
     dual_residual_tolerance = options.kkt_tolerance;
     optimality_tolerance = options.kkt_tolerance;
   }
+  
   const bool get_residuals = !basis.valid;
   if (hessian_gradient) {
     getKktFailures(options, lp, hessian_gradient, solution, info,

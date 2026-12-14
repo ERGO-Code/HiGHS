@@ -1910,6 +1910,10 @@ HighsStatus PDLPSolver::setup(const HighsOptions& options, HighsTimer& timer,
     params_.dual_feasibility_tolerance = options.kkt_tolerance;
     params_.optimality_tolerance = options.kkt_tolerance;
   }
+  HighsKktTolerances tolerances = options.getKktTolerances();
+  assert(params_.primal_feasibility_tolerance == tolerances.primal_feasibility);
+  assert(params_.dual_feasibility_tolerance == tolerances.dual_feasibility);
+  assert(params_.optimality_tolerance == tolerances.optimality);
   params_.max_iterations = options.pdlp_iteration_limit;
   params_.device_type = Device::CPU;
   params_.time_limit = options.time_limit;

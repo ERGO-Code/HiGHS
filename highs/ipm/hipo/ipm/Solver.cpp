@@ -86,6 +86,10 @@ void Solver::setOptions(const HighsOptions& highs_options) {
     options_.optimality_tol = 1e-1 * highs_options.kkt_tolerance;
     options_.crossover_tol = 1e-1 * highs_options.kkt_tolerance;
   }
+  HighsKktTolerances tolerances = highs_options.getKktTolerances();
+  assert(options_.feasibility_tol == tolerances.ipm_feasibility);
+  assert(options_.optimality_tol == tolerances.ipm_optimality);
+  assert(options_.crossover_tol == tolerances.start_crossover);
 
   // hipo uses same timer as highs, so it is fine to pass the same time limit
   options_.time_limit = highs_options.time_limit;

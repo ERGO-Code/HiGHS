@@ -129,6 +129,11 @@ HighsStatus solveLpIpx(const HighsOptions& options, HighsTimer& timer,
     parameters.ipm_optimality_tol = 1e-1 * options.kkt_tolerance;
     parameters.start_crossover_tol = 1e-1 * options.kkt_tolerance;
   }
+  HighsKktTolerances tolerances = options.getKktTolerances();
+  assert(parameters.ipm_feasibility_tol == tolerances.ipm_feasibility);
+  assert(parameters.ipm_optimality_tol == tolerances.ipm_optimality);
+  assert(parameters.start_crossover_tol == tolerances.start_crossover);
+  
 
   parameters.analyse_basis_data =
       kHighsAnalysisLevelNlaData & options.highs_analysis_level;
