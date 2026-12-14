@@ -365,7 +365,6 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
 
   // Initialise the objective value calculation. Done using
   // HighsSolution so offset is vanilla
-  HighsCDouble objective_quad = double(lp.offset_);
   info.num_primal_infeasibilities = 0;
   info.max_primal_infeasibility = 0;
   info.sum_primal_infeasibilities = 0;
@@ -543,7 +542,6 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
           std::max(fractionality(value), info.max_integrality_violation);
       // semi-continuous variables are sure to be zero or continuous
     }
-    objective_quad += HighsCDouble(value) * HighsCDouble(cost);
     if (primal_infeasibility > primal_feasibility_tolerance)
       info.num_primal_infeasibilities++;
     info.sum_primal_infeasibilities += primal_infeasibility;
@@ -555,8 +553,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     info.max_dual_infeasibility =
         std::max(dual_infeasibility, info.max_dual_infeasibility);
   }
-  double objective = double(objective_quad);
-  info.objective_function_value = objective;
+  info.objective_function_value = double(lp.objectiveValueQuad(solution.col_value));;
 
   solution.value_valid = true;
   solution.dual_valid = is_lp;
@@ -589,7 +586,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     if (is_lp) {
       info.primal_dual_objective_error = 0;
     } else {
-      info.mip_dual_bound = objective;
+      info.mip_dual_bound = info.objective_function_value;
       info.mip_gap = 0;
       info.primal_dual_integral = 0;
     }
@@ -1187,8 +1184,7 @@ HighsStatus solveQp(HighsQpSolverObject& solver_object) {
   HighsStatus return_status = call_status;
   if (return_status == HighsStatus::kError) return return_status;
 
-  // Get the objective and any KKT failures
-  info.objective_function_value = model_.objectiveValue(solution.col_value);
+  // Get any KKT failures
   getQpKktFailures(options, model_, solution, info);
   info.valid = true;
   if (model_status == HighsModelStatus::kOptimal)
@@ -1339,9 +1335,8 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   // the solution the right size
   solution.col_value.resize(lp.num_col_);
   HighsBasis basis;
-  // Get the objective and any KKT failures
-  info.objective_function_value = solver.solution_objective_;
-  // NB getKktFailures sets the primal and dual solution status
+  // Get any KKT failures, noting that getKktFailures sets the primal
+  // and dual solution status
   getLpKktFailures(options, lp, solution, basis, info);
   // Recover the primal feasibility tolerance
   options_undo.reset();
