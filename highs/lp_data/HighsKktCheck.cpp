@@ -188,7 +188,6 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
     optimality_tolerance = options.kkt_tolerance;
   }
   const bool get_residuals = !basis.valid;
-  //  info.objective_function_value = double(computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value));
   if (hessian_gradient) {
     getKktFailures(options, lp, hessian_gradient, solution, info,
                    get_residuals);
