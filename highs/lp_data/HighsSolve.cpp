@@ -1341,7 +1341,7 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
     // info, so set the objective value (which will be inf)
     assert(solution.col_value.size() == 0);
     assert(solver.solution_objective_ == kHighsInf);
-    info.objective_function_value = solver.solution_objective_;    
+    info.objective_function_value = solver.solution_objective_;
   }
   HighsBasis basis;
   // Get any KKT failures, noting that getKktFailures sets the primal

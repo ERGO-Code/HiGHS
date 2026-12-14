@@ -148,23 +148,23 @@ struct HighsPrimalDualErrors {
 
 void getKktFailures(const HighsOptions& options, const HighsModel& model,
                     const HighsSolution& solution, const HighsBasis& basis,
-                    HighsInfo& highs_info,
+                    HighsInfo& info,
                     HighsPrimalDualErrors* primal_dual_errors = nullptr,
                     const bool get_residuals = false);
 
 void getQpKktFailures(const HighsOptions& options, const HighsModel& model,
-                      const HighsSolution& solution, HighsInfo& highs_info);
+                      const HighsSolution& solution, HighsInfo& info);
 
 void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       const HighsSolution& solution, const HighsBasis& basis,
-                      HighsInfo& highs_info,
+                      HighsInfo& info,
                       HighsPrimalDualErrors* primal_dual_errors = nullptr,
                       const bool get_residuals = false);
 
 // Inner getKktFailures
 void getKktFailures(const HighsOptions& options, const HighsLp& lp,
                     const HighsCDouble* hessian_gradient,
-                    const HighsSolution& solution, HighsInfo& highs_info,
+                    const HighsSolution& solution, HighsInfo& info,
                     const bool get_residuals = false);
 
 void getVariableKktFailures(const double primal_feasibility_tolerance,
@@ -198,8 +198,7 @@ bool getComplementarityViolations(const HighsLp& lp,
                                   double& max_complementarity_violation);
 
 bool reportKktFailures(const HighsLp& lp, const HighsOptions& options,
-                       const HighsInfo& highs_info,
-                       const std::string& message = "");
+                       const HighsInfo& info, const std::string& message = "");
 
 bool computeDualObjectiveValueQuad(const HighsModel& model,
                                    const HighsSolution& solution,

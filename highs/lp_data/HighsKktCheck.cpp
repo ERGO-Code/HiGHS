@@ -650,34 +650,32 @@ std::string HighsKktCheck::checkStatusToString(
 //
 void getKktFailures(const HighsOptions& options, const HighsModel& model,
                     const HighsSolution& solution, const HighsBasis& basis,
-                    HighsInfo& highs_info,
-                    HighsPrimalDualErrors* primal_dual_errors,
+                    HighsInfo& info, HighsPrimalDualErrors* primal_dual_errors,
                     const bool get_residuals) {
   if (model.isQp()) {
-    getQpKktFailures(options, model, solution, highs_info);
+    getQpKktFailures(options, model, solution, info);
   } else {
-    getLpKktFailures(options, model.lp_, solution, basis, highs_info,
+    getLpKktFailures(options, model.lp_, solution, basis, info,
                      primal_dual_errors, get_residuals);
   }
 }
 
 // Entry point for QPs
 void getQpKktFailures(const HighsOptions& options, const HighsModel& model,
-                      const HighsSolution& solution, HighsInfo& highs_info) {
+                      const HighsSolution& solution, HighsInfo& info) {
   assert(model.isQp());
   vector<HighsCDouble> hessian_gradient;
   model.hessianProductQuad(solution.col_value, hessian_gradient);
-  getKktFailures(options, model.lp_, hessian_gradient.data(), solution,
-                 highs_info);
+  getKktFailures(options, model.lp_, hessian_gradient.data(), solution, info);
 }
 
 // Entry point for LPs
 void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
                       const HighsSolution& solution, const HighsBasis& basis,
-                      HighsInfo& highs_info,
+                      HighsInfo& info,
                       HighsPrimalDualErrors* primal_dual_errors,
                       const bool get_residuals) {
-  getKktFailures(options, lp, nullptr, solution, highs_info, get_residuals);
+  getKktFailures(options, lp, nullptr, solution, info, get_residuals);
   if (primal_dual_errors != nullptr) {
     getPrimalDualBasisErrors(options, lp, solution, basis, *primal_dual_errors);
     getPrimalDualGlpsolErrors(options, lp, nullptr, solution,
@@ -688,26 +686,26 @@ void getLpKktFailures(const HighsOptions& options, const HighsLp& lp,
 // Inner method
 void getKktFailures(const HighsOptions& options, const HighsLp& lp,
                     const HighsCDouble* hessian_gradient,
-                    const HighsSolution& solution, HighsInfo& highs_info,
+                    const HighsSolution& solution, HighsInfo& info,
                     const bool get_residuals) {
-  double& active_cost_norm = highs_info.active_cost_norm;
-  double& active_bound_norm = highs_info.active_bound_norm;
+  double& active_cost_norm = info.active_cost_norm;
+  double& active_bound_norm = info.active_bound_norm;
 
-  const bool& have_primal_solution = solution.value_valid;
-  const bool& have_dual_solution = solution.dual_valid;
+  const bool have_primal_solution = solution.value_valid;
+  const bool have_dual_solution = solution.dual_valid;
   const bool have_integrality = (lp.integrality_.size() != 0);
 
   // Primal/dual solution status on entry can be feasible or
   // infeasible, because it refers to the previous problem solved, so
   // can't check whether something meaningful is being changed
-  highs_info.primal_solution_status = kSolutionStatusNone;
-  highs_info.dual_solution_status = kSolutionStatusNone;
+  info.primal_solution_status = kSolutionStatusNone;
+  info.dual_solution_status = kSolutionStatusNone;
 
   // Check that there is no dual solution if there's no primal solution
   assert(have_primal_solution || !have_dual_solution);
 
   // Invalidate all the KKT measures
-  highs_info.invalidateKkt();
+  info.invalidateKkt();
 
   // Without a primal solution, nothing can be done!
   if (!have_primal_solution) return;
@@ -722,51 +720,49 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
   const double dual_residual_tolerance = tolerances.dual_residual;
   const double optimality_tolerance = tolerances.optimality;
 
-  // highs_info are the values computed in this method
-  HighsInt& num_primal_infeasibility = highs_info.num_primal_infeasibilities;
-  double& max_primal_infeasibility = highs_info.max_primal_infeasibility;
-  double& sum_primal_infeasibility = highs_info.sum_primal_infeasibilities;
+  // info are the values computed in this method
+  HighsInt& num_primal_infeasibility = info.num_primal_infeasibilities;
+  double& max_primal_infeasibility = info.max_primal_infeasibility;
+  double& sum_primal_infeasibility = info.sum_primal_infeasibilities;
 
-  HighsInt& num_dual_infeasibility = highs_info.num_dual_infeasibilities;
-  double& max_dual_infeasibility = highs_info.max_dual_infeasibility;
-  double& sum_dual_infeasibility = highs_info.sum_dual_infeasibilities;
+  HighsInt& num_dual_infeasibility = info.num_dual_infeasibilities;
+  double& max_dual_infeasibility = info.max_dual_infeasibility;
+  double& sum_dual_infeasibility = info.sum_dual_infeasibilities;
 
-  HighsInt& num_semi_infeasibility = highs_info.num_semi_infeasibilities;
-  double& max_semi_infeasibility = highs_info.max_semi_infeasibility;
-  double& sum_semi_infeasibility = highs_info.sum_semi_infeasibilities;
+  HighsInt& num_semi_infeasibility = info.num_semi_infeasibilities;
+  double& max_semi_infeasibility = info.max_semi_infeasibility;
+  double& sum_semi_infeasibility = info.sum_semi_infeasibilities;
 
   HighsInt& num_relative_primal_infeasibility =
-      highs_info.num_relative_primal_infeasibilities;
+      info.num_relative_primal_infeasibilities;
   double& max_relative_primal_infeasibility =
-      highs_info.max_relative_primal_infeasibility;
+      info.max_relative_primal_infeasibility;
 
   HighsInt& num_relative_dual_infeasibility =
-      highs_info.num_relative_dual_infeasibilities;
+      info.num_relative_dual_infeasibilities;
   double& max_relative_dual_infeasibility =
-      highs_info.max_relative_dual_infeasibility;
+      info.max_relative_dual_infeasibility;
 
-  HighsInt& num_primal_residual_error = highs_info.num_primal_residual_errors;
-  double& max_primal_residual_error = highs_info.max_primal_residual_error;
+  HighsInt& num_primal_residual_error = info.num_primal_residual_errors;
+  double& max_primal_residual_error = info.max_primal_residual_error;
 
-  HighsInt& num_dual_residual_error = highs_info.num_dual_residual_errors;
-  double& max_dual_residual_error = highs_info.max_dual_residual_error;
+  HighsInt& num_dual_residual_error = info.num_dual_residual_errors;
+  double& max_dual_residual_error = info.max_dual_residual_error;
 
   HighsInt& num_relative_primal_residual_error =
-      highs_info.num_relative_primal_residual_errors;
+      info.num_relative_primal_residual_errors;
   double& max_relative_primal_residual_error =
-      highs_info.max_relative_primal_residual_error;
+      info.max_relative_primal_residual_error;
 
   HighsInt& num_relative_dual_residual_error =
-      highs_info.num_relative_dual_residual_errors;
+      info.num_relative_dual_residual_errors;
   double& max_relative_dual_residual_error =
-      highs_info.max_relative_dual_residual_error;
+      info.max_relative_dual_residual_error;
 
-  HighsInt& num_complementarity_violation =
-      highs_info.num_complementarity_violations;
-  double& max_complementarity_violation =
-      highs_info.max_complementarity_violation;
+  HighsInt& num_complementarity_violation = info.num_complementarity_violations;
+  double& max_complementarity_violation = info.max_complementarity_violation;
 
-  double& primal_dual_objective_error = highs_info.primal_dual_objective_error;
+  double& primal_dual_objective_error = info.primal_dual_objective_error;
 
   std::vector<double> effective_costs = getEffectiveCosts(lp, options);
 
@@ -1089,10 +1085,10 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
   }
 
   // Compute the primal objective value in quad precision, at least
-  // for the highs_info record
+  // for the info record
   HighsCDouble primal_objective_value_quad =
       computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value);
-  highs_info.objective_function_value = double(primal_objective_value_quad);
+  info.objective_function_value = double(primal_objective_value_quad);
   if (have_dual_solution) {
     // Determine the primal-dual objective error
     //
@@ -1145,8 +1141,7 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
         options.log_options, HighsLogType::kInfo,
         "getKktFailures: primal infeasibility %8.3g / %8.3g     %8.3g / "
         "%8.3g     %8.3g / %8.3g\n",
-        highs_info.max_primal_infeasibility,
-        highs_info.max_relative_primal_infeasibility,
+        info.max_primal_infeasibility, info.max_relative_primal_infeasibility,
         max_col_primal_infeasibility, max_relative_col_primal_infeasibility,
         max_row_primal_infeasibility, max_relative_row_primal_infeasibility);
     if (have_dual_solution)
@@ -1154,25 +1149,24 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
           options.log_options, HighsLogType::kInfo,
           "getKktFailures:   dual infeasibility %8.3g / %8.3g     %8.3g / "
           "%8.3g     %8.3g / %8.3g\n",
-          highs_info.max_dual_infeasibility,
-          highs_info.max_relative_dual_infeasibility,
+          info.max_dual_infeasibility, info.max_relative_dual_infeasibility,
           max_col_dual_infeasibility, max_relative_col_dual_infeasibility,
           max_row_dual_infeasibility, max_relative_row_dual_infeasibility);
     if (get_residuals) {
       highsLogDev(options.log_options, HighsLogType::kInfo,
                   "getKktFailures: primal residual      %8.3g / %8.3g\n",
-                  highs_info.max_primal_residual_error,
-                  highs_info.max_relative_primal_residual_error);
+                  info.max_primal_residual_error,
+                  info.max_relative_primal_residual_error);
       if (have_dual_solution)
         highsLogDev(options.log_options, HighsLogType::kInfo,
                     "getKktFailures:   dual residual      %8.3g / %8.3g\n",
-                    highs_info.max_dual_residual_error,
-                    highs_info.max_relative_dual_residual_error);
+                    info.max_dual_residual_error,
+                    info.max_relative_dual_residual_error);
     }
     if (have_dual_solution)
       highsLogDev(options.log_options, HighsLogType::kInfo,
                   "getKktFailures: objective gap        %8.3g\n",
-                  highs_info.primal_dual_objective_error);
+                  info.primal_dual_objective_error);
   }
   // Assign primal (and possibly dual) solution status according to
   // existence of primal and dual feasibilities
@@ -1185,15 +1179,15 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
   // whether absolute or relative measures are used.
 
   if (num_primal_infeasibility + num_semi_infeasibility) {
-    highs_info.primal_solution_status = kSolutionStatusInfeasible;
+    info.primal_solution_status = kSolutionStatusInfeasible;
   } else {
-    highs_info.primal_solution_status = kSolutionStatusFeasible;
+    info.primal_solution_status = kSolutionStatusFeasible;
   }
   if (have_dual_solution) {
     if (num_dual_infeasibility) {
-      highs_info.dual_solution_status = kSolutionStatusInfeasible;
+      info.dual_solution_status = kSolutionStatusInfeasible;
     } else {
-      highs_info.dual_solution_status = kSolutionStatusFeasible;
+      info.dual_solution_status = kSolutionStatusFeasible;
     }
   }
 }
