@@ -1103,6 +1103,7 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
 			   double(primal_objective_value_quad), double(check_primal_objective_value_quad));
     //    assert(diff<1e-12);
   }
+  highs_info.objective_function_value = double(primal_objective_value_quad);
   if (have_dual_solution) {
     // Determine the primal-dual objective error
     //
