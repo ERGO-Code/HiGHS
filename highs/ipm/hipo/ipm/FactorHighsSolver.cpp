@@ -1,5 +1,7 @@
 #include "FactorHighsSolver.h"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <new>
 
@@ -346,10 +348,23 @@ Int FactorHighsSolver::chooseNla() {
   const bool expect_NE_much_cheaper =
       model_.nzAS() > model_.nzNEub() * kSkipSystemNzBoundsRatio;
 
-  // NE is cheap whatever its sparsity, while AS orderings may be slow
+  // Skip AS if NE is cheap even when fully dense (m^3/3 flops), AS is large and
+  // A has no dense columns. A dense column makes NE dense on its own but adds
+  // little to AS. Without dense columns, NE can still be dense if there are
+  // many more columns than rows, but then AS fills in the same way, since its
+  // ordering eliminates the sparse columns first, which forms NE. If NE is
+  // tiny, AS is skipped even with dense columns.
   const double m = model_.m();
+  const HighsSparseMatrix& A = model_.A();
+  Int max_col_nz = 0;
+  for (Int col = 0; col < A.num_col_; ++col)
+    max_col_nz = std::max(max_col_nz, A.start_[col + 1] - A.start_[col]);
+  const bool no_dense_cols = max_col_nz <= kSkipASDenseColRatio * std::sqrt(m);
+  const double dense_NE_flops = m * m * m / 3;
   const bool expect_NE_cheap =
-      m * m * m / 3 <= kSkipASDenseNEFlops && model_.nzAS() >= kSkipASMinNzAS;
+      model_.nzAS() >= kSkipASMinNzAS &&
+      (dense_NE_flops <= kSkipASTinyNEFlops ||
+       (dense_NE_flops <= kSkipASSmallNEFlops && no_dense_cols));
 
   const bool skip_AS =
       NE_possible && (expect_NE_much_cheaper || expect_NE_cheap);
