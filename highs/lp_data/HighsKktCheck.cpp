@@ -188,6 +188,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
     optimality_tolerance = options.kkt_tolerance;
   }
   const bool get_residuals = !basis.valid;
+  double check_objective_value = double(computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value));
   if (hessian_gradient) {
     HighsCDouble hessian_objective = 0;
     for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
@@ -204,6 +205,10 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
     getLpKktFailures(options, lp, solution, basis, info, nullptr,
                      get_residuals);
   }
+  double diff =  std::fabs(info.objective_function_value - check_objective_value);
+  if (diff > 1e-12) printf("Objective value diff = %g; obj0 = %g; obj2 = %g\n", diff,
+			   info.objective_function_value, check_objective_value);
+  
   if (model_status == HighsModelStatus::kOptimal && allow_logging)
     reportKktFailures(lp, options, info, call_message);
   // get_residuals is false when there is a valid basis, since
@@ -1116,8 +1121,14 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     // pointer to the hessian_gradient data if this is necessary
     const double primal_objective_value = highs_info.objective_function_value;
     HighsCDouble primal_objective_value_quad = HighsCDouble(primal_objective_value);
-    //    primal_objective_value_quad = lp.objectiveValueQuad(solution.col_value);
-    
+    /*
+    HighsCDouble check_primal_objective_value_quad = lp.objectiveValueQuad(solution.col_value);
+    double diff =  std::fabs(double(primal_objective_value_quad - check_primal_objective_value_quad));
+    if (diff > 1e-12) printf("Objective value diff = %g; obj0 = %g; obj2 = %g\n", diff,
+			     double(primal_objective_value_quad), double(check_primal_objective_value_quad));
+    primal_objective_value_quad = check_primal_objective_value_quad;
+    */
+
     HighsCDouble dual_objective_value_quad;
     bool dual_objective_status = computeDualObjectiveValueQuad(
         hessian_gradient, lp, solution, dual_objective_value_quad);

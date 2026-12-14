@@ -1712,3 +1712,16 @@ bool repeatedNames(const std::vector<std::string> name) {
   return false;
 }
 */
+
+HighsCDouble computeObjectiveValueQuad(const HighsLp& lp,
+				       const HighsCDouble* hessian_gradient,
+				       const std::vector<double>& solution) {
+  assert(static_cast<size_t>(lp.num_col_) == solution.size());
+  HighsCDouble objective_value = 0;
+  if (hessian_gradient) 
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) 
+      objective_value += hessian_gradient[iCol] * static_cast<HighsCDouble>(solution[iCol]);
+  objective_value *= 0.5;
+  objective_value += lp.objectiveValueQuad(solution);
+  return objective_value;
+}
