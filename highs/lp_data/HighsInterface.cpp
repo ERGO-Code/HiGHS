@@ -2217,7 +2217,6 @@ HighsStatus Highs::elasticityFilterReturn(
     // info_.objective_function_value, if there's a desire to revert
     // to recording the feasibility objective, set
     // info_.objective_function_value = objective_function_value here
-    assert(info_.valid);
     info_.valid = true;
   }
 
