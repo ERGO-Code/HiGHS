@@ -289,6 +289,7 @@ class HighsLp:
     mods_: HighsLpMods
     num_col_: int
     num_row_: int
+    objective_name_: str
     offset_: float
     row_names_: list[str]
     scale_: HighsScale
