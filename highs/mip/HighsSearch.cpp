@@ -904,12 +904,13 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
     else
       getSymmetries().propagateOrbitopes(localdom);
   }
-  if (parent != nullptr) {
+  if (parent != nullptr && currnode.domgchgStackPos >= 0) {
     int64_t inferences = domchgstack.size() - (currnode.domgchgStackPos + 1);
 
     pseudocost.addInferenceObservation(
         parent->branchingdecision.column, inferences,
         parent->branchingdecision.boundtype == HighsBoundType::kLower);
+    currnode.domgchgStackPos = -1;
   }
 
   NodeResult result = NodeResult::kOpen;
@@ -967,9 +968,11 @@ HighsSearch::NodeResult HighsSearch::evaluateNode() {
 
       currnode.nodeBasis = lp->getStoredBasis();
       currnode.estimate = lp->computeBestEstimate(pseudocost);
+      const bool firstLpObservation = currnode.lp_objective == -kHighsInf;
       currnode.lp_objective = lp->getObjective();
 
-      if (parent != nullptr && parent->lp_objective != -kHighsInf &&
+      if (firstLpObservation && parent != nullptr &&
+          parent->lp_objective != -kHighsInf &&
           parent->branching_point != parent->branchingdecision.boundval) {
         double delta =
             parent->branchingdecision.boundval - parent->branching_point;
