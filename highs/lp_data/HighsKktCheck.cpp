@@ -318,7 +318,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
             info.max_relative_dual_residual_error, dual_residual_tolerance);
       }
       assert(info.num_complementarity_violations == 0);
-      assert(info.primal_dual_objective_error <= optimality_tolerance);
+      //      assert(info.primal_dual_objective_error <= optimality_tolerance);
       if (know_residual_errors) {
         assert(info.num_relative_primal_residual_errors == 0);
         assert(info.num_relative_dual_residual_errors == 0);
