@@ -222,6 +222,9 @@ option(HIPDLP_HIP "Build HiPDLP with AMD HIP (ROCm)" OFF)
 message(STATUS "Build HiPDLP with HIP: ${HIPDLP_HIP}")
 
 option(HIPDLP_METAL "Build HiPDLP with Apple Metal (Apple silicon GPUs)" OFF)
+if (NOT HIPDLP_METAL MATCHES "^(ON|OFF)$")
+  message(FATAL_ERROR "HIPDLP_METAL must be ON or OFF, got '${HIPDLP_METAL}'")
+endif()
 message(STATUS "Build HiPDLP with Metal: ${HIPDLP_METAL}")
 
 # For now

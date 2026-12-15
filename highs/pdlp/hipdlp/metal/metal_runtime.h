@@ -82,6 +82,10 @@ inline metalError_t metalMalloc(T** ptr, size_t size) {
 metalError_t metalFree(void* ptr);
 metalError_t metalMemcpy(void* dst, const void* src, size_t size,
                          metalMemcpyKind kind);
+// As metalMemcpy, but converts double <-> float-float when df64 is set;
+// device vectors are stored as float-float (see pdhg_kernels.metal).
+metalError_t metalMemcpyDf(void* dst, const void* src, size_t size,
+                           metalMemcpyKind kind, bool df64);
 metalError_t metalMemset(void* ptr, int value, size_t size);
 metalError_t metalMemsetAsync(void* ptr, int value, size_t size,
                               metalStream_t stream);
