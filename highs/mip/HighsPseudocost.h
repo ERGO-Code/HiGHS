@@ -119,6 +119,8 @@ class HighsPseudocost {
  public:
   HighsPseudocost() = default;
   HighsPseudocost(const HighsMipSolver& mipsolver);
+  HighsPseudocost(const HighsMipSolver& mipsolver,
+                  const HighsPseudocost& pscost);
 
   void increaseConflictWeight() {
     conflict_weight *= 1.02;
