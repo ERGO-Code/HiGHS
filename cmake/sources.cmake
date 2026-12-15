@@ -403,6 +403,7 @@ set(highs_sources
     mip/HighsLpAggregator.cpp
     mip/HighsLpRelaxation.cpp
     mip/HighsMachineSchedSeparator.cpp
+    mip/HighsOddHoleSeparator.cpp
     mip/HighsMipSolver.cpp
     mip/HighsMipSolverData.cpp
     mip/HighsMipWorker.cpp
@@ -553,6 +554,7 @@ set(highs_headers
     mip/HighsLpAggregator.h
     mip/HighsLpRelaxation.h
     mip/HighsMachineSchedSeparator.h
+    mip/HighsOddHoleSeparator.h
     mip/HighsMipSolver.h
     mip/HighsMipSolverData.h
     mip/HighsMipWorker.h

@@ -17,6 +17,7 @@
 #include "mip/HighsLpAggregator.h"
 #include "mip/HighsLpRelaxation.h"
 #include "mip/HighsMachineSchedSeparator.h"
+#include "mip/HighsOddHoleSeparator.h"
 #include "mip/HighsMipSolverData.h"
 #include "mip/HighsModkSeparator.h"
 #include "mip/HighsPathSeparator.h"
@@ -40,6 +41,7 @@ HighsSeparation::HighsSeparation(HighsMipWorker& mipworker)
   separators.emplace_back(new HighsPathSeparator(mipsolver));
   separators.emplace_back(new HighsModkSeparator(mipsolver));
   separators.emplace_back(new HighsMachineSchedSeparator(mipsolver));
+  separators.emplace_back(new HighsOddHoleSeparator(mipsolver));
 }
 
 HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,

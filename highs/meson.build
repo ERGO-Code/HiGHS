@@ -275,6 +275,7 @@ _srcs = [
     'mip/HighsLpAggregator.cpp',
     'mip/HighsLpRelaxation.cpp',
     'mip/HighsMachineSchedSeparator.cpp',
+    'mip/HighsOddHoleSeparator.cpp',
     'mip/HighsMipSolver.cpp',
     'mip/HighsMipSolverData.cpp',
     'mip/HighsMipWorker.cpp',
