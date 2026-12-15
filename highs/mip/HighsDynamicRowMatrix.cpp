@@ -78,7 +78,7 @@ HighsInt HighsDynamicRowMatrix::addRow(HighsInt* Rindex, double* Rvalue,
       links_.push_back(link);
     } else {
       slot = firstFreeLink_;
-      firstFreeLink_ =  links_[slot].nextInRow;
+      firstFreeLink_ = links_[slot].nextInRow;
       links_[slot] = link;
     }
     if (head != -1) links_[head].prev = slot;
