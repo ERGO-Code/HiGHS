@@ -3334,3 +3334,34 @@ TEST_CASE("presolve-scaled-row-activity-infeasible",
     solve(highs, presolve, HighsModelStatus::kOptimal, 67573.0 / 4096.0);
   }
 }
+
+TEST_CASE("issue-3867", "[highs_test_mip_solver]") {
+  HighsLp lp;
+  lp.num_col_ = 4;
+  lp.num_row_ = 4;
+  lp.sense_ = ObjSense::kMaximize;
+  lp.offset_ = 10;
+  lp.col_cost_ = {1.0000000005, -1, 1, -2};
+  lp.col_lower_ = {0, 0, 0, 0};
+  lp.col_upper_ = {kHighsInf, kHighsInf, 5, 5};
+  lp.row_lower_ = {0, 4.5, -kHighsInf, 1.5};
+  lp.row_upper_ = {kHighsInf, kHighsInf, 4.5, kHighsInf};
+  lp.a_matrix_.start_ = {0, 4, 8, 11, 14};
+  lp.a_matrix_.index_ = {0, 1, 2, 3, 0, 1, 2, 3, 1, 2, 3, 1, 2, 3};
+  lp.a_matrix_.value_ = {-1.0000000005, 1, 1,  2, 1, 1, -1,
+                         -2,            2, 3,  1, 1, -2, 3};
+  lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger,
+                     HighsVarType::kInteger, HighsVarType::kInteger};
+    Highs h;
+    //    h.setOptionValue("output_flag", dev_run);
+    h.setOptionValue("mip_feasibility_tolerance", 1e-8);
+  for (const std::string& presolve : {kHighsOnString, kHighsOffString}) {
+    REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+    h.writeModel("3867-p-" + presolve + ".mps");
+    h.setOptionValue("presolve", presolve);
+    REQUIRE(h.run() == HighsStatus::kOk);
+    REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+    REQUIRE(std::fabs(h.getInfo().objective_function_value - 10) < 1e-6);
+  }
+    h.resetThreadScheduler(true);
+}

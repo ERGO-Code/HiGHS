@@ -136,5 +136,5 @@ std::string findModelObjectiveName(const HighsLp* lp,
 
 HighsCDouble computeObjectiveValueQuad(const HighsLp& lp,
                                        const HighsCDouble* hessian_gradient,
-                                       const std::vector<double>& solution);
+                                       const std::vector<double>& solution, const bool logging = false);
 #endif

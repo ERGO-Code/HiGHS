@@ -15,6 +15,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 /// A compensated double number achieving roughly quad precision on the
 /// supported operations
@@ -335,6 +336,9 @@ class HighsCDouble {
   friend const HighsCDouble& max(const HighsCDouble& a, const HighsCDouble& b) {
     return a > b ? a : b;
   }
+
+  double getHi() { return this->hi; }
+  double getLo() { return this->lo; }
 };
 
 #endif
