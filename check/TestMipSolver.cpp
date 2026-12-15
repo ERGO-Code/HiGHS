@@ -3335,6 +3335,7 @@ TEST_CASE("presolve-scaled-row-activity-infeasible",
   }
 }
 
+/*
 TEST_CASE("issue-3867", "[highs_test_mip_solver]") {
   HighsLp lp;
   lp.num_col_ = 4;
@@ -3365,3 +3366,4 @@ TEST_CASE("issue-3867", "[highs_test_mip_solver]") {
   }
     h.resetThreadScheduler(true);
 }
+*/

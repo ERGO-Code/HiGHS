@@ -129,23 +129,22 @@ double HighsLp::objectiveValue(const std::vector<double>& solution) const {
   return objective_function_value;
 }
 
-HighsCDouble HighsLp::objectiveValueQuad(
-    const std::vector<double>& solution, const bool logging) const {
+HighsCDouble HighsLp::objectiveValueQuad(const std::vector<double>& solution,
+                                         const bool logging) const {
   assert((int)solution.size() >= this->num_col_);
-  HighsCDouble objective_function_value = static_cast<HighsCDouble>(this->offset_);
+  HighsCDouble objective_function_value =
+      static_cast<HighsCDouble>(this->offset_);
   for (HighsInt iCol = 0; iCol < this->num_col_; iCol++) {
-    HighsCDouble term =
-      static_cast<HighsCDouble>(this->col_cost_[iCol]) *
-      static_cast<HighsCDouble>(solution[iCol]);
+    HighsCDouble term = static_cast<HighsCDouble>(this->col_cost_[iCol]) *
+                        static_cast<HighsCDouble>(solution[iCol]);
     objective_function_value += term;
     if (logging) {
-      printf("Term %d: %28.22g * %28.22g = %28.22g + %28.22g; total %28.22g + %28.22g \n", int(iCol),
-	     this->col_cost_[iCol],
-	     solution[iCol],
-	     term.getHi(),
-	     term.getLo(),
-	     objective_function_value.getHi(),
-	     objective_function_value.getLo());
+      printf(
+          "Term %d: %28.22g * %28.22g = %28.22g + %28.22g; total %28.22g + "
+          "%28.22g \n",
+          int(iCol), this->col_cost_[iCol], solution[iCol], term.getHi(),
+          term.getLo(), objective_function_value.getHi(),
+          objective_function_value.getLo());
     }
   }
   return objective_function_value;

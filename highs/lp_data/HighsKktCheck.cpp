@@ -1106,7 +1106,8 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     bool dual_objective_status = computeDualObjectiveValueQuad(
         hessian_gradient, lp, solution, dual_objective_value_quad);
     assert(dual_objective_status);
-    const HighsCDouble objective_difference_quad = primal_objective_value_quad - dual_objective_value_quad;
+    const HighsCDouble objective_difference_quad =
+        primal_objective_value_quad - dual_objective_value_quad;
     const double objective_difference = double(objective_difference_quad);
     const double abs_objective_difference = std::fabs(objective_difference);
     primal_dual_objective_error = abs_objective_difference;
@@ -1117,14 +1118,17 @@ void getKktFailures(const HighsOptions& options, const HighsLp& lp,
     double denominator = 1.0 + std::fabs(primal_objective_value_less_offset) +
                          std::fabs(dual_objective_value_less_offset);
     primal_dual_objective_error = primal_dual_objective_error / denominator;
+    /*
     if (primal_dual_objective_error > optimality_tolerance) {
-      printf("Large P-D error = %23.18g from P = %23.18g; D = %23.18g; P-D = %23.18g\n",
-	     primal_dual_objective_error,
-	     primal_objective_value_less_offset,
-	     dual_objective_value_less_offset,
-	     objective_difference);
-      HighsCDouble temp = computeObjectiveValueQuad(lp, hessian_gradient, solution.col_value, true);
+      printf(
+          "Large P-D error = %28.22g from P = %28.22g; D = %28.22g; P-D = "
+          "%28.22g\n",
+          primal_dual_objective_error, primal_objective_value_less_offset,
+          dual_objective_value_less_offset, objective_difference);
+      HighsCDouble temp = computeObjectiveValueQuad(lp, hessian_gradient,
+    solution.col_value, true);
     }
+    */
   }
 
   // Relative infeasibilities and residual errors should be smaller

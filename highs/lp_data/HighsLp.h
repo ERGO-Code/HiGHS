@@ -75,7 +75,8 @@ class HighsLp {
   bool hasMods() const;
   bool needsMods(const double infinite_cost) const;
   double objectiveValue(const std::vector<double>& solution) const;
-  HighsCDouble objectiveValueQuad(const std::vector<double>& solution, const bool logging = false) const;
+  HighsCDouble objectiveValueQuad(const std::vector<double>& solution,
+                                  const bool logging = false) const;
   void setMatrixDimensions();
   void setFormat(const MatrixFormat format);
   void setEmptyColwise(const HighsInt num_col) {

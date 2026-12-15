@@ -1715,7 +1715,8 @@ bool repeatedNames(const std::vector<std::string> name) {
 
 HighsCDouble computeObjectiveValueQuad(const HighsLp& lp,
                                        const HighsCDouble* hessian_gradient,
-                                       const std::vector<double>& solution, const bool logging) {
+                                       const std::vector<double>& solution,
+                                       const bool logging) {
   assert(static_cast<size_t>(lp.num_col_) == solution.size());
   HighsCDouble objective_value = 0;
   if (hessian_gradient)
