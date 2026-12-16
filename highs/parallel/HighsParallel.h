@@ -135,9 +135,9 @@ class TaskGroup {
     if (workerDeque->getCurrentHead() > dequeHead) {
       workerDeque->cancelAndDrain(dequeHead, nullptr);
 
-      // we can only reach here if an exception is propagating, or if there is a
-      // missing taskWait or sync somewhere
-      assert(exceptionUnwinding());
+      assert(exceptionUnwinding() &&
+             "TaskGroup left with unsynced tasks: call taskWait or sync "
+             "before leaving its scope");
     }
   }
 };
