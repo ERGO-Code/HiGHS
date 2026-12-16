@@ -124,10 +124,10 @@ void HighsDebugSol::registerDomain(const HighsDomain& domain) {
   }
 }
 
-void HighsDebugSol::newIncumbentFound() {
-  if (debugSolActive && debugSolObjective > mipsolver->mipdata_->upper_limit) {
+void HighsDebugSol::newIncumbentFound(double upper_limit) {
+  if (debugSolObjective > upper_limit &&
+      debugSolActive.exchange(false, std::memory_order_relaxed)) {
     printf("debug sol inactive\n");
-    debugSolActive = false;
   }
 }
 
