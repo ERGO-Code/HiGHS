@@ -932,3 +932,73 @@ TEST_CASE("issue-3821", "[highs_callback]") {
     highs.resetThreadScheduler(true);
   }
 }
+
+TEST_CASE("issue-3964", "[highs_callback]") {
+  // setSolution called in the MIP improving solution callback, where
+  // user_solution is not sized for the model, must return an error
+  // rather than write out of range. Either the callback is set before
+  // the model is passed (user_solution empty) or a column is added
+  // after the callback is set (user_solution too short)
+  struct Offer {
+    std::vector<double> value;
+    bool sparse = false;
+    HighsInt num_call = 0;
+    HighsStatus status = HighsStatus::kOk;
+  };
+  HighsCallbackFunctionType callback =
+      [](int, const std::string&, const HighsCallbackOutput*,
+         HighsCallbackInput* data_in, void* user_data) {
+        auto& offer = *static_cast<Offer*>(user_data);
+        if (offer.num_call++ > 0) return;
+        const HighsInt num_value = HighsInt(offer.value.size());
+        if (offer.sparse) {
+          // Set the last column, which is outside user_solution
+          HighsInt index = num_value - 1;
+          offer.status = data_in->setSolution(1, &index, &offer.value[index]);
+        } else {
+          offer.status = data_in->setSolution(num_value, offer.value.data());
+        }
+      };
+  // min x0 + x1 s.t. x0 + x1 >= 3, x0, x1 integer in [0, 10]
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {1, 1};
+  lp.col_lower_ = {0, 0};
+  lp.col_upper_ = {10, 10};
+  lp.row_lower_ = {3};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1, 1};
+  lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+  for (const bool callback_before_model : {true, false}) {
+    for (const bool sparse : {false, true}) {
+      Highs highs;
+      highs.setOptionValue("output_flag", dev_run);
+      Offer offer;
+      offer.sparse = sparse;
+      if (callback_before_model) {
+        offer.value = {1, 2};
+        REQUIRE(highs.setCallback(callback, &offer) == HighsStatus::kOk);
+        REQUIRE(highs.startCallback(kCallbackMipImprovingSolution) ==
+                HighsStatus::kOk);
+        REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+      } else {
+        offer.value = {1, 2, 0};
+        REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+        REQUIRE(highs.setCallback(callback, &offer) == HighsStatus::kOk);
+        REQUIRE(highs.startCallback(kCallbackMipImprovingSolution) ==
+                HighsStatus::kOk);
+        REQUIRE(highs.addCol(1, 0, 10, 0, nullptr, nullptr) ==
+                HighsStatus::kOk);
+      }
+      REQUIRE(highs.run() == HighsStatus::kOk);
+      REQUIRE(offer.num_call > 0);
+      REQUIRE(offer.status == HighsStatus::kError);
+      REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+      REQUIRE(highs.getInfo().objective_function_value == 3);
+      highs.resetThreadScheduler(true);
+    }
+  }
+}
