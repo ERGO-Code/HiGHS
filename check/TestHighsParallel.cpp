@@ -295,7 +295,8 @@ TEST_CASE("FibonacciTasksOmp", "[parallel]") {
 // Test that consistently failed with
 // > terminating due to uncaught exception of type HighsTask::Interrupt
 // when compiled in debug.
-// This was fixed by catching and rethrowing in the TaskGroup destructor.
+// The outer group cancels its tasks; a cancelled task that is running throws
+// HighsTask::Interrupt from taskWait, which ends it.
 
 static void loseTime() {
   long long total = 0;
@@ -308,6 +309,7 @@ static void nestedTask() {
   highs::parallel::TaskGroup tg;
   tg.spawn([]() { loseTime(); });
   tg.spawn([]() { loseTime(); });
+  tg.taskWait();
 }
 
 TEST_CASE("CancelNestedTasks", "[parallel]") {
@@ -318,6 +320,8 @@ TEST_CASE("CancelNestedTasks", "[parallel]") {
     tg.spawn([]() { nestedTask(); });
     tg.spawn([]() { nestedTask(); });
     loseTime();
+    tg.cancel();
+    tg.taskWait();
   }
 
   HighsTaskExecutor::shutdown();

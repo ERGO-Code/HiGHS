@@ -343,6 +343,8 @@ void Factorise::processSingleChain(Int top) {
     if (sn == top || flag_stop_.load(std::memory_order_relaxed)) break;
     sn = S_.snParent(sn);
   }
+  if (flag_stop_.load(std::memory_order_relaxed)) tg.cancel();
+  tg.taskWait();
 }
 
 void Factorise::processGroup(Int group) {

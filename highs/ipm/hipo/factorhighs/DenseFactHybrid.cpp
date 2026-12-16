@@ -228,7 +228,11 @@ Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
 
     // Process the next block column, while the updates of block column j run
     if (j + 1 < n_blocks) {
-      if (Int info = process_block_column(j + 1)) return info;
+      if (Int info = process_block_column(j + 1)) {
+        kernels.cancelUpdates();
+        kernels.waitUpdates();
+        return info;
+      }
     }
 
     // the updates of block column j finish before block column j + 1 updates
