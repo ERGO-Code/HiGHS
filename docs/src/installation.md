@@ -257,3 +257,37 @@ Model status        : Optimal
 The example `call_highs_hipdlp`, also registered as the ctest
 `cxx_examples_call_highs_hipdlp`, does the same check and verifies the
 result.
+
+## [Building HiGHS with Apple GPU support](@id gpu-build-apple)
+
+The native HiPDLP solver can also run on the GPU of an Apple silicon
+Mac using [Metal](https://developer.apple.com/metal/). This needs
+macOS and the Xcode Command Line Tools, which provide the Metal
+framework. The Metal kernels are compiled when HiPDLP first runs, so
+the Metal toolchain of Xcode is not needed.
+
+From the root directory, build HiGHS with
+
+```
+cmake -S. -Bbuild -DHIPDLP_METAL=ON
+cmake --build build --parallel
+```
+
+Metal has no double precision, so HiPDLP computes with about 48 bits of
+precision on Apple GPUs, as described in [GPU acceleration](@ref gpu).
+
+To check that HiPDLP runs on the GPU, solve one of the test LPs of the
+repository with it
+
+```
+./build/bin/highs --solver hipdlp check/instances/afiro.mps
+```
+
+The log then names the GPU and reports an optimal solution
+
+```
+Using HiPDLP first order PDLP solver on a GPU
+Metal device: <name of the Apple GPU>
+...
+Model status        : Optimal
+```
