@@ -4753,6 +4753,10 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
     result = handleExceptionIsOom(options->log_options, "presolve", exception)
                  ? Result::kOutOfMemory
                  : Result::kException;
+  } catch (...) {
+    highsLogUser(options->log_options, HighsLogType::kError,
+                 "Unknown exception in presolve\n");
+    result = Result::kException;
   }
   // Stop any presolve rule logging that is currently running, check
   // the presolve rule logging for errors, and analyse it

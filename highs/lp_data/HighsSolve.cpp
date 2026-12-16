@@ -37,6 +37,10 @@ HighsStatus solveCatchCall(const HighsLogOptions& log_options,
     highsLogDev(log_options, HighsLogType::kError,
                 "HighsTask interrupt when solving with %s\n", solve_string);
     model_status = HighsModelStatus::kSolveError;
+  } catch (...) {
+    highsLogUser(log_options, HighsLogType::kError, "Unknown exception in %s\n",
+                 solve_string);
+    model_status = HighsModelStatus::kSolveError;
   }
   return HighsStatus::kError;
 }
