@@ -1810,29 +1810,46 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   kkt_check_control.cost_norm = model_.normScaledObj();
   kkt_check_control.bound_norm = model_.normScaledRhs();
 
-  HighsKktCheckStatus kkt_status;
+  HighsKktCheckStatus kkt_check_status;
   if (model_.qp()) {
     const HighsHessian& hessian = *model_.QOrig();
-    kkt_status = kkt_check->status(model_status, lp, hessian, highs_solution,
+    kkt_check_status = kkt_check->status(model_status, lp, hessian, highs_solution,
 				   "During HiPO solve", &kkt_check_control);
   } else {
     kkt_check_control.max_violation =
       stagnation ? kKktStagnationRelativeViolation : kKktDefaultMaxAllowedRelativeViolation;
-    kkt_status = kkt_check->status(model_status, lp, highs_solution,
+    kkt_check_status = kkt_check->status(model_status, lp, highs_solution,
 				   "During HiPO solve", &kkt_check_control);
   }
+  // Make sure that kkt_check_status is valid - just trapping coding
+  // errors
+  assert(kkt_check->kktCheckStatusIsValid(kkt_check_status));
 
-  // Assess the outcome of calling kkt_check->status
+  // Comment on cost and bound norms for the model vs those used in
+  // KKT check
+  const std::string cost_bound_norm_statement = kkt_check->getCostBoundNormStatement() + "\n";
+  logger_.print(cost_bound_norm_statement.c_str());
+
+  if (kkt_check->postsolveWarning()) {
+    // KKT check warns of a possible primal-dual postsolve error
+    const std::string postsolve_statement = "Kkt check postsolve: " + kkt_check->getPostsolveStatement() + "\n";
+    logger_.print(postsolve_statement.c_str());
+  }
+  // Assess kkt_check_status
   //
   // kSatisfied and kNotSatisfied are fine: nothing has gone wrong,
   // and a definitive result is obtained
   //
+  // Other valid returns are kError and (if postsolve has been
+  // performed) kPostsolveFailure: neither should happen, as they
+  // correspond to coding errors
+  //
   // By default the KKT check fails
   bool success = false;
-  const std::string cost_bound_norm_statement = kkt_check->getCostBoundNormStatement() + "\n";
-  logger_.print(cost_bound_norm_statement.c_str());
+
   const std::string optimality_statement = kkt_check->getOptimalityStatement() + "\n";
-  switch (kkt_status) {
+
+  switch (kkt_check_status) {
   case HighsKktCheckStatus::kSatisfied :
     logger_.print(optimality_statement.c_str());
     success = true;
@@ -1840,24 +1857,15 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   case HighsKktCheckStatus::kNotSatisfied :
     logger_.print(optimality_statement.c_str());
     break;
-  case HighsKktCheckStatus::kPostsolveWarning :
-    {
-      const std::string postsolve_statement = "Kkt check postsolve: " + kkt_check->getPostsolveStatement() + "\n";
-      logger_.print(postsolve_statement.c_str());
-    }
   default :
     // Log a KKT check problem:
     //
     // kError so shouldn't happen, since it's a coding error 
     //
-    // kPostsolveWarning suggests that there is an error in
-    // primal-dual postsolve, and kkt_check_control.postsolve_statement
-    // contains some relevant information
-    //
     // kPostsolveFailure shouldn't happen since it can only occur if
     // there's a coding error, or for primal-dual-basis postsolve
     const std::string kkt_statement = "Kkt check status = \"" +
-      kkt_check->checkStatusToString(kkt_status) + "\"\n";
+      kkt_check->checkStatusToString(kkt_check_status) + "\"\n";
     logger_.print(kkt_statement.c_str());
   }
   if (success) {

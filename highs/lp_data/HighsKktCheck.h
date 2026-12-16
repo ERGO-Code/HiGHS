@@ -25,22 +25,24 @@ const double kKktDefaultMaxAllowedRelativeViolation = 1e2;
 const double kKktDefaultPostsolveWarningThreshold = 1e1;
 
 struct HighsKktCheckControl {
+  bool allow_logging = true;
   double max_violation = kKktDefaultMaxAllowedRelativeViolation;
   double postsolve_warning_threshold = kKktDefaultPostsolveWarningThreshold;
-  bool allow_logging = true;
   double cost_norm = -1;
   double bound_norm = -1;
   //  void clear();
 };
 
 enum class HighsKktCheckStatus {
-  kNotSet,
+  // Valid returns from HighsKktCheck::status
   kSatisfied,
   kNotSatisfied,
   kError,
+  kPostsolveFailure, // Only if postsolve is performed
+  // Invalid returns from HighsKktCheck::status - only used internally
+  kNotSet,
   kPostsolveOk,
-  kPostsolveWarning,
-  kPostsolveFailure
+  kPostsolveWarning
 };
 
 const uint8_t kHighsSolutionLo = -1;
@@ -88,6 +90,8 @@ class HighsKktCheck {
       const HighsCDouble* hessian_gradient, const HighsSolution& solution,
       const HighsBasis& basis, const HighsOptions& options,
       const std::string& message, HighsKktCheckControl* control);
+  HighsKktCheckStatus setPrimalDualPostsolveWarning(const HighsKktCheckControl* control);
+  bool performPostsolve() const;
 
  public:
   const HighsInfo& getInfo() const { return info_; }
@@ -112,10 +116,15 @@ class HighsKktCheck {
                              const HighsBasis& basis,
                              const std::string& message,
                              HighsKktCheckControl* control = nullptr);
-  HighsKktCheckStatus primalDualPostsolveWarning(
-      const double postsolve_warning_threshold);
   std::string checkStatusToString(const HighsKktCheckStatus check_status) const;
+  bool kktCheckStatusIsValid(const HighsKktCheckStatus kkt_check_status) const;
+  bool kktCheckStatusIsError(const HighsKktCheckStatus kkt_check_status) const;
 };
+
+bool postsolveKktCheckStatusIsValid(const HighsKktCheckStatus kkt_check_status);
+bool postsolveKktCheckStatusIsError(const HighsKktCheckStatus kkt_check_status);
+bool noPostsolveKktCheckStatusIsValid(const HighsKktCheckStatus kkt_check_status);
+bool noPostsolveKktCheckStatusIsError(const HighsKktCheckStatus kkt_check_status);
 
 // Collecting absolute and relative errors, and the corresponding
 // indices is required for Glpsol output
