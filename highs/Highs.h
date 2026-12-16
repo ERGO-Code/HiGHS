@@ -1983,7 +1983,8 @@ class Highs {
   bool aFormatOk(const HighsInt num_nz, const HighsInt format);
   bool qFormatOk(const HighsInt num_nz, const HighsInt format);
   void clearZeroHessian();
-  HighsKktCheckStatus lpKktCheck(const HighsLp& lp, const std::string& message = "");
+  HighsKktCheckStatus lpKktCheck(const HighsLp& lp,
+                                 const std::string& message = "");
   HighsStatus invertRequirementError(const std::string& method_name) const;
 
   HighsStatus handleInfCost();

@@ -22,7 +22,7 @@ void runHipoTest(Highs& highs, const std::string& model,
                  const double expected_obj,
                  const HighsModelStatus& expected_model_status =
                      HighsModelStatus::kOptimal) {
-  //  highs.setOptionValue("output_flag", dev_run);
+  highs.setOptionValue("output_flag", dev_run);
   highs.setOptionValue("solver", kHipoString);
   highs.setOptionValue("timeless_log", kHighsOnString);
 

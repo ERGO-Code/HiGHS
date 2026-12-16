@@ -2239,12 +2239,13 @@ bool Highs::lpPostsolve(OptimizeModelContext& context,
 
     if (presolve_status == HighsPresolveStatus::kReduced) {
       HighsKktCheckStatus kkt_check_status =
-	this->lpKktCheck(presolve.getReducedProblem(), "Before postsolve");
-      assert(noPostsolveKktCheckStatusIsValid(kkt_check_status));
-      if (noPostsolveKktCheckStatusIsError(kkt_check_status)) {
-	setHighsModelStatusAndClearSolutionAndBasis(HighsModelStatus::kPostsolveError);
-	context.status = HighsStatus::kError;
-	return true;
+          this->lpKktCheck(presolve.getReducedProblem(), "Before postsolve");
+      assert(statusWithoutPostsolveIsValid(kkt_check_status));
+      if (statusWithoutPostsolveIsError(kkt_check_status)) {
+        setHighsModelStatusAndClearSolutionAndBasis(
+            HighsModelStatus::kPostsolveError);
+        context.status = HighsStatus::kError;
+        return true;
       }
     }
 
@@ -2434,7 +2435,7 @@ void Highs::lpFinish(OptimizeModelContext& context, const HighsLp& lp) {
   // HiGHS info is valid
   if (!context.lp_state.no_incumbent_lp_solution_or_basis) {
     HighsKktCheckStatus kkt_check_status = this->lpKktCheck(lp);
-    assert(!noPostsolveKktCheckStatusIsError(kkt_check_status));
+    assert(!statusWithoutPostsolveIsError(kkt_check_status));
     info_.valid = true;
   }
 
@@ -4943,8 +4944,9 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
         this->model_status_ = this->model_.lp_.isMip()
                                   ? HighsModelStatus::kNotset
                                   : HighsModelStatus::kUnknown;
-	HighsKktCheckStatus kkt_check_status = this->lpKktCheck(this->model_.lp_);
-	assert(!noPostsolveKktCheckStatusIsError(kkt_check_status));
+        HighsKktCheckStatus kkt_check_status =
+            this->lpKktCheck(this->model_.lp_);
+        assert(!statusWithoutPostsolveIsError(kkt_check_status));
         info_.valid = true;
         highsLogUser(options_.log_options, HighsLogType::kInfo,
                      "\nPure postsolve yields primal %s basis: model "

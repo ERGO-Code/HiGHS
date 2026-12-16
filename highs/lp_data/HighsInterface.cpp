@@ -2908,10 +2908,11 @@ void Highs::clearZeroHessian() {
   }
 }
 
-HighsKktCheckStatus Highs::lpKktCheck(const HighsLp& lp, const std::string& message) {
+HighsKktCheckStatus Highs::lpKktCheck(const HighsLp& lp,
+                                      const std::string& message) {
   HighsKktCheck kkt_check(this->info_, this->options_);
-  return kkt_check.status(this->model_status_, lp, this->solution_, this->basis_,
-                   message);
+  return kkt_check.status(this->model_status_, lp, this->solution_,
+                          this->basis_, message);
 }
 
 HighsStatus Highs::invertRequirementError(

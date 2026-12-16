@@ -1823,7 +1823,7 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   }
   // Make sure that kkt_check_status is valid - just trapping coding
   // errors
-  assert(kkt_check->kktCheckStatusIsValid(kkt_check_status));
+  assert(kkt_check->statusIsValid(kkt_check_status));
 
   // Comment on cost and bound norms for the model vs those used in
   // KKT check
@@ -1840,10 +1840,10 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   // kSatisfied and kNotSatisfied are fine: nothing has gone wrong,
   // and a definitive result is obtained
   //
-  // Other valid returns are kError and (if postsolve has been
-  // performed) kPostsolveFailure: neither should happen, as they
+  // Other valid returns indicate errors and should not occur, as they
   // correspond to coding errors
-  //
+  assert(!kkt_check->statusIsError(kkt_check_status));
+
   // By default the KKT check fails
   bool success = false;
 
@@ -1858,14 +1858,10 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
     logger_.print(optimality_statement.c_str());
     break;
   default :
-    // Log a KKT check problem:
-    //
-    // kError so shouldn't happen, since it's a coding error 
-    //
-    // kPostsolveFailure shouldn't happen since it can only occur if
-    // there's a coding error, or for primal-dual-basis postsolve
+    // Log a KKT check error: none should occur, as they correspond
+    // to coding errors
     const std::string kkt_statement = "Kkt check status = \"" +
-      kkt_check->checkStatusToString(kkt_check_status) + "\"\n";
+      kkt_check->statusToString(kkt_check_status) + "\"\n";
     logger_.print(kkt_statement.c_str());
   }
   if (success) {

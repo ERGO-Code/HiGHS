@@ -53,7 +53,7 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
                       control);
 }
 
-std::string HighsKktCheck::checkStatusToString(
+std::string HighsKktCheck::statusToString(
     const HighsKktCheckStatus check_status) const {
   switch (check_status) {
     case HighsKktCheckStatus::kNotSet:
@@ -74,16 +74,18 @@ std::string HighsKktCheck::checkStatusToString(
   return "Not known";
 }
 
-bool HighsKktCheck::kktCheckStatusIsValid(const HighsKktCheckStatus kkt_check_status) const {
+bool HighsKktCheck::statusIsValid(
+    const HighsKktCheckStatus kkt_check_status) const {
   if (this->performPostsolve())
-    return postsolveKktCheckStatusIsValid(kkt_check_status);
-  return noPostsolveKktCheckStatusIsValid(kkt_check_status);
+    return statusWithPostsolveIsValid(kkt_check_status);
+  return statusWithoutPostsolveIsValid(kkt_check_status);
 }
 
-bool HighsKktCheck::kktCheckStatusIsError(const HighsKktCheckStatus kkt_check_status) const {
+bool HighsKktCheck::statusIsError(
+    const HighsKktCheckStatus kkt_check_status) const {
   if (this->performPostsolve())
-    return postsolveKktCheckStatusIsError(kkt_check_status);
-  return noPostsolveKktCheckStatusIsError(kkt_check_status);
+    return statusWithPostsolveIsError(kkt_check_status);
+  return statusWithoutPostsolveIsError(kkt_check_status);
 }
 
 // Private methods
@@ -145,7 +147,7 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
   // Return if the KKT check isn't satisfied, or there is no postsolve
   // to perform (so KKT for the original model can be checked)
   if (model_kkt_status != HighsKktCheckStatus::kSatisfied ||
-      !this->performPostsolve()) 
+      !this->performPostsolve())
     return statusReturn(model_kkt_status);
 
   // KKT satisfied for the presolved problem and there is data to test
@@ -199,14 +201,15 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
   // original_model_info_ in case it's used to overwrite info_;
   this->original_model_info_ = this->info_;
   const HighsKktCheckStatus original_model_kkt_status =
-      this->kktCheck(model_status, this->original_model_info_,
-                     *original_lp_, original_hessian_gradient_p,
-                     original_solution, basis, options, call_message, control);
+      this->kktCheck(model_status, this->original_model_info_, *original_lp_,
+                     original_hessian_gradient_p, original_solution, basis,
+                     options, call_message, control);
   if (original_model_kkt_status != HighsKktCheckStatus::kSatisfied) {
     // Determine whether to warn of postsolve error, but if there's no
     // original_model_info_, HighsKktCheckStatus::kPostsolveFailure is
     // returned
-    if (this->setPrimalDualPostsolveWarning(control) == HighsKktCheckStatus::kPostsolveFailure)
+    if (this->setPrimalDualPostsolveWarning(control) ==
+        HighsKktCheckStatus::kPostsolveFailure)
       return statusReturn(HighsKktCheckStatus::kPostsolveFailure);
     // If a warning of postsolve error has been issued, then
     // this->postsolve_warning_ is true, allowing
@@ -587,9 +590,11 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
              : HighsKktCheckStatus::kNotSatisfied;
 }
 
-HighsKktCheckStatus HighsKktCheck::setPrimalDualPostsolveWarning(const HighsKktCheckControl* control) {
+HighsKktCheckStatus HighsKktCheck::setPrimalDualPostsolveWarning(
+    const HighsKktCheckControl* control) {
   assert(control);
-  const double postsolve_warning_threshold = control->postsolve_warning_threshold;
+  const double postsolve_warning_threshold =
+      control->postsolve_warning_threshold;
   this->postsolve_statement_ = "";
   this->postsolve_warning_ = false;
   HighsKktCheckStatus postsolve_status = HighsKktCheckStatus::kNotSet;
@@ -683,46 +688,42 @@ void HighsKktCheckControl::clear() {
 
 // End of methods in HighsKktCheck class
 
-bool postsolveKktCheckStatusIsValid(const HighsKktCheckStatus kkt_check_status) {
+bool statusWithPostsolveIsValid(const HighsKktCheckStatus kkt_check_status) {
   // Indicates whether kkt_check_status is a valid return when
   // postsolve has been performed
-  return
-    kkt_check_status == HighsKktCheckStatus::kSatisfied ||
-    kkt_check_status == HighsKktCheckStatus::kNotSatisfied ||
-    kkt_check_status == HighsKktCheckStatus::kError ||
-    kkt_check_status == HighsKktCheckStatus::kPostsolveFailure;
+  return kkt_check_status == HighsKktCheckStatus::kSatisfied ||
+         kkt_check_status == HighsKktCheckStatus::kNotSatisfied ||
+         kkt_check_status == HighsKktCheckStatus::kError ||
+         kkt_check_status == HighsKktCheckStatus::kPostsolveFailure;
 }
 
-bool postsolveKktCheckStatusIsError(const HighsKktCheckStatus kkt_check_status) {
+bool statusWithPostsolveIsError(const HighsKktCheckStatus kkt_check_status) {
   // Indicates whether kkt_check_status corresponds to an error when
   // postsolve has been performed
   //
   // Return true iff kkt_check_status is not valid, or it's a valid
   // status corresponding to an error
-  return
-    !postsolveKktCheckStatusIsValid(kkt_check_status) ||
-    kkt_check_status == HighsKktCheckStatus::kError ||
-    kkt_check_status == HighsKktCheckStatus::kPostsolveFailure;
+  return !statusWithPostsolveIsValid(kkt_check_status) ||
+         kkt_check_status == HighsKktCheckStatus::kError ||
+         kkt_check_status == HighsKktCheckStatus::kPostsolveFailure;
 }
 
-bool noPostsolveKktCheckStatusIsValid(const HighsKktCheckStatus kkt_check_status) {
+bool statusWithoutPostsolveIsValid(const HighsKktCheckStatus kkt_check_status) {
   // Indicates whether kkt_check_status is a valid return when
   // postsolve has not been performed
-  return 
-    kkt_check_status == HighsKktCheckStatus::kSatisfied ||
-    kkt_check_status == HighsKktCheckStatus::kNotSatisfied ||
-    kkt_check_status == HighsKktCheckStatus::kError;
+  return kkt_check_status == HighsKktCheckStatus::kSatisfied ||
+         kkt_check_status == HighsKktCheckStatus::kNotSatisfied ||
+         kkt_check_status == HighsKktCheckStatus::kError;
 }
 
-bool noPostsolveKktCheckStatusIsError(const HighsKktCheckStatus kkt_check_status) {
+bool statusWithoutPostsolveIsError(const HighsKktCheckStatus kkt_check_status) {
   // Indicates whether kkt_check_status corresponds to an error when
   // postsolve has not been performed
   //
   // Return true iff kkt_check_status is not valid, or it's a valid
   // status corresponding to an error
-  return
-    !noPostsolveKktCheckStatusIsValid(kkt_check_status) ||
-    kkt_check_status == HighsKktCheckStatus::kError;    
+  return !statusWithoutPostsolveIsValid(kkt_check_status) ||
+         kkt_check_status == HighsKktCheckStatus::kError;
 }
 
 // getKktFailures determines at least the KKT data in HighsInfo, and
