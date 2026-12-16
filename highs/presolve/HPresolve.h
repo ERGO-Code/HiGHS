@@ -195,6 +195,12 @@ class HPresolve {
   // single equations already handled by dual fixing
   SingleEquationChecks singleEquationChecks;
 
+  // flags for rows that may contain a binary variable that can be used for
+  // substitution in dual fixing; a flag is cleared when a scan finds no such
+  // variable and set again when the row changes, so that unchanged rows are
+  // not scanned again
+  std::vector<HighsBool> rowHasDualSubstCandidate;
+
   std::vector<uint16_t> numProbes;
 
   int64_t probingContingent;

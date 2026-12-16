@@ -55,14 +55,16 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
       }
     }
 
+    // return if the row has no binary variable that can be used for
+    // substitution and has not changed since it was scanned
+    if (!rowHasDualSubstCandidate[row]) return Result::kOk;
+
     // use storeRow and getStoredRow since getRowVector's rowroot[row] would be
     // overwritten by subsequent findNonZero calls, which would produce
     // undefined behavior
     storeRow(row);
+    bool haveCandidate = false;
     for (const auto& rowNz : getStoredRow()) {
-      // skip column index that was passed to this lambda
-      if (rowNz.index() == col) continue;
-
       // only consider non-fixed binary variables
       if (model->integrality_[rowNz.index()] != HighsVarType::kInteger ||
           model->col_lower_[rowNz.index()] != 0.0 ||
@@ -85,6 +87,14 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
                                   binContribution <
                               model->row_lower_[row] - primal_feastol))
           continue;
+
+        // the tests above do not depend on the column passed to this lambda,
+        // so a row without such a binary variable is not scanned again until
+        // it changes
+        haveCandidate = true;
+
+        // skip column index that was passed to this lambda
+        if (rowNz.index() == col) break;
 
         // now compute the implied lower bound (direction = 1) or implied upper
         // bound (direction = -1) provided that the binary variable is set to
@@ -112,6 +122,7 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
         }
       }
     }
+    rowHasDualSubstCandidate[row] = haveCandidate;
     return Result::kOk;
   };
 
