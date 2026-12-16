@@ -30,11 +30,21 @@ void childrenLinkedList(const std::vector<Int>& parent, std::vector<Int>& head,
 void reverseLinkedList(std::vector<Int>& head, std::vector<Int>& next);
 void dfsPostorder(Int node, Int& start, std::vector<Int>& head,
                   const std::vector<Int>& next, std::vector<Int>& order);
-Int64 getDiagStart(Int n, Int k, Int nb, Int n_blocks,
-                   std::vector<Int64>& start, bool triang = false);
+inline Int64 diagStart(Int n, Int nb, Int j) {
+  // block i < j stores nb columns of n - i * nb rows
+  return (Int64)nb * ((Int64)j * n - (Int64)nb * j * (j - 1) / 2);
+}
+// Number of entries of a matrix of n rows and k columns, stored in blocks of nb
+// columns, each holding the rows from its diagonal down
+inline Int64 blockedEntries(Int n, Int k, Int nb) {
+  const Int n_blocks = (k - 1) / nb + 1;
+  const Int last_jb = k - (n_blocks - 1) * nb;
+  return diagStart(n, nb, n_blocks - 1) +
+         (Int64)(n - (n_blocks - 1) * nb) * last_jb;
+}
 Int maxDepthTree(const std::vector<Int>& parent);
-void fullFromLower(Int n, Int nz, const Int* ptrL, const Int* rowsL,
-                   std::vector<Int>& ptrF, std::vector<Int>& rowsF);
+Int fullFromLower(Int n, Int nz, const Int* ptrL, const Int* rowsL,
+                  std::vector<Int>& ptrF, std::vector<Int>& rowsF);
 double snFlops(double size, double clique_size);
 double snSpops(double clique_size);
 
@@ -93,6 +103,18 @@ void printTest(const std::vector<T>& v, const std::string s) {
     out_file << std::setprecision(16) << i << '\n';
   }
   out_file.close();
+}
+
+// memory held by a vector, and by a vector of vectors, in bytes
+template <typename T>
+Int64 vectorBytes(const std::vector<T>& v) {
+  return v.capacity() * sizeof(T);
+}
+template <typename T>
+Int64 vectorBytes(const std::vector<std::vector<T>>& v) {
+  Int64 bytes = v.capacity() * sizeof(std::vector<T>);
+  for (const std::vector<T>& w : v) bytes += vectorBytes(w);
+  return bytes;
 }
 
 template <typename T>

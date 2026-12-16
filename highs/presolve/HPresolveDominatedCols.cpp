@@ -14,6 +14,7 @@ namespace presolve {
 
 HPresolve::Result HPresolve::dominatedColumns(
     HighsPostsolveStack& postsolve_stack) {
+  assert(this->allow_rule_[kPresolveRuleDominatedCol]);
   // See section 6.4 "Dominated columns", Achterberg et al., Presolve Reductions
   // in Mixed Integer Programming, INFORMS Journal on Computing 32(2):473-506.
   // See also Gamrath, G., Koch, T., Martin, A. et al., Progress in presolving

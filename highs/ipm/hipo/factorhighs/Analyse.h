@@ -73,23 +73,28 @@ class Analyse {
   // information about consecutive indices in relindClique
   std::vector<std::vector<Int>> consecutive_sums_{};
 
-  // estimate of maximum storage
-  double serial_storage_{};
+  // whether a sn has depth of odd parity in the tree
+  std::vector<HighsBool> depth_parity_{};
+
+  // estimate of the memory held by FHsolver to factorise in serial
+  double memory_estimate_{};
 
   Int64 max_stack_size_{};
 
-  std::vector<std::vector<Int64>> clique_block_start_{};
-
-  const FHoptions& FH_opt_;
-
-  const Logger* logger_;
-  DataCollector& data_;
-
-  TreeSchedule schedule_solve_;
+  // stack needed to process the subtree of each sn, without the clique of sn
+  std::vector<Int64> stack_children_{};
 
   double ops_solve_;
   double critical_ops_solve_;
   std::vector<double> task_ops_solve_;
+
+  FactoriseSchedule factorise_schedule_;
+  SolveSchedule solve_schedule_;
+
+
+  const FHoptions& FH_opt_;
+  const Logger& logger_;
+  DataCollector& data_;
 
   // Functions to perform analyse phase
   void permute(const std::vector<Int>& iperm);
@@ -110,15 +115,16 @@ class Analyse {
                       Int64& cl_entries) const;
   void computeCriticalPath();
   void computeCriticalPathSolve();
-  void computeBlockStart();
   void computeStackSize();
-  void computeTreeScheduleSolve();
+  void computeSolveSchedule();
+  void computeFactoriseSchedule();
+  void computeDepthParity();
   Int checkOverflow() const;
 
  public:
   // Constructor: matrix must be in lower triangular format
   Analyse(Int n, Int nz, const Int* rows, const Int* ptr, const Int* signs,
-          const FHoptions& FH_opt, const Logger* logger, DataCollector& data,
+          const FHoptions& FH_opt, const Logger& logger, DataCollector& data,
           const Int* perm);
 
   // Run analyse phase and save the result in Symbolic object S

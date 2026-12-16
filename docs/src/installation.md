@@ -190,84 +190,70 @@ bazel build //... --//:cupdlp_gpu --@rules_cuda//cuda:archs=sm_89
 ## [Building HiGHS with AMD GPU support](@id gpu-build-amd)
 
 The native HiPDLP solver can also run on an AMD GPU using
-[ROCm](https://rocm.docs.amd.com/) / HIP. This requires a ROCm
-installation providing the HIP compiler and the hipBLAS and hipSPARSE
-libraries. Make sure the HIP compiler is available by running
+[ROCm](https://rocm.docs.amd.com/) / HIP. This requires ROCm 10.0 or
+newer, which provides the HIP compiler and the hipBLAS and hipSPARSE
+libraries. The supported GPU architectures are `gfx908` and newer, such
+as `gfx908` for MI100, `gfx90a` for MI200, `gfx942` for MI300,
+`gfx950` for MI350, and recent Radeon cards. CMake 3.21 or newer is
+needed.
+
+CMake finds the HIP compiler through the `bin` directory of ROCm, which
+must be in your `PATH`. Set `ROCM_PATH` as well when ROCm is not in
+`/opt/rocm`, for instance for a tarball extracted in your home directory.
 
 ```
-hipcc --version
+export ROCM_PATH=/opt/rocm
+export PATH=$ROCM_PATH/bin:$PATH
 ```
 
-ROCm 10.0 or newer is recommended (this is the version the HIP backend
-is tested against). On such a ROCm, the supported GPU architectures are
-`gfx908` and newer (e.g. `gfx908`/MI100, `gfx90a`/MI200,
-`gfx942`/MI300, and recent RDNA cards).
-
-Then build HiGHS, from the root directory, with
+Then, from the root directory, build HiGHS with
 
 ```
 cmake -S. -Bbuild -DHIPDLP_HIP=ON
 cmake --build build --parallel
 ```
 
-CMake must be able to find ROCm. If it is not installed in the default
-location, point it there, for example
+By default, CMake compiles the HIP device code for the GPUs it finds
+on the build machine. On a machine without the target GPU, such as a
+login node or a container, or to build for several GPUs, set
+`CMAKE_HIP_ARCHITECTURES` to their `gfx` targets, separated by
+semicolons
 
 ```
-export PATH=/opt/rocm/bin:$PATH
-export CMAKE_PREFIX_PATH=/opt/rocm
+cmake -S. -Bbuild -DHIPDLP_HIP=ON -DCMAKE_HIP_ARCHITECTURES="gfx90a;gfx942"
 ```
 
-By default the HIP device code is compiled for a generic set of GPU
-architectures. To target the specific GPU on the build machine (which
-also speeds up compilation and linking), set `CMAKE_HIP_ARCHITECTURES`
-to its `gfx` target, for example
+The `gfx` target of a GPU is the `TARGET_GRAPHICS_VERSION` printed by
+`amd-smi static --asic`.
 
-```
-cmake -S. -Bbuild -DHIPDLP_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a
-```
-
-You can find the `gfx` identifier of the installed GPU with `rocminfo`
-(look for the `gfx` name, e.g. `gfx90a` for MI200-class cards or
-`gfx942` for MI300). Multiple architectures may be given as a
-semicolon-separated list, e.g. `-DCMAKE_HIP_ARCHITECTURES="gfx90a;gfx942"`.
-
-By default the host C/C++ sources are compiled with the system compiler
-(e.g. GCC) and only the HIP device code with ROCm's compiler. To build
-the whole of HiGHS with the ROCm toolchain instead, for a uniform
-Clang-based build, point CMake at `amdclang` / `amdclang++`
+By default the host C/C++ sources are compiled with the system compiler,
+such as GCC, and only the HIP device code with the compiler of ROCm. To
+build the whole of HiGHS with the ROCm toolchain instead, point CMake
+at `amdclang` and `amdclang++`. The link then also uses `lld` from ROCm,
+which is faster and needs less memory than the default linker.
 
 ```
 cmake -S. -Bbuild -DHIPDLP_HIP=ON \
   -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++
 ```
 
-The HIP backend compiles the same HiPDLP source as the CUDA backend,
-selecting the AMD implementation at build time. Once built, the solver
-is selected at run time by setting the [__solver__](@ref
-option-solver) option to "hipdlp". Only HiPDLP has an AMD backend:
-with `solver = "pdlp"`, the cuPDLP-C solver runs on the CPU in a HIP
-build.
+How the solver and the device are chosen at run time is described in
+[GPU acceleration](@ref gpu). To check that HiPDLP runs on the GPU,
+solve one of the test LPs of the repository with it
 
-If no AMD GPU is visible at run time (for example because
-`HIP_VISIBLE_DEVICES` hides it, or the driver is not loaded), HiPDLP
-reports an error and the solve returns with model status "Solve error".
-A HIP build cannot fall back to running HiPDLP on the CPU.
+```
+./build/bin/highs --solver hipdlp check/instances/afiro.mps
+```
 
-To check the ROCm / HIP backend on the local machine, run the example
-`call_highs_hipdlp` (also registered as the ctest
-`cxx_examples_call_highs_hipdlp`), which solves a small LP with
-`solver = "hipdlp"` and verifies the result. A successful run is a
-quick end-to-end sanity check of the GPU backend.
-
-When HiPDLP runs on the GPU, the HiGHS log reports the device used, for
-example
+The log then names the GPU and reports an optimal solution
 
 ```
 Using HiPDLP first order PDLP solver on a GPU
 HIP device: <name of the AMD GPU>
+...
+Model status        : Optimal
 ```
 
-To confirm that the work is running on the GPU, watch `amd-smi monitor`
-(or `rocm-smi` on older ROCm releases) while the solve runs,
-and check that GPU utilisation and memory usage rise.
+The example `call_highs_hipdlp`, also registered as the ctest
+`cxx_examples_call_highs_hipdlp`, does the same check and verifies the
+result.

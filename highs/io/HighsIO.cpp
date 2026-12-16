@@ -329,6 +329,10 @@ const std::string highsIntToBe(const HighsInt i) {
   return (i == 1 ? "is" : "are");
 }
 
+const std::string highsIntToHave(const HighsInt i) {
+  return (i == 1 ? "has" : "have");
+}
+
 const std::string highsTimeToString(const double time) {
   return
 #ifndef NDEBUG

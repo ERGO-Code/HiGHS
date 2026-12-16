@@ -46,7 +46,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             cmake make git ca-certificates zlib1g-dev
           cmake --version
-          hipcc --version || /opt/rocm/bin/hipcc --version
+          /opt/rocm/bin/amdclang++ --version
 
       - name: Configure CMake (HIP backend)
         shell: bash

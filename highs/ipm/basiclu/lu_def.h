@@ -23,6 +23,10 @@ enum { NO_TASK, SINGLETONS, SETUP_BUMP, FACTORIZE_BUMP, BUILD_FACTORS };
 /* standard macros and inlines */
 /* -------------------------------------------------------------------------- */
 
+/* In a unity build another C file may define MAX and MIN first (cuPDLP-C's
+   glbopts.h does): basiclu always uses its own. */
+#undef MAX
+#undef MIN
 #define MAX(a,b) ((a)>=(b) ? (a):(b))
 #define MIN(a,b) ((a)<=(b) ? (a):(b))
 

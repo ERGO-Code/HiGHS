@@ -2091,6 +2091,48 @@ TEST_CASE("dominated-cols-container-overflow", "[highs_test_presolve]") {
   h.resetThreadScheduler(true);
 }
 
+TEST_CASE("issue-3753", "[highs_test_presolve]") {
+  // x5 covers a subset of the rows of x1 at the same cost, so x1 dominates
+  // x5, which only the pass over column pairs in dominatedColumns detects
+  //
+  // min 3 x1 + 2 x2 + 2 x3 + 2 x4 + 3 x5
+  // s.t. x1 + x2 + x5 >= 1, x1 + x3 + x5 >= 1, x2 + x4 >= 1, x3 + x4 >= 1,
+  //      x1 + x2 + x3 >= 1, x binary
+  HighsLp lp;
+  lp.num_col_ = 5;
+  lp.num_row_ = 5;
+  lp.col_cost_ = {3, 2, 2, 2, 3};
+  lp.col_lower_ = {0, 0, 0, 0, 0};
+  lp.col_upper_ = {1, 1, 1, 1, 1};
+  lp.row_lower_ = {1, 1, 1, 1, 1};
+  lp.row_upper_ = {kHighsInf, kHighsInf, kHighsInf, kHighsInf, kHighsInf};
+  lp.a_matrix_.start_ = {0, 3, 6, 9, 11, 13};
+  lp.a_matrix_.index_ = {0, 1, 4, 0, 2, 4, 1, 3, 4, 2, 3, 0, 1};
+  lp.a_matrix_.value_ = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  lp.integrality_.assign(lp.num_col_, HighsVarType::kInteger);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+
+  REQUIRE(h.presolve() == HighsStatus::kOk);
+  REQUIRE(h.getModelPresolveStatus() == HighsPresolveStatus::kReducedToEmpty);
+
+  // with the dominated column rule off, no other rule reduces the model
+  REQUIRE(h.setOptionValue("presolve_rule_off",
+                           1 << kPresolveRuleDominatedCol) == HighsStatus::kOk);
+  REQUIRE(h.presolve() == HighsStatus::kOk);
+  REQUIRE(h.getModelPresolveStatus() == HighsPresolveStatus::kNotReduced);
+
+  // the rules for presolve light also exclude dominated columns
+  REQUIRE(h.setOptionValue("presolve_rule_off", 0) == HighsStatus::kOk);
+  REQUIRE(h.setOptionValue("presolve_mode", kPresolveModeLight) ==
+          HighsStatus::kOk);
+  REQUIRE(h.presolve() == HighsStatus::kOk);
+  REQUIRE(h.getModelPresolveStatus() == HighsPresolveStatus::kNotReduced);
+
+  h.resetThreadScheduler(true);
+}
+
 TEST_CASE("doubleton-equations-reinserted-row", "[highs_test_presolve]") {
   // model in issue 3557. with the rules for forcing rows and doubleton
   // equations switched off, removeDoubletonEquations calls rowPresolve on the

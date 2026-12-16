@@ -368,6 +368,7 @@ void launchKernelUpdateX_wrapper(
     const double* d_cost, const double* d_lower, const double* d_upper,
     double primal_step, int n_cols, gpuStream_t stream)
 {
+    if (n_cols <= 0) return;  // an empty grid is an invalid launch
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n_cols, block_size);
 
@@ -376,7 +377,7 @@ void launchKernelUpdateX_wrapper(
         d_cost, d_lower, d_upper,
         primal_step, n_cols);
 
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchKernelUpdateY_wrapper(
@@ -385,6 +386,7 @@ void launchKernelUpdateY_wrapper(
     const double* d_rhs, const bool* d_is_equality,
     double dual_step, int n_rows, gpuStream_t stream)
 {
+    if (n_rows <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n_rows, block_size);
 
@@ -394,7 +396,7 @@ void launchKernelUpdateY_wrapper(
         d_rhs, d_is_equality,
         dual_step, n_rows);
 
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchKernelUpdateAverages_wrapper(
@@ -402,6 +404,7 @@ void launchKernelUpdateAverages_wrapper(
     const double* d_x_next, const double* d_y_next,
     double weight, int n_cols, int n_rows, gpuStream_t stream)
 {
+    if (n_cols <= 0 && n_rows <= 0) return;
     const int block_size = 256;
     dim3 config_x = GetLaunchConfig(n_cols, block_size);
     dim3 config_y = GetLaunchConfig(n_rows, block_size);
@@ -409,20 +412,21 @@ void launchKernelUpdateAverages_wrapper(
         d_x_sum, d_y_sum,
         d_x_next, d_y_next,
         weight, n_cols, n_rows);
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchKernelScaleVector_wrapper(
     double* d_out, const double* d_in,
     double scale, int n, gpuStream_t stream)
 {
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
 
     kernelScaleVector<<<config.x, block_size, 0, stream>>>(
         d_out, d_in, scale, n);
 
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchCheckConvergenceKernels_wrapper(
@@ -445,19 +449,21 @@ void launchCheckConvergenceKernels_wrapper(
 
     // 2. Launch Primal Kernel
     dim3 grid_rows = GetLaunchConfig(n_rows, block_size);
-    kernelCheckPrimal<<<grid_rows, block_size, 0, stream>>>(
-        d_results, d_ax, d_y, d_row_lower, d_row_scale, d_is_equality, n_rows
-    );
+    if (n_rows > 0)
+      kernelCheckPrimal<<<grid_rows, block_size, 0, stream>>>(
+          d_results, d_ax, d_y, d_row_lower, d_row_scale, d_is_equality, n_rows
+      );
 
     // 3. Launch Dual Kernel
     dim3 grid_cols = GetLaunchConfig(n_cols, block_size);
-    kernelCheckDual<<<grid_cols, block_size, 0, stream>>>(
-        d_results, d_slack_pos, d_slack_neg, d_aty, d_x,
-        d_col_cost, d_col_lower, d_col_upper, d_col_scale, n_cols,
-        use_halpern_slack
-    );
+    if (n_cols > 0)
+      kernelCheckDual<<<grid_cols, block_size, 0, stream>>>(
+          d_results, d_slack_pos, d_slack_neg, d_aty, d_x,
+          d_col_cost, d_col_lower, d_col_upper, d_col_scale, n_cols,
+          use_halpern_slack
+      );
 
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchKernelHalpernPrimalMinor_wrapper(
@@ -466,12 +472,13 @@ void launchKernelHalpernPrimalMinor_wrapper(
     const double* d_var_lb, const double* d_var_ub,
     const double* d_step_size, int n, gpuStream_t stream)
 {
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernPrimalMinor<<<config.x, block_size, 0, stream>>>(
         d_current_primal, d_reflected_primal, d_dual_product,
         d_objective, d_var_lb, d_var_ub, d_step_size, n);
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchKernelHalpernPrimalMajor_wrapper(
@@ -481,13 +488,14 @@ void launchKernelHalpernPrimalMajor_wrapper(
     const double* d_var_ub, const double* d_step_size, int n,
     double* d_dual_slack, gpuStream_t stream)
 {
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernPrimalMajor<<<config.x, block_size, 0, stream>>>(
         d_current_primal, d_pdhg_primal, d_reflected_primal,
         d_dual_product, d_objective, d_var_lb, d_var_ub,
         d_step_size, n, d_dual_slack);
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchKernelHalpernDualMinor_wrapper(
@@ -496,12 +504,13 @@ void launchKernelHalpernDualMinor_wrapper(
     const bool* d_is_equality, const double* d_step_size, int n,
     gpuStream_t stream)
 {
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernDualMinor<<<config.x, block_size, 0, stream>>>(
         d_current_dual, d_reflected_dual, d_primal_product,
         d_rhs, d_is_equality, d_step_size, n);
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchKernelHalpernDualMajor_wrapper(
@@ -510,12 +519,13 @@ void launchKernelHalpernDualMajor_wrapper(
     const double* d_rhs, const bool* d_is_equality,
     const double* d_step_size, int n, gpuStream_t stream)
 {
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernDualMajor<<<config.x, block_size, 0, stream>>>(
         d_current_dual, d_pdhg_dual, d_reflected_dual,
         d_primal_product, d_rhs, d_is_equality, d_step_size, n);
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 
 void launchKernelHalpernBlend_wrapper(
@@ -523,11 +533,12 @@ void launchKernelHalpernBlend_wrapper(
     const double* d_initial, const int* d_halpern_iteration, int k_offset,
     double reflection_coeff, int n, gpuStream_t stream)
 {
+    if (n <= 0) return;
     const int block_size = 256;
     dim3 config = GetLaunchConfig(n, block_size);
     kernelHalpernBlend<<<config.x, block_size, 0, stream>>>(
         d_current, d_reflected, d_initial,
         d_halpern_iteration, k_offset, reflection_coeff, n);
-    gpuGetLastError();
+    GPU_CHECK(gpuGetLastError());
 }
 } // extern "C"

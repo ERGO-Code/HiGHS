@@ -4,9 +4,10 @@
 #include <vector>
 
 #include "DataCollector.h"
+#include "FactorHighsOptions.h"
+#include "FactorStorage.h"
 #include "Symbolic.h"
 #include "ipm/hipo/auxiliary/IntConfig.h"
-#include "FactorHighsOptions.h"
 
 namespace hipo {
 
@@ -20,15 +21,15 @@ namespace hipo {
 class SolveHandler {
  protected:
   const Symbolic& S_;
-  const std::vector<std::vector<double>>& sn_columns_;
+  const FactorStorage& factor_;
   DataCollector& data_;
 
   const FHoptions& options_;
 
  public:
-  SolveHandler(const Symbolic& S,
-               const std::vector<std::vector<double>>& sn_columns,
-               DataCollector& data, const FHoptions& options);
+  SolveHandler(const Symbolic& S, const FactorStorage& factor,
+               DataCollector& data, const FHoptions& options)
+      : S_{S}, factor_{factor}, data_{data}, options_{options} {}
 
   // avoid copies
   SolveHandler(const SolveHandler&) = delete;
@@ -46,6 +47,9 @@ class SolveHandler {
   virtual void diagSolve(double* x) const = 0;
 
   virtual void inertia(Int& pos, Int& neg, Int& zero, double tol) const = 0;
+
+  // memory held, in bytes
+  virtual Int64 heldBytes() const { return 0; }
 };
 
 }  // namespace hipo

@@ -1,6 +1,7 @@
 #include "Analyse.h"
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -12,6 +13,7 @@
 #include "DataCollector.h"
 #include "FactorHighsSettings.h"
 #include "ReturnValues.h"
+#include "ipm/hipo/auxiliary/AlignedMemory.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/auxiliary/Logger.h"
 #include "util/HighsDisjointSets.h"
@@ -21,9 +23,16 @@ namespace hipo {
 const Int64 int32_limit = std::numeric_limits<int32_t>::max();
 const Int64 int64_limit = std::numeric_limits<int64_t>::max();
 
+// Distinct id for every symbolic factorisation computed in the process,
+// starting from 1. Analyses may run in parallel, hence the atomic counter.
+static Int64 newSymbolicId() {
+  static std::atomic<Int64> next_id{0};
+  return next_id.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
 Analyse::Analyse(Int n, Int nz, const Int* rows, const Int* ptr,
                  const Int* signs, const FHoptions& FH_opt,
-                 const Logger* logger, DataCollector& data, const Int* perm)
+                 const Logger& logger, DataCollector& data, const Int* perm)
     : FH_opt_{FH_opt}, logger_{logger}, data_{data} {
   // Input the symmetric matrix to be analysed in CSC format.
   // rows contains the row indices.
@@ -366,14 +375,12 @@ void Analyse::relaxSnNetOps(double& flops, double& spops) {
       // how many artificial nonzeros would the merged supernode have
       const Int64 total_art_nz = nz_added + fake_nz_[sn] + fake_nz_[child];
 
+      const double rf = rows_filled;
+      const double sc = sn_size[child];
+      const double cc = clique_size[child];
       const double flops_added =
-          rows_filled * rows_filled * sn_size[child] +
-          2 * rows_filled *
-              (sn_size[child] * (sn_size[child] + clique_size[child]) -
-               sn_size[child] * (sn_size[child] + 1) / 2);
-
-      const double spops_removed =
-          clique_size[child] * (clique_size[child] + 1) / 2;
+          rf * rf * sc + 2 * rf * (sc * (sc + cc) - sc * (sc + 1) / 2);
+      const double spops_removed = cc * (cc + 1) / 2;
 
       const double net_ops = flops_added - kSpopsWeightSn * spops_removed;
 
@@ -901,7 +908,7 @@ void Analyse::relativeIndClique() {
           relind_clique_[sn][i + 1] - relind_clique_[sn][i];
     }
 
-    // Number of consecutive sums that can be done in one blas call.
+    // Number of consecutive sums that can be done in one contiguous loop.
     consecutive_sums_[sn].back() = 1;
     for (Int i = sn_clique_size - 2; i >= 0; --i) {
       if (consecutive_sums_[sn][i] > 1) {
@@ -909,7 +916,7 @@ void Analyse::relativeIndClique() {
       } else if (consecutive_sums_[sn][i] == 1) {
         consecutive_sums_[sn][i] = consecutive_sums_[sn][i + 1] + 1;
       } else {
-        if (logger_) logger_->printInfo("Error in consecutiveSums\n");
+        logger_.printInfo("Error in consecutiveSums\n");
       }
     }
   }
@@ -920,20 +927,8 @@ void Analyse::computeStorage(Int fr, Int sz, Int64& fr_entries,
   // compute storage required by frontal and clique, based on the format used
 
   const Int cl = fr - sz;
-  const Int nb = FH_opt_.nb;
-
-  Int n_blocks = (sz - 1) / nb + 1;
-  std::vector<Int64> temp;
-  fr_entries = getDiagStart(fr, sz, nb, n_blocks, temp);
-
-  // clique is stored as a collection of rectangles
-  n_blocks = (cl - 1) / nb + 1;
-  Int64 schur_size{};
-  for (Int j = 0; j < n_blocks; ++j) {
-    const Int jb = std::min(nb, cl - j * nb);
-    schur_size += (Int64)(cl - j * nb) * jb;
-  }
-  cl_entries = schur_size;
+  fr_entries = blockedEntries(fr, sz, FH_opt_.nb);
+  cl_entries = blockedEntries(cl, cl, FH_opt_.nb);
 }
 
 void Analyse::computeCriticalPath() {
@@ -982,21 +977,21 @@ void Analyse::computeCriticalPathSolve() {
   // number of operations along the path. This is the number of operations that
   // need to be done sequentially while doing tree parallelism.
 
-  std::vector<double> critical_ops(schedule_solve_.count());
+  std::vector<double> critical_ops(solve_schedule_.count());
 
   // linked lists of children
-  std::vector<Int> head, next;
-  childrenLinkedList(schedule_solve_.task_parent, head, next);
+  const std::vector<Int>& head = solve_schedule_.first_child;
+  const std::vector<Int>& next = solve_schedule_.next_child;
 
   ops_solve_ = 0.0;
   critical_ops_solve_ = 0.0;
 
-  for (Int task = 0; task < schedule_solve_.count(); ++task) {
+  for (Int task = 0; task < solve_schedule_.count(); ++task) {
     critical_ops[task] = task_ops_solve_[task];
     ops_solve_ += task_ops_solve_[task];
   }
 
-  for (Int task = 0; task < schedule_solve_.count(); ++task) {
+  for (Int task = 0; task < solve_schedule_.count(); ++task) {
     // leaf task
     if (head[task] == -1) continue;
 
@@ -1011,7 +1006,7 @@ void Analyse::computeCriticalPathSolve() {
     critical_ops[task] = max_ops;
   }
 
-  for (Int task = 0; task < schedule_solve_.count(); ++task) {
+  for (Int task = 0; task < solve_schedule_.count(); ++task) {
     critical_ops_solve_ = std::max(critical_ops_solve_, critical_ops[task]);
   }
 }
@@ -1178,24 +1173,6 @@ void Analyse::reorderChildren() {
   inversePerm(perm_, iperm_);
 }
 
-void Analyse::computeBlockStart() {
-  const Int nb = FH_opt_.nb;
-
-  clique_block_start_.resize(sn_count_);
-  // compute starting position of each block of columns in the clique, for
-  // each supernode
-  for (Int sn = 0; sn < sn_count_; ++sn) {
-    const Int sn_size = sn_start_[sn + 1] - sn_start_[sn];
-    const Int ldf = ptr_sn_[sn + 1] - ptr_sn_[sn];
-    const Int ldc = ldf - sn_size;
-    const Int n_blocks = (ldc - 1) / nb + 1;
-
-    Int64 schur_size =
-        getDiagStart(ldc, ldc, nb, n_blocks, clique_block_start_[sn]);
-    clique_block_start_[sn].push_back(schur_size);
-  }
-}
-
 Int Analyse::checkOverflow() const {
   // In order to use 32-bit BLAS, any data accessed by BLAS must be addressable
   // using 32-bit integer offset. If BLAS is given a pointer double* A, the
@@ -1222,7 +1199,15 @@ void Analyse::computeStackSize() {
 
   std::vector<Int64> clique_entries(sn_count_);
   std::vector<Int64> stack_subtrees(sn_count_);
-  Int64 total_frontal{};
+  stack_children_.assign(sn_count_, 0);
+
+  // the factor as laid out by FactorStorage: each supernode starts on a
+  // kCacheAlignBytes boundary
+  const Int64 align_entries = kCacheAlignBytes / sizeof(double);
+  Int64 total_frontal_aligned{};
+  Int largest_front{};
+  // largest copy of a block column in the dense kernels
+  Int64 largest_block_column{};
 
   // initialise data of supernodes
   for (Int sn = 0; sn < sn_count_; ++sn) {
@@ -1237,7 +1222,11 @@ void Analyse::computeStackSize() {
     // compute storage based on format used
     computeStorage(fr, sz, frontal_entries, clique_entries[sn]);
 
-    total_frontal += frontal_entries;
+    total_frontal_aligned +=
+        (frontal_entries + align_entries - 1) / align_entries * align_entries;
+    largest_front = std::max(largest_front, fr);
+    largest_block_column =
+        std::max(largest_block_column, (Int64)fr * std::min(FH_opt_.nb, sz));
   }
 
   // linked lists of children
@@ -1272,17 +1261,34 @@ void Analyse::computeStackSize() {
 
     Int64 storage_2 = clique_partial_entries + clique_entries[sn];
 
+    // storage_1 is at least the sum of the cliques of the children
+    stack_children_[sn] = storage_1;
     stack_subtrees[sn] = std::max(storage_1, storage_2);
     max_stack_size_ = std::max(max_stack_size_, stack_subtrees[sn]);
   }
 
-  // minimum storage in serial is equal to the space needed to store the
-  // factorisation and the maximum size of the stack. Times 8 to obtain the
-  // number of bytes.
-  serial_storage_ = (total_frontal + max_stack_size_) * 8;
+  // Approximate memory held by FHsolver to factorise in serial:
+  // - factor, with the alignment of each supernode and its start and size;
+  // - stack of cliques;
+  // - pattern of the permuted matrix: column pointers and src;
+  // - static regularisation, in two orders;
+  // - scratch memory: two copies of the largest block column in the dense
+  //   kernels (one without node parallelism), or a vector of size n in the
+  //   solves, and, on top of it, the smaller buffers of the kernels and the
+  //   gemv workspace of the solves.
+  const double factor_bytes = total_frontal_aligned * sizeof(double) +
+                              (2.0 * sn_count_ + 1) * sizeof(Int64);
+  const double stack_bytes = max_stack_size_ * sizeof(double);
+  const double matrix_bytes = (n_ + 1.0 + nz_) * sizeof(Int);
+  const double reg_bytes = 2.0 * n_ * sizeof(double);
+  const double scratch_bytes = (std::max(2 * largest_block_column, (Int64)n_) +
+                                largest_front + 4.0 * FH_opt_.nb) *
+                               sizeof(double);
+  memory_estimate_ =
+      factor_bytes + stack_bytes + matrix_bytes + reg_bytes + scratch_bytes;
 }
 
-void Analyse::computeTreeScheduleSolve() {
+void Analyse::computeSolveSchedule() {
   // compute number of operations for each supernode
   std::vector<double> sn_ops(sn_count_);
   double total_ops = 0;
@@ -1333,43 +1339,187 @@ void Analyse::computeTreeScheduleSolve() {
     }
   }
 
-  schedule_solve_.sn_per_task.resize(task_count);
+  solve_schedule_.sn_per_task.resize(task_count);
   task_ops_solve_.assign(task_count, 0.0);
   for (Int sn = 0; sn < sn_count_; ++sn) {
     const Int task_id = task_numbering[sets.getSet(sn)];
-    schedule_solve_.sn_per_task[task_id].push_back(sn);
+    solve_schedule_.sn_per_task[task_id].push_back(sn);
     task_ops_solve_[task_id] += sn_ops[sn];
   }
 
   // Create tree of dependencies among tasks.
   // Since the supernodal tree is postordered, the tree of dependencies among
   // tasks should be automatically postordered as well.
-  schedule_solve_.task_parent.assign(task_count, -1);
+  solve_schedule_.task_parent.assign(task_count, -1);
   for (Int task = 0; task < task_count; ++task) {
-    for (Int sn : schedule_solve_.sn_per_task[task]) {
+    for (Int sn : solve_schedule_.sn_per_task[task]) {
       Int child = head[sn];
       while (child != -1) {
         const Int child_task = task_numbering[sets.getSet(child)];
         if (child_task != task) {
           assert(child_task < task);
-          assert(schedule_solve_.task_parent[child_task] == -1);
-          schedule_solve_.task_parent[child_task] = task;
+          assert(solve_schedule_.task_parent[child_task] == -1);
+          solve_schedule_.task_parent[child_task] = task;
         }
         child = next[child];
       }
     }
   }
 
-  schedule_solve_.valid = true;
+  solve_schedule_.valid = true;
 
   // verify that task elimination tree has topological ordering
   for (Int task = 0; task < task_count; ++task) {
-    const Int this_parent = schedule_solve_.task_parent[task];
+    const Int this_parent = solve_schedule_.task_parent[task];
     if (this_parent != -1 && this_parent <= task) {
-      schedule_solve_.clear();
-      logger_->printInfo("Task tree does not have topological ordering\n");
-      break;
+      solve_schedule_.clear();
+      logger_.printInfo("Task tree does not have topological ordering\n");
+      return;
     }
+  }
+
+  childrenLinkedList(solve_schedule_.task_parent, solve_schedule_.first_child,
+                     solve_schedule_.next_child);
+}
+
+void Analyse::computeFactoriseSchedule() {
+  // Split the tree into single nodes and groups of small subtrees (see
+  // FactoriseSchedule in Symbolic.h). A subtree is small if it has at most
+  // kSplittingSmallThresh of the total work. The small subtrees of a single
+  // node are grouped so that each group has between one and two times that
+  // work.
+
+  // work of the subtree of each sn: dense flops, plus the assembly of each
+  // clique into the parent, weighted by kSpopsWeightSplitting
+  std::vector<double> subtree_ops(sn_count_, 0.0);
+  double total_ops = 0.0;
+  for (Int sn = 0; sn < sn_count_; ++sn) {
+    const Int sz = sn_start_[sn + 1] - sn_start_[sn];
+    const Int fr = ptr_sn_[sn + 1] - ptr_sn_[sn];
+    const double sn_ops = snFlops(sz, fr - sz);
+    subtree_ops[sn] += sn_ops;
+    total_ops += sn_ops;
+
+    if (sn_parent_[sn] != -1) {
+      const double assembly_ops = kSpopsWeightSplitting * snSpops(fr - sz);
+      subtree_ops[sn_parent_[sn]] += subtree_ops[sn] + assembly_ops;
+      total_ops += assembly_ops;
+    }
+  }
+
+  std::vector<Int> first_desc;
+  firstDescendant(sn_parent_, first_desc);
+
+  // linked lists of children in reverse order
+  std::vector<Int> head_reverse, next_reverse;
+  childrenLinkedList(sn_parent_, head_reverse, next_reverse);
+  reverseLinkedList(head_reverse, next_reverse);
+
+  FactoriseSchedule& split = factorise_schedule_;
+  split.task.assign(sn_count_, FactoriseSchedule::kNoTask);
+  split.group_ptr.assign(1, 0);
+
+  const double small_thresh = kSplittingSmallThresh * total_ops;
+
+  // add the subtree of head to the open group
+  auto add_subtree = [&](Int head) {
+    split.group_heads.push_back(head);
+    split.group_first.push_back(first_desc[head]);
+    split.max_group_stack =
+        std::max(split.max_group_stack, stack_children_[head]);
+  };
+  auto close_group = [&]() {
+    split.group_ptr.push_back(split.group_heads.size());
+  };
+
+  for (Int sn = 0; sn < sn_count_; ++sn) {
+    if (subtree_ops[sn] > small_thresh) {
+      split.task[sn] = FactoriseSchedule::kSingleTask;
+      ++split.single_tasks;
+
+      // the children of sn are single nodes or heads of small subtrees, which
+      // are grouped going through them in reverse order
+      bool group_open = false;
+      double group_ops = 0.0;
+      for (Int child = head_reverse[sn]; child != -1;
+           child = next_reverse[child]) {
+        if (subtree_ops[child] > small_thresh) continue;
+
+        if (!group_open) {
+          split.task[child] = split.groups();
+          group_open = true;
+          group_ops = 0.0;
+        }
+        add_subtree(child);
+        group_ops += subtree_ops[child];
+
+        if (group_ops > small_thresh) {
+          close_group();
+          group_open = false;
+        }
+      }
+      if (group_open) close_group();
+
+    } else if (sn_parent_[sn] == -1) {
+      // small root: a group with the whole tree
+      split.task[sn] = split.groups();
+      add_subtree(sn);
+      close_group();
+    }
+  }
+
+  // start of the clique of each head in the buffer of its group, aligned
+  const Int64 align = kCacheAlignBytes / sizeof(double);
+  split.group_clique_start.assign(split.subtrees() + 1, 0);
+  for (Int k = 0; k < split.subtrees(); ++k) {
+    const Int head = split.group_heads[k];
+    const Int ldc = (Int)(ptr_sn_[head + 1] - ptr_sn_[head]) -
+                    (sn_start_[head + 1] - sn_start_[head]);
+    const Int64 entries = blockedEntries(ldc, ldc, FH_opt_.nb);
+    split.group_clique_start[k + 1] =
+        split.group_clique_start[k] + (entries + align - 1) / align * align;
+  }
+
+  // Chains: a single node with exactly one single child continues its chain
+  // into it
+  split.chain_child.assign(sn_count_, -1);
+  for (Int sn = 0; sn < sn_count_; ++sn) {
+    if (!split.isSingle(sn)) continue;
+
+    Int single_children = 0;
+    Int single_child = -1;
+    for (Int child = head_reverse[sn]; child != -1;
+         child = next_reverse[child]) {
+      if (split.isSingle(child)) {
+        ++single_children;
+        single_child = child;
+      }
+    }
+    if (single_children == 1) split.chain_child[sn] = single_child;
+  }
+
+  // Recursion depth: number of chains from each single node to its root,
+  // including its own
+  std::vector<Int> recursion_depth(sn_count_, 0);
+  for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
+    if (!split.isSingle(sn)) continue;
+    const Int parent = sn_parent_[sn];
+    const bool top = parent == -1 || split.chain_child[parent] != sn;
+    if (top) ++split.chains;
+    recursion_depth[sn] =
+        (parent != -1 ? recursion_depth[parent] : 0) + (top ? 1 : 0);
+    split.recursion_depth =
+        std::max(split.recursion_depth, recursion_depth[sn]);
+  }
+}
+
+void Analyse::computeDepthParity() {
+  depth_parity_.resize(sn_count_, 0);
+  for (Int sn = sn_count_ - 1; sn >= 0; --sn) {
+    if (sn_parent_[sn] == -1)
+      depth_parity_[sn] = 0;
+    else
+      depth_parity_[sn] = !depth_parity_[sn_parent_[sn]];
   }
 }
 
@@ -1411,12 +1561,13 @@ Int Analyse::run(Symbolic& S) {
   relativeIndClique();
   HIPO_CLOCK_STOP(2, data_, kTimeAnalyseRelInd);
 
-  computeBlockStart();
   computeCriticalPath();
   computeStackSize();
+  computeFactoriseSchedule();
 
-  computeTreeScheduleSolve();
+  computeSolveSchedule();
   computeCriticalPathSolve();
+  computeDepthParity();
 
   // move relevant stuff into S
   S.n_ = n_;
@@ -1427,8 +1578,11 @@ Int Analyse::run(Symbolic& S) {
   S.artificial_ops_ = dense_ops_ - dense_ops_norelax_;
   S.spops_ = sparse_ops_;
   S.critops_ = critical_ops_;
-  S.largest_front_ = *std::max_element(sn_indices_.begin(), sn_indices_.end());
-  S.serial_storage_ = serial_storage_;
+  S.largest_front_ =
+      sn_indices_.empty()
+          ? 0
+          : *std::max_element(sn_indices_.begin(), sn_indices_.end());
+  S.memory_estimate_ = memory_estimate_;
   S.flops_ = dense_ops_;
   S.max_stack_size_ = max_stack_size_;
   S.tree_depth_ = maxDepthTree(sn_parent_);
@@ -1438,7 +1592,8 @@ Int Analyse::run(Symbolic& S) {
   // compute largest supernode
   std::vector<Int> sn_size(sn_start_.begin() + 1, sn_start_.end());
   for (Int i = sn_count_ - 1; i > 0; --i) sn_size[i] -= sn_size[i - 1];
-  S.largest_sn_ = *std::max_element(sn_size.begin(), sn_size.end());
+  S.largest_sn_ =
+      sn_size.empty() ? 0 : *std::max_element(sn_size.begin(), sn_size.end());
 
   // build statistics about supernodes size
   for (Int i : sn_size) {
@@ -1448,7 +1603,7 @@ Int Analyse::run(Symbolic& S) {
   }
 
   if (checkOverflow()) {
-    if (logger_) logger_->printe("Integer overflow in analyse phase\n");
+    logger_.printe("Integer overflow in analyse phase\n");
     return kRetIntOverflow;
   }
 
@@ -1464,10 +1619,18 @@ Int Analyse::run(Symbolic& S) {
   S.relind_cols_ = std::move(relind_cols_);
   S.relind_clique_ = std::move(relind_clique_);
   S.consecutive_sums_ = std::move(consecutive_sums_);
-  S.clique_block_start_ = std::move(clique_block_start_);
-  S.schedule_solve_ = std::move(schedule_solve_);
+  S.block_size_ = FH_opt_.nb;
+  S.solve_schedule_ = std::move(solve_schedule_);
+  S.factorise_schedule_ = std::move(factorise_schedule_);
+  S.depth_parity_ = std::move(depth_parity_);
 
-  S.empty_ = false;
+  // linked lists of children in the supernodal elimination tree
+  childrenLinkedList(S.sn_parent_, S.first_child_, S.next_child_);
+  S.first_child_reverse_ = S.first_child_;
+  S.next_child_reverse_ = S.next_child_;
+  reverseLinkedList(S.first_child_reverse_, S.next_child_reverse_);
+
+  S.id_ = newSymbolicId();
 
   HIPO_CLOCK_STOP(1, data_, kTimeAnalyse);
 

@@ -19,6 +19,12 @@ jobs:
 
       - uses: bazel-contrib/setup-bazel@0.19.1
 
+      - name: MODULE.bazel version matches Version.txt
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          v=$(. ./Version.txt; echo "$HIGHS_MAJOR.$HIGHS_MINOR.$HIGHS_PATCH")
+          grep -q "version = \"$v\"," MODULE.bazel || { echo "MODULE.bazel version is not $v"; exit 1; }
+
       - name: bazel clean
         run: bazel clean
 

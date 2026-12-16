@@ -103,10 +103,12 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 
   # on 32-bit x86, GCC and Clang use the x87 unit with 80-bit intermediate
   # results by default. SSE2 gives double arithmetic as on x86-64 (and as
-  # MSVC uses by default for 32-bit x86).
+  # MSVC uses by default for 32-bit x86). Emscripten reports x86 for wasm32,
+  # but em++ rejects -msse2 without -msimd128.
   if (CMAKE_SIZEOF_VOID_P EQUAL 4 AND
       CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86|i[3-6]86|x86_64|AMD64|amd64)$" AND
-      NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" AND
+      NOT EMSCRIPTEN)
     list(APPEND HIGHS_FLOATING_POINT_OPTIONS
          "$<$<COMPILE_LANGUAGE:C,CXX>:-msse2>"
          "$<$<COMPILE_LANGUAGE:C,CXX>:-mfpmath=sse>")
@@ -257,6 +259,13 @@ endif()
 if (HIPO AND NOT FAST_BUILD)
   message(ERROR "HIPO is only available with FAST_BUILD=ON.")
 endif()
+# The GPU setup only exists for the FAST_BUILD target. Without it, a HIP
+# build would silently give a CPU-only library and a CUDA build would fail
+# to link.
+if ((CUPDLP_GPU OR HIPDLP_GPU) AND NOT FAST_BUILD)
+  message(FATAL_ERROR
+    "GPU builds (CUPDLP_GPU, HIPDLP_HIP) are only available with FAST_BUILD=ON.")
+endif()
 
 if (CUPDLP_GPU OR HIPDLP_GPU)
   if (WIN32)
@@ -297,15 +306,17 @@ if (CUPDLP_GPU OR HIPDLP_GPU)
 
     # The default bfd linker is slow and memory-hungry with the ROCm toolchain
     # and can stall on memory-constrained machines.
-    # The ROCm clang bundles lld and we use it if it is available.
+    # The ROCm clang bundles lld and we use it if it is available. Only a
+    # Clang host compiler finds it. GCC looks for ld.lld in the PATH and
+    # fails to link, so GCC builds keep the default linker.
     find_program(HIGHS_LLD_LINKER NAMES ld.lld lld
       HINTS ENV ROCM_PATH /opt/rocm
       PATH_SUFFIXES lib/llvm/bin bin llvm/bin)
-    if (HIGHS_LLD_LINKER)
+    if (HIGHS_LLD_LINKER AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
       set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -fuse-ld=lld")
       message(STATUS "HIP: linking with lld (${HIGHS_LLD_LINKER})")
     else()
-      message(STATUS "HIP: lld not found; using the default linker")
+      message(STATUS "HIP: using the default linker")
     endif()
 
     set(GPU_LIBRARY roc::hipblas roc::hipsparse)
@@ -371,10 +382,11 @@ endif()
 
 
 if (BUILD_CXX)
-  # Default Build Type to be Release
+  # Default build type to Release, only when HiGHS is the top-level project:
+  # as a subproject, leave the parent's build type alone
   get_property(isMultiConfig GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
   if(isMultiConfig)
-    if(NOT CMAKE_CONFIGURATION_TYPES)
+    if(NOT CMAKE_CONFIGURATION_TYPES AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
       set(CMAKE_CONFIGURATION_TYPES "Release;Debug" CACHE STRING
       "Choose the type of builds, options are: Debug Release RelWithDebInfo MinSizeRel. (default: Release;Debug)"
       FORCE)
@@ -385,7 +397,7 @@ if (BUILD_CXX)
       set(HiGHSRELEASE ON)
       add_compile_definitions("NDEBUG")# whether to use shared or static libraries
     else()
-      if(NOT CMAKE_BUILD_TYPE)
+      if(NOT CMAKE_BUILD_TYPE AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         set(CMAKE_BUILD_TYPE "Release" CACHE STRING
         "Choose the type of build, options are: Debug Release RelWithDebInfo MinSizeRel. (default: Release)"
         FORCE)

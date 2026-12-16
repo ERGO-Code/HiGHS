@@ -68,16 +68,10 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
   const bool selected_ipm = selected_solver != HighsSolverSelect::kDualSimplex;
 
   // Restore the user's options however this returns, even by an exception
-  struct RestoreOptions {
-    HighsOptions& options;
-    const bool hipo_stop_if_no_memory;
-    ~RestoreOptions() {
-      options.solver = kHighsChooseString;
-      options.hipo_stop_if_no_memory = hipo_stop_if_no_memory;
-    }
-  } restore{options, options.hipo_stop_if_no_memory};
+  HighsUndoStack options_undo;
+  options_undo.save(options.solver);
   // With IPX to fall back on, HiPO shouldn't try what won't fit in memory
-  options.hipo_stop_if_no_memory = true;
+  options_undo.set(options.hipo_limit_to_available_memory, true);
   auto solveWith = [&](const std::string& solver) {
     options.solver = solver;
     return solveLp(solver_object, message);
@@ -157,12 +151,15 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
 HighsStatus solveLp(HighsLpSolverObject& solver_object,
                     const std::string& message) {
   HighsStatus return_status = HighsStatus::kOk;
+  HighsLp& lp = solver_object.lp_;
   HighsStatus call_status;
   HighsOptions& options = solver_object.options_;
   HighsProfiling* profiling = solver_object.profiling_;
+  const bool unconstrained = lp.numNz() == 0;
+  assert(lp.num_row_ > 0 || unconstrained);
 
   // The analytic centre calculation always uses IPX
-  if (options.solver == kHighsChooseString &&
+  if (!unconstrained && options.solver == kHighsChooseString &&
       useSolverSelection(options.solver_select_strategy) &&
       !options.run_centring)
     return solveLpWithSelection(solver_object, message);
@@ -175,7 +172,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
   if (options.highs_debug_level > kHighsDebugLevelMin) {
     // Shouldn't have to check validity of the LP since this is done when it is
     // loaded or modified
-    call_status = assessLp(solver_object.lp_, options);
+    call_status = assessLp(lp, options);
     // If any errors have been found or normalisation carried out,
     // call_status will be ERROR or WARNING, so only valid return is OK.
     assert(call_status == HighsStatus::kOk);
@@ -184,7 +181,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
     if (return_status == HighsStatus::kError) return return_status;
   }
   const bool use_only_ipm = useIpm(options.solver) || options.run_centring;
-  bool use_hipo = useHipo(options, kSolverString, solver_object.lp_);
+  bool use_hipo = useHipo(options, kSolverString, lp);
 
   const bool use_ipx = use_only_ipm && !use_hipo;
   // Now actually solve LPs!
@@ -198,19 +195,17 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
     return_status = interpretCallStatus(options.log_options, call_status,
                                         return_status, "solveLpSimplex");
     if (return_status == HighsStatus::kError) return return_status;
-    if (!isSolutionRightSize(solver_object.lp_, solver_object.solution_)) {
+    if (!isSolutionRightSize(lp, solver_object.solution_)) {
       highsLogUser(options.log_options, HighsLogType::kError,
                    "Inconsistent solution returned from solver\n");
       return_status = HighsStatus::kError;
     }
     return return_status;
   };
-  if (!solver_object.lp_.num_row_ || solver_object.lp_.numNz() == 0) {
-    // LP is unconstrained due to having no rows or a zero constraint
+  if (unconstrained) {
+    // LP is unconstrained due to having an empty or zero constraint
     // matrix, so solve directly
-    call_status = solveUnconstrainedLp(solver_object);
-    return_status = interpretCallStatus(options.log_options, call_status,
-                                        return_status, "solveUnconstrainedLp");
+    return_status = solveUnconstrainedLp(solver_object);
     if (return_status == HighsStatus::kError) return return_status;
   } else if (use_only_ipm || usePdlp(options.solver)) {
     // Use IPM or PDLP
@@ -310,36 +305,59 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
 // Solves an unconstrained LP without scaling, setting HighsBasis, HighsSolution
 // and HighsInfo
 HighsStatus solveUnconstrainedLp(HighsLpSolverObject& solver_object) {
-  return (solveUnconstrainedLp(solver_object.options_, solver_object.lp_,
-                               solver_object.model_status_,
-                               solver_object.highs_info_,
-                               solver_object.solution_, solver_object.basis_));
+  return (solveUnconstrainedHighsLp(
+      solver_object.options_, solver_object.lp_, solver_object.model_status_,
+      solver_object.highs_info_, solver_object.solution_, solver_object.basis_,
+      solver_object.timer_));
 }
 
-// Solves an unconstrained LP without scaling, setting HighsBasis, HighsSolution
+// Solves an unconstrained MIP without scaling, setting HighsSolution
 // and HighsInfo
-HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
-                                 HighsModelStatus& model_status,
-                                 HighsInfo& highs_info, HighsSolution& solution,
-                                 HighsBasis& basis) {
+HighsStatus solveUnconstrainedMip(HighsMipSolverObject& solver_object) {
+  HighsBasis basis;
+  return (solveUnconstrainedHighsLp(
+      solver_object.options_, solver_object.lp_, solver_object.model_status_,
+      solver_object.highs_info_, solver_object.solution_, basis,
+      solver_object.timer_));
+}
+
+// Solves an unconstrained HighsLp instance without scaling, setting
+// HighsSolution and HighsInfo, plus HighsBasis in the case of an LP
+HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
+                                      const HighsLp& lp,
+                                      HighsModelStatus& model_status,
+                                      HighsInfo& info, HighsSolution& solution,
+                                      HighsBasis& basis, HighsTimer& timer) {
   // Aliase to model status and solution parameters
-  resetModelStatusAndHighsInfo(model_status, highs_info);
+  resetModelStatusAndHighsInfo(model_status, info);
 
   // Check that the LP really is unconstrained!
-  assert(lp.num_row_ == 0 || lp.numNz() == 0);
+  assert(lp.numNz() == 0);
   if (lp.num_row_ > 0) {
     // LP has rows, but should only be here if the constraint matrix
     // is zero
     if (lp.numNz() > 0) return HighsStatus::kError;
   }
-
+  double total = -timer.read();
+  const bool is_lp = !lp.isMip();
+  const std::string lp_type = is_lp ? "LP" : "MIP";
+  const std::string row_string =
+      lp.num_row_ == 0 ? ""
+                       : " and " + std::to_string(lp.num_row_) + " empty row" +
+                             highsIntToPlural(lp.num_row_);
   highsLogUser(options.log_options, HighsLogType::kInfo,
-               "Solving an unconstrained LP with %" HIGHSINT_FORMAT
-               " columns\n",
-               lp.num_col_);
+               "Solving an unconstrained %s with %" HIGHSINT_FORMAT
+               " column%s%s\n",
+               lp_type.c_str(), lp.num_col_,
+               highsIntToPlural(lp.num_col_).c_str(), row_string.c_str());
   solution.col_value.assign(lp.num_col_, 0);
-  solution.col_dual.assign(lp.num_col_, 0);
-  basis.col_status.assign(lp.num_col_, HighsBasisStatus::kNonbasic);
+  if (is_lp) {
+    solution.col_dual.assign(lp.num_col_, 0);
+    basis.col_status.assign(lp.num_col_, HighsBasisStatus::kNonbasic);
+  } else {
+    solution.col_dual.clear();
+    basis.col_status.clear();
+  }
   // No rows for primal solution, dual solution or basis
   solution.row_value.clear();
   solution.row_dual.clear();
@@ -350,14 +368,15 @@ HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
 
   // Initialise the objective value calculation. Done using
   // HighsSolution so offset is vanilla
-  double objective = lp.offset_;
-
-  highs_info.num_primal_infeasibilities = 0;
-  highs_info.max_primal_infeasibility = 0;
-  highs_info.sum_primal_infeasibilities = 0;
-  highs_info.num_dual_infeasibilities = 0;
-  highs_info.max_dual_infeasibility = 0;
-  highs_info.sum_dual_infeasibilities = 0;
+  HighsCDouble objective_quad = double(lp.offset_);
+  info.num_primal_infeasibilities = 0;
+  info.max_primal_infeasibility = 0;
+  info.sum_primal_infeasibilities = 0;
+  // Count dual infeasibilities for MIP as proxy for unboundedness
+  info.num_dual_infeasibilities = 0;
+  info.max_dual_infeasibility = 0;
+  info.sum_dual_infeasibilities = 0;
+  info.max_integrality_violation = 0;
 
   if (lp.num_row_ > 0) {
     // Assign primal, dual and basis status for rows, checking for
@@ -374,131 +393,264 @@ HighsStatus solveUnconstrainedLp(const HighsOptions& options, const HighsLp& lp,
         primal_infeasibility = -upper;
       }
       solution.row_value.push_back(0);
-      solution.row_dual.push_back(0);
-      basis.row_status.push_back(HighsBasisStatus::kBasic);
+      if (is_lp) {
+        solution.row_dual.push_back(0);
+        basis.row_status.push_back(HighsBasisStatus::kBasic);
+      }
       if (primal_infeasibility > primal_feasibility_tolerance)
-        highs_info.num_primal_infeasibilities++;
-      highs_info.sum_primal_infeasibilities += primal_infeasibility;
-      highs_info.max_primal_infeasibility =
-          std::max(primal_infeasibility, highs_info.max_primal_infeasibility);
+        info.num_primal_infeasibilities++;
+      info.sum_primal_infeasibilities += primal_infeasibility;
+      info.max_primal_infeasibility =
+          std::max(primal_infeasibility, info.max_primal_infeasibility);
     }
   }
 
+  double lower;
+  double upper;
+  HighsBasisStatus status;
+  HighsVarType integrality;
+  bool continuous;
+  bool integer;
+  bool semi_integer;
+  bool semi_continuous;
+  bool semi_variable;
+
+  auto setLower = [&](double& value) {
+    assert(-kHighsInf < lower && lower < kHighsInf);
+    if (continuous) {
+      value = lower;
+      if (is_lp) status = HighsBasisStatus::kLower;
+    } else {
+      if (integer) {
+        value =
+            std::min(std::ceil(lower - primal_feasibility_tolerance), upper);
+      } else {
+        assert(semi_variable);
+        // Semi-variable, so set to zero
+        value = 0;
+      }
+    }
+  };
+
+  auto setUpper = [&](double& value) {
+    assert(-kHighsInf < upper && upper < kHighsInf);
+    if (continuous || semi_continuous) {
+      value = upper;
+      if (is_lp) status = HighsBasisStatus::kUpper;
+    } else {
+      value = std::max(std::floor(upper + primal_feasibility_tolerance), lower);
+    }
+  };
+
   for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++) {
     double cost = lp.col_cost_[iCol];
-    double dual = (HighsInt)lp.sense_ * cost;
-    double lower = lp.col_lower_[iCol];
-    double upper = lp.col_upper_[iCol];
-    double value;
+    // For MIPs dual is used as the cost signed according to the
+    // objective sense, dual infeasibilities are recorded, and number
+    // of dual infeasibilities used to imply unboundedness
+    double dual = HighsInt(lp.sense_) * cost;
+    // Set value to kHighsInf so not being set can be checked
+    double value = kHighsInf;
+    lower = lp.col_lower_[iCol];
+    upper = lp.col_upper_[iCol];
+    integrality = is_lp ? HighsVarType::kContinuous : lp.integrality_[iCol];
+    continuous = integrality == HighsVarType::kContinuous;
+    integer = integrality == HighsVarType::kInteger;
+    semi_integer = integrality == HighsVarType::kSemiInteger;
+    semi_continuous = integrality == HighsVarType::kSemiContinuous;
+    semi_variable = semi_integer || semi_continuous;
     double primal_infeasibility = 0;
     double dual_infeasibility = -1;
-    HighsBasisStatus status = HighsBasisStatus::kNonbasic;
+    status = HighsBasisStatus::kNonbasic;
     if (lower > upper) {
       // Inconsistent bounds, so set the variable to lower bound,
       // unless it's infinite. Otherwise set the variable to upper
       // bound, unless it's infinite. Otherwise set the variable to
       // zero.
-      if (highs_isInfinity(lower)) {
+      if (lower >= kHighsInf) {
         // Lower bound of +inf
-        if (highs_isInfinity(-upper)) {
+        if (upper <= -kHighsInf) {
           // Upper bound of -inf
           value = 0;
-          status = HighsBasisStatus::kZero;
+          if (is_lp) status = HighsBasisStatus::kZero;
           primal_infeasibility = kHighsInf;
           dual_infeasibility = std::fabs(dual);
         } else {
           // Finite upper bound - since lower exceeds it
-          value = upper;
-          status = HighsBasisStatus::kUpper;
+          setUpper(value);
           primal_infeasibility = lower - value;
           dual_infeasibility = std::max(dual, 0.);
         }
       } else {
         // Finite lower bound
-        value = lower;
-        status = HighsBasisStatus::kLower;
+        setLower(value);
         primal_infeasibility = value - upper;
         dual_infeasibility = std::max(-dual, 0.);
       }
-    } else if (highs_isInfinity(-lower) && highs_isInfinity(upper)) {
+      if (semi_variable) {
+        // Simplest to set a semi-variable to zero
+        value = 0;
+        primal_infeasibility = 0;
+        dual_infeasibility = std::max(-dual, 0.);
+      }
+    } else if (lower <= -kHighsInf && upper >= kHighsInf) {
       // Free column: set to zero and record dual infeasibility
       value = 0;
-      status = HighsBasisStatus::kZero;
+      if (is_lp) status = HighsBasisStatus::kZero;
       dual_infeasibility = std::fabs(dual);
     } else if (dual >= dual_feasibility_tolerance) {
-      // Column with sufficiently positive dual
-      if (!highs_isInfinity(-lower)) {
+      // Column with sufficiently positive dual, forcing variable down
+      if (lower > -kHighsInf) {
         // Set to this finite lower bound
-        value = lower;
-        status = HighsBasisStatus::kLower;
+        setLower(value);
         dual_infeasibility = 0;
       } else {
-        // Infinite lower bound so set to upper bound and record dual
-        // infeasibility
-        value = upper;
-        status = HighsBasisStatus::kUpper;
+        // Infinite lower bound so set to (finite) upper bound and
+        // record dual infeasibility
+        setUpper(value);
         dual_infeasibility = dual;
       }
     } else if (dual <= -dual_feasibility_tolerance) {
-      // Column with sufficiently negative dual
-      if (!highs_isInfinity(upper)) {
+      // Column with sufficiently negative dual, forcing variable up
+      if (upper < kHighsInf) {
         // Set to this finite upper bound
-        value = upper;
-        status = HighsBasisStatus::kUpper;
+        setUpper(value);
         dual_infeasibility = 0;
       } else {
-        // Infinite upper bound so set to lower bound and record dual
-        // infeasibility
-        value = lower;
-        status = HighsBasisStatus::kLower;
+        // Infinite upper bound so set to (finite) lower bound and
+        // record dual infeasibility
+        setLower(value);
         dual_infeasibility = -dual;
       }
     } else {
       // Column with sufficiently small dual: set to lower bound (if
       // finite) otherwise upper bound
-      if (highs_isInfinity(-lower)) {
-        value = upper;
-        status = HighsBasisStatus::kUpper;
+      if (lower > -kHighsInf) {
+        setLower(value);
       } else {
-        value = lower;
-        status = HighsBasisStatus::kLower;
+        setUpper(value);
       }
       dual_infeasibility = std::fabs(dual);
     }
-    assert(status != HighsBasisStatus::kNonbasic);
+    // Make sure that value has been assigned to a finite value, that
+    // dual_infeasibility has been modified from -1, and that (for an
+    // LP) status has been modified from HighsBasisStatus::kNonbasic
+    assert(-kHighsInf < value && value < kHighsInf);
     assert(dual_infeasibility >= 0);
+    if (is_lp) assert(status != HighsBasisStatus::kNonbasic);
     solution.col_value[iCol] = value;
-    solution.col_dual[iCol] = (HighsInt)lp.sense_ * dual;
-    basis.col_status[iCol] = status;
-    objective += value * cost;
+    if (is_lp) {
+      solution.col_dual[iCol] = (HighsInt)lp.sense_ * dual;
+      basis.col_status[iCol] = status;
+    } else if (integer || semi_integer) {
+      info.max_integrality_violation =
+          std::max(fractionality(value), info.max_integrality_violation);
+      // semi-continuous variables are sure to be zero or continuous
+    }
+    objective_quad += HighsCDouble(value) * HighsCDouble(cost);
     if (primal_infeasibility > primal_feasibility_tolerance)
-      highs_info.num_primal_infeasibilities++;
-    highs_info.sum_primal_infeasibilities += primal_infeasibility;
-    highs_info.max_primal_infeasibility =
-        std::max(primal_infeasibility, highs_info.max_primal_infeasibility);
+      info.num_primal_infeasibilities++;
+    info.sum_primal_infeasibilities += primal_infeasibility;
+    info.max_primal_infeasibility =
+        std::max(primal_infeasibility, info.max_primal_infeasibility);
     if (dual_infeasibility > dual_feasibility_tolerance)
-      highs_info.num_dual_infeasibilities++;
-    highs_info.sum_dual_infeasibilities += dual_infeasibility;
-    highs_info.max_dual_infeasibility =
-        std::max(dual_infeasibility, highs_info.max_dual_infeasibility);
+      info.num_dual_infeasibilities++;
+    info.sum_dual_infeasibilities += dual_infeasibility;
+    info.max_dual_infeasibility =
+        std::max(dual_infeasibility, info.max_dual_infeasibility);
   }
-  highs_info.objective_function_value = objective;
+  double objective = double(objective_quad);
+  info.objective_function_value = objective;
+
   solution.value_valid = true;
-  solution.dual_valid = true;
-  basis.valid = true;
-  basis.useful = true;
-  highs_info.basis_validity = kBasisValidityValid;
-  setSolutionStatus(highs_info);
-  if (highs_info.num_primal_infeasibilities) {
+  solution.dual_valid = is_lp;
+  basis.valid = is_lp;
+  basis.useful = is_lp;
+  info.basis_validity = is_lp ? kBasisValidityValid : kBasisValidityInvalid;
+
+  if (info.num_primal_infeasibilities) {
     // Primal infeasible
     model_status = HighsModelStatus::kInfeasible;
-  } else if (highs_info.num_dual_infeasibilities) {
-    // Dual infeasible => primal unbounded for unconstrained LP
+    if (is_lp) {
+      info.primal_dual_objective_error = kHighsInf;
+    } else {
+      info.mip_dual_bound = kHighsInf;
+      info.mip_gap = kHighsInf;
+      info.primal_dual_integral = 1;
+    }
+  } else if (info.num_dual_infeasibilities) {
+    // Dual infeasible => primal unbounded for unconstrained LP/MIP
     model_status = HighsModelStatus::kUnbounded;
+    if (is_lp) {
+      info.primal_dual_objective_error = kHighsInf;
+    } else {
+      info.mip_dual_bound = kHighsInf;
+      info.mip_gap = kHighsInf;
+      info.primal_dual_integral = 1;
+    }
   } else {
     model_status = HighsModelStatus::kOptimal;
+    if (is_lp) {
+      info.primal_dual_objective_error = 0;
+    } else {
+      info.mip_dual_bound = objective;
+      info.mip_gap = 0;
+      info.primal_dual_integral = 0;
+    }
   }
 
+  if (!is_lp) {
+    // Correct info.(num/max/sum)_dual_infeasibilities
+    info.num_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
+    info.max_dual_infeasibility = kHighsIllegalInfeasibilityCount;
+    info.sum_dual_infeasibilities = kHighsIllegalInfeasibilityCount;
+    info.num_semi_infeasibilities = 0;
+    info.max_semi_infeasibility = 0;
+    info.sum_semi_infeasibilities = 0;
+  }
+  // setSolutionStatus deduces info.primal_solution_status and
+  // info.dual_solution_status from info.num_primal_infeasibilities
+  // and info.num_dual_infeasibilities
+  setSolutionStatus(info);
+
+  info.valid = true;
+  if (!is_lp) {
+    // Log the result as if obtained using the MIP solver
+    const HighsLogOptions& log_options = options.log_options;
+    const std::string solution_status =
+        info.primal_solution_status == kSolutionStatusFeasible ? "feasible"
+                                                               : "infeasible";
+    highsLogUser(log_options, HighsLogType::kInfo, "\nSolving report\n");
+    if (lp.model_name_.length())
+      highsLogUser(log_options, HighsLogType::kInfo, "  Model             %s\n",
+                   lp.model_name_.c_str());
+    highsLogUser(log_options, HighsLogType::kInfo, "  Status            %s\n",
+                 utilModelStatusToString(model_status).c_str());
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "  Primal bound      %.12g\n"
+                 "  Dual bound        %.12g\n"
+                 "  Gap               %g\n",
+                 info.objective_function_value, info.mip_dual_bound,
+                 info.mip_gap);
+    highsLogUser(log_options, HighsLogType::kInfo, "  P-D integral      %.2f\n",
+                 info.primal_dual_integral);
+    highsLogUser(log_options, HighsLogType::kInfo, "  Solution status   %s\n",
+                 solution_status.c_str());
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "                    %.12g (objective)\n",
+                 info.objective_function_value);
+    if (info.max_primal_infeasibility)
+      highsLogUser(
+          log_options, HighsLogType::kInfo,
+          "                    %.12g (variable/constraint bound violation)\n",
+          info.max_primal_infeasibility);
+    if (info.max_integrality_violation)
+      highsLogUser(log_options, HighsLogType::kInfo,
+                   "                    %.12g (integrality violation)\n",
+                   info.max_integrality_violation);
+    total += timer.read();
+    highsLogUser(log_options, HighsLogType::kInfo, "  Timing            %.2f\n",
+                 total);
+  }
   return HighsStatus::kOk;
 }
 
@@ -1097,6 +1249,7 @@ HighsStatus checkOptimality(const std::string& solver_type,
 
 HighsStatus solveMip(HighsMipSolverObject& solver_object,
                      const string& message) {
+  HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = solver_object.lp_;
   HighsSolution& solution = solver_object.solution_;
   std::vector<HighsObjectiveSolution>& saved_objective_and_solution =
@@ -1106,6 +1259,12 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object,
   HighsOptions& options = solver_object.options_;
   HighsProfiling* profiling = solver_object.profiling_;
   HighsModelStatus& model_status = solver_object.model_status_;
+  const bool unconstrained = lp.numNz() == 0;
+  assert(lp.num_row_ > 0 || unconstrained);
+
+  // If the MIP is unconstrained due to having an empty or zero
+  // constraint, solve it directly
+  if (unconstrained) return solveUnconstrainedMip(solver_object);
 
   // Run the MIP solver
   HighsUndoStack options_undo;
@@ -1147,8 +1306,7 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object,
   options_undo.reset();
   // Set the return_status, model status and, for completeness, scaled
   // model status
-  HighsStatus return_status =
-      highsStatusFromHighsModelStatus(solver.modelstatus_);
+  return_status = highsStatusFromHighsModelStatus(solver.modelstatus_);
   model_status = solver.modelstatus_;
   // Extract the solution
   if (solver.solution_objective_ != kHighsInf) {

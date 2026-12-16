@@ -13,6 +13,8 @@
 #ifndef HIGHS_LINEAR_SUM_BOUNDS_H_
 #define HIGHS_LINEAR_SUM_BOUNDS_H_
 
+#include <cassert>
+#include <cmath>
 #include <vector>
 
 #include "lp_data/HConst.h"
@@ -58,17 +60,46 @@ class HighsLinearSumBounds {
     this->implVarUpperSource = implVarUpperSource;
   }
 
-  void sumScaled(HighsInt sum, double scale) {
-    sumLowerOrig[sum] *= scale;
-    sumUpperOrig[sum] *= scale;
-    sumLower[sum] *= scale;
-    sumUpper[sum] *= scale;
+  // scales a row or column of the matrix, which occurs in two objects: here as
+  // the sum with the given index, and in varSums as a variable of the sums of
+  // its nonzeros. e.g. row i is sum i of the implied row bounds (its activity)
+  // and a variable of the implied dual row bounds of each column in row i (the
+  // dual constraints). getVector returns its current coefficients, and scaling
+  // scales its bounds and coefficients. if the scaling factor is a power of
+  // two, the scaled values are exact, and it suffices to scale the sum.
+  // otherwise, the scaled values are rounded, so the terms are removed before
+  // the scaling and added again with the scaled values afterwards
+  template <typename GetVector, typename Scaling>
+  void scale(HighsInt sum, double scalingFactor, HighsLinearSumBounds& varSums,
+             GetVector&& getVector, Scaling&& scaling) {
+    // in presolve, one has a sum per row and the other one per column, so
+    // mixing them up is detected unless the matrix is square
+    assert(&varSums != this);
+    assert(sum < static_cast<HighsInt>(sumLower.size()));
 
-    if (scale < 0) {
-      std::swap(sumLower[sum], sumUpper[sum]);
-      std::swap(sumLowerOrig[sum], sumUpperOrig[sum]);
-      std::swap(numInfSumLower[sum], numInfSumUpper[sum]);
-      std::swap(numInfSumLowerOrig[sum], numInfSumUpperOrig[sum]);
+    if (isScalingExact(scalingFactor)) {
+      // the scaled values are exact, so the scaled sum is the sum of the scaled
+      // terms, and the terms in varSums do not change. so it suffices to scale
+      // the sum
+      scaling();
+      multiplySum(sum, scalingFactor);
+    } else {
+      // the scaled values are rounded, i.e. they differ from the exact products
+      // of the values and the scaling factor. scaling the sum would therefore
+      // make it inconsistent with the scaled values, and removing a term later
+      // would leave a remainder. so the terms are removed before the scaling
+      // and added again with the scaled values afterwards
+      for (const auto& nonzero : getVector()) {
+        assert(nonzero.index() <
+               static_cast<HighsInt>(varSums.sumLower.size()));
+        varSums.remove(nonzero.index(), sum, nonzero.value());
+      }
+      scaling();
+      clearSum(sum);
+      for (const auto& nonzero : getVector()) {
+        add(sum, nonzero.index(), nonzero.value());
+        varSums.add(nonzero.index(), sum, nonzero.value());
+      }
     }
   }
 
@@ -164,6 +195,39 @@ class HighsLinearSumBounds {
                                     double newCoef);
 
  private:
+  // returns whether scaling by the scaling factor is exact, i.e. whether it is
+  // a power of two. then the scaled values are exact, and the scaled sum is the
+  // sum of the scaled terms
+  static bool isScalingExact(double scalingFactor) {
+    int exponent;
+    return std::frexp(std::abs(scalingFactor), &exponent) == 0.5;
+  }
+
+  void multiplySum(HighsInt sum, double scalingFactor) {
+    sumLowerOrig[sum] *= scalingFactor;
+    sumUpperOrig[sum] *= scalingFactor;
+    sumLower[sum] *= scalingFactor;
+    sumUpper[sum] *= scalingFactor;
+
+    if (scalingFactor < 0) {
+      std::swap(sumLower[sum], sumUpper[sum]);
+      std::swap(sumLowerOrig[sum], sumUpperOrig[sum]);
+      std::swap(numInfSumLower[sum], numInfSumUpper[sum]);
+      std::swap(numInfSumLowerOrig[sum], numInfSumUpperOrig[sum]);
+    }
+  }
+
+  void clearSum(HighsInt sum) {
+    sumLowerOrig[sum] = 0.0;
+    sumUpperOrig[sum] = 0.0;
+    numInfSumLowerOrig[sum] = 0;
+    numInfSumUpperOrig[sum] = 0;
+    sumLower[sum] = 0.0;
+    sumUpper[sum] = 0.0;
+    numInfSumLower[sum] = 0;
+    numInfSumUpper[sum] = 0;
+  }
+
   double getImplVarUpper(HighsInt sum, double myVarUpper, double myImplVarUpper,
                          HighsInt myImplVarUpperSource) const;
 

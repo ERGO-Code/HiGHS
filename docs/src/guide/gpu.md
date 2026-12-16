@@ -50,7 +50,7 @@ tolerances to `1e-4`, since this will result in the algorithm
 terminating much sooner. There are multiple feasibility and optimality
 tolerances, but all will be set to the value of the
 [`kkt_tolerance`](@ref option-kkt-tolerance) option (if it differs
-from its default value of `1e-4`) so this is recommended in the first
+from its default value of `1e-7`) so this is recommended in the first
 instance.
 
 ### Requirements
@@ -67,9 +67,8 @@ website. Make sure the CUDA compiler `nvcc` is installed by running
 nvcc --version
 ```
 
-For AMD GPUs, a [ROCm](https://rocm.docs.amd.com/) installation providing
-the HIP compiler and the hipBLAS / hipSPARSE libraries is required instead;
-see [Building HiGHS with AMD GPU support](@ref gpu-build-amd) for details.
+For AMD GPUs, [ROCm](https://rocm.docs.amd.com/) 10.0 or newer is
+required instead.
 
 ### Build HiGHS with GPU support
 
@@ -78,5 +77,3 @@ gpu-build).
 
 For AMD GPUs, see [Building HiGHS with AMD GPU support](@ref
 gpu-build-amd).
-This uses ROCm / HIP and its hipBLAS and hipSPARSE libraries
-instead of CUDA.

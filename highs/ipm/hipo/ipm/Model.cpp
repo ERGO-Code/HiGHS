@@ -1,12 +1,28 @@
 #include "Model.h"
 
+#include <utility>
+
 #include "Parameters.h"
 #include "Status.h"
 #include "ipm/IpxWrapper.h"
+#include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/auxiliary/Logger.h"
 #include "model/HighsHessianUtils.h"
 
 namespace hipo {
+
+Int64 Model::heldBytes() const {
+  return vectorBytes(rhs_orig_) + vectorBytes(constraints_orig_) +
+         vectorBytes(c_) + vectorBytes(b_) + vectorBytes(lower_) +
+         vectorBytes(upper_) + vectorBytes(A_.start_) + vectorBytes(A_.p_end_) +
+         vectorBytes(A_.index_) + vectorBytes(A_.value_) +
+         vectorBytes(Q_.start_) + vectorBytes(Q_.index_) +
+         vectorBytes(Q_.value_) + vectorBytes(constraints_) +
+         vectorBytes(colscale_) + vectorBytes(rowscale_) +
+         vectorBytes(one_norm_rows_) + vectorBytes(one_norm_cols_) +
+         vectorBytes(one_norm_Q_) + vectorBytes(free_variables_) +
+         vectorBytes(best_lower_) + vectorBytes(best_upper_);
+}
 
 Int Model::init(const HighsLp& lp, const HighsHessian& Q) {
   fillInIpxData(lp, n_, m_, offset_, c_, lower_, upper_, A_.start_, A_.index_,
@@ -23,6 +39,7 @@ Int Model::init(const HighsLp& lp, const HighsHessian& Q) {
   if (checkData()) return kErrorModel;
 
   lp_orig_ = &lp;
+  Q_orig_ = &Q;
   n_orig_ = n_;
   m_orig_ = m_;
   A_.num_col_ = n_;
@@ -161,21 +178,40 @@ void Model::computeNorms() {
     }
   }
 
-  // norms of rows and cols of A
-  one_norm_cols_.resize(n_);
-  one_norm_rows_.resize(m_);
-  inf_norm_cols_.resize(n_);
-  inf_norm_rows_.resize(m_);
+  // row sums of |A| and |A^T|
+  one_norm_rows_.assign(m_, 0.0);
+  one_norm_cols_.assign(n_, 0.0);
   for (Int col = 0; col < n_; ++col) {
     for (Int el = A_.start_[col]; el < A_.start_[col + 1]; ++el) {
-      Int row = A_.index_[el];
-      double val = A_.value_[el];
-      one_norm_cols_[col] += std::abs(val);
-      one_norm_rows_[row] += std::abs(val);
-      inf_norm_rows_[row] = std::max(inf_norm_rows_[row], std::abs(val));
-      inf_norm_cols_[col] = std::max(inf_norm_cols_[col], std::abs(val));
+      const Int row = A_.index_[el];
+      const double val = std::abs(A_.value_[el]);
+      one_norm_rows_[row] += val;
+      one_norm_cols_[col] += val;
     }
   }
+
+  // row sums of |Q|. Q is stored as lower triangle.
+  one_norm_Q_.clear();
+  if (qp()) {
+    assert(Q_.format_ == HessianFormat::kTriangular);
+    one_norm_Q_.assign(n_, 0.0);
+    for (Int col = 0; col < n_; ++col) {
+      for (Int el = Q_.start_[col]; el < Q_.start_[col + 1]; ++el) {
+        const Int row = Q_.index_[el];
+        const double val = std::abs(Q_.value_[el]);
+        one_norm_Q_[row] += val;
+        if (row != col) one_norm_Q_[col] += val;
+      }
+    }
+  }
+
+  // infinity norms of A, A^T and Q
+  norm_A_ = 0.0;
+  norm_At_ = 0.0;
+  norm_Q_ = 0.0;
+  for (double val : one_norm_rows_) norm_A_ = std::max(norm_A_, val);
+  for (double val : one_norm_cols_) norm_At_ = std::max(norm_At_, val);
+  for (double val : one_norm_Q_) norm_Q_ = std::max(norm_Q_, val);
 }
 
 void Model::print(const Logger& logger) const {
@@ -417,28 +453,27 @@ void Model::printDense() const {
   printf("offset %6.2f\n", offset_);
 }
 
-void Model::adjustFreeVars(std::vector<double>& x, std::vector<double>& xl,
+bool Model::adjustFreeVars(std::vector<double>& x, std::vector<double>& xl,
                            std::vector<double>& xu, const Logger& logger) {
+  // Close to an artificial bound: move both to +-kFreeVarsMoveFactor*|x|, to
+  // keep the box centred and avoid moving them again at every iteration.
+  bool changed = false;
   for (Int i : free_variables_) {
-    if (x[i] < lower_[i] * kFreeVarsCloseRatio) {
-      // getting close to lower bound
-      const double new_lower = x[i] / kFreeVarsCloseRatio;
+    if (x[i] < lower_[i] * kFreeVarsCloseRatio ||
+        x[i] > upper_[i] * kFreeVarsCloseRatio) {
+      const double bound = std::abs(x[i]) * kFreeVarsMoveFactor;
       logger.printDetailed(
-          "Free var %5d is at %8.1e with lb %8.1e, lb changed to %8.1e\n", i,
-          x[i], lower_[i], new_lower);
-      lower_[i] = new_lower;
+          "Free var %5d is at %8.1e with bounds [%8.1e, %8.1e], bounds "
+          "changed to +-%8.1e\n",
+          i, x[i], lower_[i], upper_[i], bound);
+      lower_[i] = std::min(lower_[i], -bound);
+      upper_[i] = std::max(upper_[i], bound);
       xl[i] = x[i] - lower_[i];
-    }
-    if (x[i] > upper_[i] * kFreeVarsCloseRatio) {
-      // getting close to upper bound
-      const double new_upper = x[i] / kFreeVarsCloseRatio;
-      logger.printDetailed(
-          "Free var %5d is at %8.1e with ub %8.1e, ub changed to %8.1e\n", i,
-          x[i], upper_[i], new_upper);
-      upper_[i] = new_upper;
       xu[i] = upper_[i] - x[i];
+      changed = true;
     }
   }
+  return changed;
 }
 
 void Model::saveBounds() {
@@ -456,6 +491,14 @@ void Model::resetBounds() {
   for (Int i : free_variables_) {
     lower_[i] = best_lower_[next];
     upper_[i] = best_upper_[next];
+    ++next;
+  }
+}
+void Model::swapBounds() {
+  Int next = 0;
+  for (Int i : free_variables_) {
+    std::swap(lower_[i], best_lower_[next]);
+    std::swap(upper_[i], best_upper_[next]);
     ++next;
   }
 }

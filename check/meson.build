@@ -28,6 +28,7 @@ test_array = [
   ['test_TestHighsHash', 'TestHighsHash.cpp'],
   ['test_TestHighsHessian', 'TestHighsHessian.cpp'],
   ['test_TestHighsIntegers', 'TestHighsIntegers.cpp'],
+  ['test_TestHighsLinearSumBounds', 'TestHighsLinearSumBounds.cpp'],
   ['test_TestHighsModel', 'TestHighsModel.cpp'],
   ['test_TestHighsParallel', 'TestHighsParallel.cpp'],
   ['test_TestHighsRbTree', 'TestHighsRbTree.cpp'],

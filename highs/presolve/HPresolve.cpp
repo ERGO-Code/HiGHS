@@ -2138,36 +2138,38 @@ HPresolve::Result HPresolve::transformColumn(
   }
 
   // now apply the scaling, which does not change the contributions to the
-  // implied row bounds, but requires adjusting the implied bounds of the
-  // columns dual constraint
-  impliedDualRowBounds.sumScaled(col, scale);
+  // implied row bounds (up to rounding, which is handled), but requires
+  // adjusting the implied bounds of the column's dual constraint
+  impliedDualRowBounds.scale(
+      col, scale, impliedRowBounds, [&]() { return getColumnVector(col); },
+      [&]() {
+        double boundScale = 1.0 / scale;
+        model->col_lower_[col] *= boundScale;
+        model->col_upper_[col] *= boundScale;
+        implColLower[col] *= boundScale;
+        implColUpper[col] *= boundScale;
 
-  double boundScale = 1.0 / scale;
-  model->col_lower_[col] *= boundScale;
-  model->col_upper_[col] *= boundScale;
-  implColLower[col] *= boundScale;
-  implColUpper[col] *= boundScale;
+        if (scale < 0) {
+          std::swap(model->col_lower_[col], model->col_upper_[col]);
+          std::swap(implColLower[col], implColUpper[col]);
+          std::swap(colLowerSource[col], colUpperSource[col]);
+        }
 
-  if (scale < 0) {
-    std::swap(model->col_lower_[col], model->col_upper_[col]);
-    std::swap(implColLower[col], implColUpper[col]);
-    std::swap(colLowerSource[col], colUpperSource[col]);
-  }
+        model->offset_ += model->col_cost_[col] * constant;
+        model->col_cost_[col] *= scale;
 
-  model->offset_ += model->col_cost_[col] * constant;
-  model->col_cost_[col] *= scale;
-
-  for (HighsInt coliter = colhead[col]; coliter != -1;
-       coliter = Anext[coliter]) {
-    double val = Avalue[coliter];
-    Avalue[coliter] *= scale;
-    HighsInt row = Arow[coliter];
-    double rowConstant = val * constant;
-    if (model->row_lower_[row] != -kHighsInf)
-      model->row_lower_[row] -= rowConstant;
-    if (model->row_upper_[row] != kHighsInf)
-      model->row_upper_[row] -= rowConstant;
-  }
+        for (HighsInt coliter = colhead[col]; coliter != -1;
+             coliter = Anext[coliter]) {
+          double val = Avalue[coliter];
+          Avalue[coliter] *= scale;
+          HighsInt row = Arow[coliter];
+          double rowConstant = val * constant;
+          if (model->row_lower_[row] != -kHighsInf)
+            model->row_lower_[row] -= rowConstant;
+          if (model->row_upper_[row] != kHighsInf)
+            model->row_upper_[row] -= rowConstant;
+        }
+      });
 
   // finally, use utility methods for rounding scaled bounds of
   // integer-constrained variables and updating bounds on constraint activities
@@ -2190,23 +2192,29 @@ void HPresolve::scaleRow(HighsInt row, double scale, bool integral) {
 }
 
 void HPresolve::scaleStoredRow(HighsInt row, double scale, bool integral) {
-  model->row_upper_[row] *= scale;
-  model->row_lower_[row] *= scale;
-  implRowDualLower[row] /= scale;
-  implRowDualUpper[row] /= scale;
-  rowDualLower[row] /= std::copysign(1.0, scale);
-  rowDualUpper[row] /= std::copysign(1.0, scale);
+  // the scaling does not change the contributions of the row to the implied
+  // dual bounds of its columns (up to rounding, which is handled), but
+  // requires adjusting the implied bounds of the row
+  impliedRowBounds.scale(
+      row, scale, impliedDualRowBounds, [&]() { return getStoredRow(); },
+      [&]() {
+        model->row_upper_[row] *= scale;
+        model->row_lower_[row] *= scale;
+        implRowDualLower[row] /= scale;
+        implRowDualUpper[row] /= scale;
+        rowDualLower[row] /= std::copysign(1.0, scale);
+        rowDualUpper[row] /= std::copysign(1.0, scale);
 
-  for (size_t j = 0; j < rowpositions.size(); ++j)
-    Avalue[rowpositions[j]] *= scale;
+        for (size_t j = 0; j < rowpositions.size(); ++j)
+          Avalue[rowpositions[j]] *= scale;
 
-  impliedRowBounds.sumScaled(row, scale);
-  if (scale < 0) {
-    std::swap(rowDualLower[row], rowDualUpper[row]);
-    std::swap(implRowDualLower[row], implRowDualUpper[row]);
-    std::swap(rowDualLowerSource[row], rowDualUpperSource[row]);
-    std::swap(model->row_lower_[row], model->row_upper_[row]);
-  }
+        if (scale < 0) {
+          std::swap(rowDualLower[row], rowDualUpper[row]);
+          std::swap(implRowDualLower[row], implRowDualUpper[row]);
+          std::swap(rowDualLowerSource[row], rowDualUpperSource[row]);
+          std::swap(model->row_lower_[row], model->row_upper_[row]);
+        }
+      });
 
   // remove tiny coefficients only after the row is completely scaled, since
   // removing a non-zero updates the activities with the scaled coefficient
@@ -4315,7 +4323,9 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       HPRESOLVE_TIMED_CHECKED_CALL(kPresolveClockFastLoop,
                                    fastPresolveLoop(postsolve_stack));
 
-      if (mipsolver != nullptr && numCliquesBeforeProbing == -1) {
+      if (mipsolver != nullptr &&
+          this->allow_rule_[kPresolveRuleDominatedCol] &&
+          numCliquesBeforeProbing == -1) {
         numCliquesBeforeProbing = mipsolver->mipdata_->cliquetable.numCliques();
         storeCurrentProblemSize();
         HPRESOLVE_CHECKED_CALL(dominatedColumns(postsolve_stack));
@@ -4378,6 +4388,7 @@ HPresolve::Result HPresolve::presolve(HighsPostsolveStack& postsolve_stack) {
       }
 
       if (mipsolver != nullptr &&
+          this->allow_rule_[kPresolveRuleDominatedCol] &&
           mipsolver->mipdata_->cliquetable.numCliques() >
               numCliquesBeforeProbing &&
           !domcolAfterProbingCalled) {
@@ -4713,8 +4724,11 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
   postsolve_stack.debug_prev_row_lower = 0;
   postsolve_stack.debug_prev_row_upper = 0;
   // Presolve should only be called with a model that has a non-empty
-  // constraint matrix unless it has no rows
-  assert(model->numNz() || model->num_row_ == 0);
+  // constraint matrix: if the constraint matrix is empty, it is
+  // unconstrained, and should be solved as a special case
+  //
+  // unless it has no rows
+  assert(model->numNz());  //  || model->num_row_ == 0);
   auto reportReductions = [&]() {
     if (options->presolve != kHighsOffString &&
         reductionLimit < kHighsSize_tInf) {
@@ -5087,7 +5101,9 @@ HPresolve::Result HPresolve::removeDoubletonEquations(
     // calls reinsertEquation), so continue from a copy of its key
     const auto key = *eq;
     HPRESOLVE_CHECKED_CALL(rowPresolve(postsolve_stack, eqrow));
-    eq = rowDeleted[eqrow] ? equations.begin() : equations.upper_bound(key);
+    eq = rowDeleted[eqrow] || rowsize[eqrow] < key.first
+             ? equations.begin()
+             : equations.upper_bound(key);
   }
 
   return Result::kOk;

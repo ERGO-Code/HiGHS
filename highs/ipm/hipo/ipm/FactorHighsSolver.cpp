@@ -7,6 +7,7 @@
 #include "Status.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 #include "ipm/hipo/auxiliary/Logger.h"
+#include "ipm/hipo/factorhighs/ReturnValues.h"
 #include "parallel/HighsParallel.h"
 #include "util/HighsAvailableMemory.h"
 #include "util/stringutil.h"
@@ -15,14 +16,15 @@ namespace hipo {
 
 FactorHighsSolver::FactorHighsSolver(KktMatrix& kkt, Options& options,
                                      const Model& model,
-                                     const Regularisation& regul, Info& info,
-                                     IpmData& record, const Logger& logger,
+                                     const SolverControls& controls, Info& info,
+                                     Iterate& it, const Logger& logger,
                                      const Control& control)
     : FH_{},
       kkt_{kkt},
-      regul_{regul},
+      controls_{controls},
       info_{info},
-      data_{record},
+      history_{it.history},
+      it_{it},
       logger_{logger},
       model_{model},
       options_{options},
@@ -47,10 +49,7 @@ void FactorHighsSolver::printAnalyseFailure(const char* message) const {
     logger_.printe("%s", message);
 }
 
-void FactorHighsSolver::clear() {
-  valid_ = false;
-  FH_.newIter();
-}
+void FactorHighsSolver::clear() { valid_ = false; }
 
 // =========================================================================
 // Analyse phase
@@ -101,6 +100,39 @@ Int FactorHighsSolver::analyseNE(Symbolic& S) {
 // Factorise phase
 // =========================================================================
 
+Int FactorHighsSolver::factorise(const Int* rows, const Int* ptr,
+                                 const double* vals) {
+  // the factorisation may use what the rest of HiPO leaves of the limit
+  FH_.setMemoryLimit(options_.memory_limit - baseBytes());
+
+  Int status = FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), rows, ptr, vals);
+
+  // If the factorisation ran out of memory with parallel tree, retry with
+  // serial tree, for the rest of the solve. Release all memory that is kept
+  // only to be reused, to lower the peak. With serial tree, there is nothing
+  // to retry.
+  if (status == kRetOutOfMemory &&
+      options_.getParallel(ParallelTechnique::kTree)) {
+    logger_.printw(
+        "HiPO memory limit reached: switching to memory-saving "
+        "factorisation\n");
+    options_.setParallel(ParallelTechnique::kTree, ParallelType::kOff);
+    FH_.setParallel(false, options_.getParallel(ParallelTechnique::kNode));
+    FH_.releaseReusableMemory();
+
+    status = FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), rows, ptr, vals);
+  }
+
+  if (status == kRetOutOfMemory) {
+    // Stop as when the memory is predicted not to fit before factorising, so
+    // that the caller handles both in the same way
+    logger_.printw("HiPO serial factorisation exceeds the memory limit\n");
+    throw HighsMemoryLimitReached();
+  }
+
+  return status;
+}
+
 Int FactorHighsSolver::factorAS(const std::vector<double>& scaling) {
   assert(!this->valid_);
   if (!kkt_.isAS()) return kErrorFactorise;
@@ -108,11 +140,13 @@ Int FactorHighsSolver::factorAS(const std::vector<double>& scaling) {
   kkt_.buildASvalues(scaling);
 
   // set static regularisation, since it may have changed
-  FH_.setRegularisation(regul_.primal, regul_.dual);
+  std::vector<double> static_reg;
+  kkt_.staticReg(static_reg);
+  FH_.setRegularisationEntries(static_reg.data(),
+                               static_cast<Int>(static_reg.size()));
 
   Clock clock;
-  if (FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), kkt_.rowsAS.data(),
-                    kkt_.ptrAS.data(), kkt_.valAS.data()))
+  if (factorise(kkt_.rowsAS.data(), kkt_.ptrAS.data(), kkt_.valAS.data()))
     return kErrorFactorise;
   info_.times[kFactoriseTime] += clock.stop();
   info_.factor_number++;
@@ -128,11 +162,13 @@ Int FactorHighsSolver::factorNE(const std::vector<double>& scaling) {
   kkt_.buildNEvalues(scaling);
 
   // set static regularisation, since it may have changed
-  FH_.setRegularisation(regul_.primal, regul_.dual);
+  std::vector<double> static_reg;
+  kkt_.staticReg(static_reg);
+  FH_.setRegularisationEntries(static_reg.data(),
+                               static_cast<Int>(static_reg.size()));
 
   Clock clock;
-  if (FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), kkt_.rowsNE.data(),
-                    kkt_.ptrNE.data(), kkt_.valNE.data()))
+  if (factorise(kkt_.rowsNE.data(), kkt_.ptrNE.data(), kkt_.valNE.data()))
     return kErrorFactorise;
   info_.times[kFactoriseTime] += clock.stop();
   info_.factor_number++;
@@ -165,7 +201,7 @@ Int FactorHighsSolver::solveAS(const std::vector<double>& rhs_x,
   info_.times[kSolveTime] += clock.stop();
   info_.solve_number++;
 
-  data_.back().num_solves++;
+  history_.back().num_solves++;
 
   clock.start();
   lhs_x.assign(as_buffer_.begin(), as_buffer_.begin() + n);
@@ -187,7 +223,7 @@ Int FactorHighsSolver::solveNE(const std::vector<double>& rhs,
   info_.times[kSolveTime] += clock.stop();
   info_.solve_number++;
 
-  data_.back().num_solves++;
+  history_.back().num_solves++;
 
   return kOk;
 }
@@ -214,32 +250,53 @@ Int FactorHighsSolver::setup() {
 
     kkt_.S.print(logger_, logger_.debug(1));
 
-    if (kkt_.S.storage() > kParallelLargeStorageGB * 1024 * 1024 * 1024) {
-      logger_.printw("Large amount of memory required\n");
-    }
-
     logger_.print("\n");
   }
 
   return kOk;
 }
 
-void FactorHighsSolver::checkMemory() const {
-  // storage() is the serial factorisation only, so allow a margin over it
-  const double margin = options_.getParallel(ParallelTechnique::kTree)
-                            ? kMemoryMarginParallelTree
-                            : kMemoryMarginSerial;
-  const double required = margin * kkt_.S.storage();
-  if (required < kMemoryCheckMinBytes && !availableMemoryBytesSetForTesting())
+void FactorHighsSolver::checkMemory() {
+  const double bytes_per_GB = 1024.0 * 1024.0 * 1024.0;
+
+  // The serial factorisation is the least memory that the factorisation can
+  // use, so stop now if even that, with the rest of the memory of HiPO, is
+  // above the limit set by the user
+  const double estimate = kkt_.S.memoryEstimate();
+  const double base = baseBytes();
+  if (base + estimate > options_.memory_limit) {
+    logger_.printw(
+        "HiPO requires an estimated %.1f GB, above the memory limit of %.1f "
+        "GB\n",
+        (base + estimate) / bytes_per_GB, options_.memory_limit / bytes_per_GB);
+    throw HighsPredictedOutOfMemory();
+  }
+
+  // The rest applies only if HiPO is limited to the available memory
+  if (!options_.limit_to_available_memory) return;
+
+  // The serial factorisation must also fit in the available memory
+  if (estimate < kMemoryCheckMinBytes && !availableMemoryBytesSetForTesting())
     return;
   const double available = availableMemoryBytes();
-  if (available < 0 || required <= available) return;
-  const double bytes_per_GB = 1024.0 * 1024.0 * 1024.0;
-  logger_.printw("HiPO requires %.1f GB but %.1f GB is available\n",
-                 required / bytes_per_GB, available / bytes_per_GB);
-  // Allocation can succeed and the process still be killed when the memory is
-  // used, so stop now. The caller handles this like any failed allocation
-  if (options_.stop_if_no_memory) throw HighsPredictedOutOfMemory();
+  if (available < 0) return;
+  if (estimate > available) {
+    logger_.printw(
+        "HiPO requires an estimated %.1f GB but %.1f GB is "
+        "available\n",
+        estimate / bytes_per_GB, available / bytes_per_GB);
+    // Allocation can succeed and the process still be killed when the memory
+    // is used, so stop now. The caller handles this like any failed allocation
+    throw HighsPredictedOutOfMemory();
+  }
+
+  // A parallel tree may need more memory than the estimate, which can only be
+  // measured during the factorisation, so the available memory also limits
+  // the factorisation, which then switches to serial tree or stops if needed.
+  // The memory already held by HiPO is not available any more, so it is added
+  // to make the limit cover all of HiPO, as the one set by the user. It is
+  // stored in the options, so that a later multifrontal solver uses it too.
+  options_.memory_limit = std::min(options_.memory_limit, base + available);
 }
 
 Int FactorHighsSolver::chooseNla() {
@@ -285,6 +342,7 @@ Int FactorHighsSolver::chooseNla() {
     if (failure_NE) return;
     Int NE_status = analyseNE(symb_NE);
     if (NE_status) failure_NE = true;
+    if (NE_status == kErrorOverflow) overflow_NE = true;
   };
 
   auto run_analyse_AS = [&]() {
@@ -425,8 +483,11 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
 
   // compute full-format matrix without diagonal entries
   std::vector<Int> full_ptr, full_rows;
-  fullFromLower(ptr.size() - 1, rows.size(), ptr.data(), rows.data(), full_ptr,
-                full_rows);
+  if (fullFromLower(ptr.size() - 1, rows.size(), ptr.data(), rows.data(),
+                    full_ptr, full_rows)) {
+    logger_.printInfo("Integer overflow forming full %s matrix\n", nla.c_str());
+    return kErrorOverflow;
+  }
   Int n = full_ptr.size() - 1;
   std::vector<Int> perm(n), iperm(n);
 
@@ -506,10 +567,25 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
             static_cast<double>(symbolics[i].size()) / symbolics[i].sn());
     }
 
+    // Discard the orderings whose memory estimate is above the memory limit
+    auto fits = [&](Int i) {
+      return symbolics[i].memoryEstimate() <= options_.memory_limit;
+    };
+    bool any_fits = false;
+    for (Int i = 0; i < k; ++i) {
+      if (failure[i]) continue;
+      if (fits(i))
+        any_fits = true;
+      else
+        logger_.printInfo("%20s for %s: above memory limit\n",
+                          orderings_to_try[i].c_str(), nla.c_str());
+    }
+    auto usable = [&](Int i) { return !failure[i] && (!any_fits || fits(i)); };
+
     // find the ordering with best flops
     double best_flops = kHighsInf;
     for (Int i = 0; i < k; ++i) {
-      if (!failure[i] && symbolics[i].flops() < best_flops) {
+      if (usable(i) && symbolics[i].flops() < best_flops) {
         best_flops = symbolics[i].flops();
       }
     }
@@ -517,7 +593,7 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
     // find orderings with flops within kOrderingFlopsThresh of the best
     std::vector<Int> consider;
     for (Int i = 0; i < k; ++i) {
-      if (!failure[i] &&
+      if (usable(i) &&
           symbolics[i].flops() <= kOrderingFlopsThresh * best_flops) {
         consider.push_back(i);
       }
@@ -532,17 +608,6 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
       if (sn_avg_size > best_sn_size) {
         best_sn_size = sn_avg_size;
         chosen = i;
-      }
-    }
-
-    // fix selection if one or more require too much memory
-    const double bytes_thresh = kParallelLargeStorageGB * 1024 * 1024 * 1024;
-    double best_memory = kHighsInf;
-    Int ind_best_memory = -1;
-    for (Int i = 0; i < k; ++i) {
-      if (symbolics[i].storage() < best_memory) {
-        best_memory = symbolics[i].storage();
-        ind_best_memory = i;
       }
     }
 
@@ -635,48 +700,16 @@ void FactorHighsSolver::setParallelBeforeSymbolic() {
 }
 
 void FactorHighsSolver::setParallelAfterSymbolic() {
-  bool parallel_tree = false;
-  bool parallel_node = false;
+  // Blas on Apple do not work well with parallel_node. Otherwise, it is
+  // active, because it is triggered only if the frontal matrix is large enough
+  // anyway.
+  const bool parallel_node =
+      !is_substring_case(HighsExtras::blas::getInfo()->provider, "apple");
 
-  if (is_substring_case(HighsExtras::blas::getInfo()->provider, "apple")) {
-    // Blas on Apple do not work well with parallel_node, but parallel_tree
-    // seems to always be beneficial.
-    parallel_node = false;
-    parallel_tree = true;
-  } else {
-    // Otherwise, parallel_node is active because it is triggered only if the
-    // frontal matrix is large enough anyway.
-    parallel_node = true;
-
-    // parallel_tree instead is chosen with a heuristic
-
-    double tree_speedup = kkt_.S.flops() / kkt_.S.critops();
-    double sn_size = (double)kkt_.S.size() / kkt_.S.sn();
-
-    bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
-    bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
-    bool speedup_is_large = tree_speedup > kParallelLargeSpeedupThresh;
-    bool sn_are_large = sn_size > kParallelLargeSnThresh;
-    bool sn_are_not_small = sn_size > kParallelSmallSnThresh;
-
-    // parallel_tree is active if the supernodes are large, or if there is a
-    // large expected speedup and the supernodes are not too small, provided
-    // that the number of flops and supernodes is not too small.
-    if (enough_sn && enough_flops &&
-        (sn_are_large || (speedup_is_large && sn_are_not_small))) {
-      parallel_tree = true;
-    }
-  }
-
-  // If serial memory is too large, switch off tree parallelism to avoid
-  // running out of memory
-  double num_GB = kkt_.S.storage() / 1024 / 1024 / 1024;
-  if (num_GB > kParallelLargeStorageGB) {
-    parallel_tree = false;
-  }
-
-  // switch off tree parallelism if depth of recursion is too large
-  if (kkt_.S.depth() > kParallelMaxTreeDepth) parallel_tree = false;
+  // parallel_tree is active unless the factorisation is small
+  const bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
+  const bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
+  const bool parallel_tree = enough_sn && enough_flops;
 
   options_.chooseParallel(ParallelTechnique::kTree, parallel_tree);
   options_.chooseParallel(ParallelTechnique::kNode, parallel_node);
@@ -736,8 +769,62 @@ void FactorHighsSolver::printParallel() const {
 double FactorHighsSolver::flops() const { return kkt_.S.flops(); }
 double FactorHighsSolver::spops() const { return kkt_.S.spops(); }
 double FactorHighsSolver::nz() const { return (double)kkt_.S.nz(); }
-void FactorHighsSolver::getReg(std::vector<double>& reg) {
-  FH_.getRegularisation(reg.data());
+void FactorHighsSolver::getReg(std::vector<double>& Rp,
+                               std::vector<double>& Rd) {
+  const Int n = model_.n();
+  const Int m = model_.m();
+
+  if (kkt_.isAS()) {
+    // FH returns the perturbation added to the diagonal of the augmented
+    // system. In the (1,1) block, -(Theta^-1+Q+Rp), this is -Rp.
+    std::vector<double> reg(n + m);
+    FH_.getRegularisation(reg.data());
+    Rp.resize(n);
+    Rd.resize(m);
+    for (Int i = 0; i < n; ++i) Rp[i] = -reg[i];
+    for (Int i = 0; i < m; ++i) Rd[i] = reg[n + i];
+  } else {
+    assert(kkt_.isNE());
+    // Primal regularisation is added to Theta^-1 when forming the normal
+    // equations.
+    Rp.resize(n);
+    for (Int j = 0; j < n; ++j) Rp[j] = controls_.regP(j);
+    Rd.resize(m);
+    FH_.getRegularisation(Rd.data());
+  }
+}
+
+Int64 FactorHighsSolver::baseBytes() const {
+  return baseMemoryBytes(model_, &it_, &kkt_) + vectorBytes(as_buffer_);
+}
+
+Int64 FactorHighsSolver::heldBytes() const {
+  return FH_.heldBytes() + vectorBytes(as_buffer_);
+}
+
+void FactorHighsSolver::getFactorInfo(FactorInfo& info) {
+  const Int n = model_.n();
+  const Int m = model_.m();
+
+  FHinfo fh_info;
+  FH_.getInfo(fh_info);
+
+  if (kkt_.isAS()) {
+    // pivots of the (1,1) block are expected to be negative
+    info.Px.resize(n);
+    info.Py.resize(m);
+    for (Int i = 0; i < n; ++i) info.Px[i] = -fh_info.unreg_pivots[i];
+    for (Int i = 0; i < m; ++i) info.Py[i] = fh_info.unreg_pivots[n + i];
+  } else {
+    assert(kkt_.isNE());
+    info.Px.clear();
+    info.Py = std::move(fh_info.unreg_pivots);
+  }
+
+  info.num_2x2 = fh_info.num_2x2;
+  info.num_pos = fh_info.num_pos;
+  info.num_neg = fh_info.num_neg;
+  info.num_zero = fh_info.num_zero;
 }
 
 }  // namespace hipo

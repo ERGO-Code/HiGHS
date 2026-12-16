@@ -262,19 +262,23 @@ set(ipx_headers
   ipm/ipx/utils.h)
 
 set(hipo_sources
-    ipm/hipo/ipm/IpmData.cpp
+    ipm/hipo/ipm/IterationHistory.cpp
     ipm/hipo/ipm/FactorHighsSolver.cpp
     ipm/hipo/ipm/Control.cpp
     ipm/hipo/ipm/Iterate.cpp
     ipm/hipo/ipm/KktMatrix.cpp
     ipm/hipo/ipm/Model.cpp
     ipm/hipo/ipm/PreProcess.cpp
+    ipm/hipo/ipm/Recovery.cpp
     ipm/hipo/ipm/Refine.cpp
     ipm/hipo/ipm/Solver.cpp
+    ipm/hipo/ipm/Diagnostics.cpp
     ipm/hipo/ipm/UpLookingSolver.cpp)
 
 set(hipo_headers
-    ipm/hipo/ipm/IpmData.h
+    ipm/hipo/ipm/Centring.h
+    ipm/hipo/ipm/IterationHistory.h
+    ipm/hipo/ipm/IterationReport.h
     ipm/hipo/ipm/FactorHighsSolver.h
     ipm/hipo/ipm/Parameters.h
     ipm/hipo/ipm/Control.h
@@ -285,48 +289,59 @@ set(hipo_headers
     ipm/hipo/ipm/Model.h
     ipm/hipo/ipm/Options.h
     ipm/hipo/ipm/PreProcess.h
+    ipm/hipo/ipm/Recovery.h
     ipm/hipo/ipm/Solver.h
+    ipm/hipo/ipm/Diagnostics.h
     ipm/hipo/ipm/Status.h
     ipm/hipo/ipm/UpLookingSolver.h)
 
 set(factor_highs_sources
     ipm/hipo/factorhighs/Analyse.cpp
     ipm/hipo/factorhighs/CallAndTimeBlas.cpp
+    ipm/hipo/factorhighs/CliquePool.cpp
     ipm/hipo/factorhighs/CliqueStack.cpp
     ipm/hipo/factorhighs/DataCollector.cpp
     ipm/hipo/factorhighs/DenseFactHybrid.cpp
     ipm/hipo/factorhighs/DenseFactKernel.cpp
-    ipm/hipo/factorhighs/DgemmParallel.cpp
+    ipm/hipo/factorhighs/DenseKernels.cpp
     ipm/hipo/factorhighs/FactorHighs_c_api.cpp
     ipm/hipo/factorhighs/FactorHighs.cpp
     ipm/hipo/factorhighs/Factorise.cpp
-    ipm/hipo/factorhighs/FormatHandler.cpp
     ipm/hipo/factorhighs/HybridHybridFormatHandler.cpp
     ipm/hipo/factorhighs/HybridSolveHandler.cpp
     ipm/hipo/factorhighs/KrylovMethodsIpm.cpp
     ipm/hipo/factorhighs/Numeric.cpp
-    ipm/hipo/factorhighs/SolveHandler.cpp
+    ipm/hipo/factorhighs/ParallelCliques.cpp
+    ipm/hipo/factorhighs/PermutedMatrix.cpp
+    ipm/hipo/factorhighs/ScratchArena.cpp
     ipm/hipo/factorhighs/Swaps.cpp
     ipm/hipo/factorhighs/Symbolic.cpp)
 
 set(factor_highs_headers
     ipm/hipo/factorhighs/Analyse.h
     ipm/hipo/factorhighs/CallAndTimeBlas.h
+    ipm/hipo/factorhighs/CliquePool.h
     ipm/hipo/factorhighs/CliqueStack.h
     ipm/hipo/factorhighs/DataCollector.h
     ipm/hipo/factorhighs/DenseFact.h
-    ipm/hipo/factorhighs/DgemmParallel.h
+    ipm/hipo/factorhighs/DenseKernels.h
     ipm/hipo/factorhighs/FactorHighs_c_api.h
     ipm/hipo/factorhighs/FactorHighs.h
+    ipm/hipo/factorhighs/FactorHighsInfo.h
     ipm/hipo/factorhighs/FactorHighsOptions.h
     ipm/hipo/factorhighs/FactorHighsSettings.h
+    ipm/hipo/factorhighs/FactorStorage.h
     ipm/hipo/factorhighs/Factorise.h
+    ipm/hipo/factorhighs/FactoriseMemory.h
     ipm/hipo/factorhighs/FormatHandler.h
     ipm/hipo/factorhighs/HybridHybridFormatHandler.h
     ipm/hipo/factorhighs/HybridSolveHandler.h
     ipm/hipo/factorhighs/KrylovMethodsIpm.h
     ipm/hipo/factorhighs/Numeric.h
+    ipm/hipo/factorhighs/ParallelCliques.h
+    ipm/hipo/factorhighs/PermutedMatrix.h
     ipm/hipo/factorhighs/ReturnValues.h
+    ipm/hipo/factorhighs/ScratchArena.h
     ipm/hipo/factorhighs/SolveHandler.h
     ipm/hipo/factorhighs/Swaps.h
     ipm/hipo/factorhighs/Symbolic.h
@@ -339,6 +354,7 @@ set(hipo_util_sources
     ipm/hipo/auxiliary/VectorOperations.cpp)
 
 set(hipo_util_headers
+    ipm/hipo/auxiliary/AlignedMemory.h
     ipm/hipo/auxiliary/Auxiliary.h
     ipm/hipo/auxiliary/IntConfig.h
     ipm/hipo/auxiliary/KrylovMethods.h

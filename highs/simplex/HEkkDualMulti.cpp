@@ -552,8 +552,10 @@ void HEkkDual::majorUpdate() {
 
     // Use the two pivot values to identify numerical trouble
     if (ekk_instance_.reinvertOnNumericalTrouble(
-            "HEkkDual::majorUpdate", numericalTrouble, iColumn->array[iRow_Out],
-            iFinish->alpha_row, kMultiNumericalTroubleTolerance)) {
+            ekk_instance_.options_->diagnostics() ? "HEkkDual::majorUpdate"
+                                                  : "",
+            numericalTrouble, iColumn->array[iRow_Out], iFinish->alpha_row,
+            kMultiNumericalTroubleTolerance)) {
       // HighsInt startUpdate = ekk_instance_.info_.update_count -
       // multi_nFinish;
       rebuild_reason = kRebuildReasonPossiblySingularBasis;

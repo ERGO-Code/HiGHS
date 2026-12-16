@@ -899,19 +899,16 @@ TEST_CASE("issue-3821", "[highs_callback]") {
             // Duplicate index: warning, last value used
             std::vector<HighsInt> index = {0, 0, 1};
             std::vector<double> value = {0, 1, 2};
-            result.status =
-                data_in->setSolution(3, index.data(), value.data());
+            result.status = data_in->setSolution(3, index.data(), value.data());
           } else if (result.mode == 3) {
             // Value infeasible for bounds: warning, value still used
             std::vector<HighsInt> index = {0, 1};
             std::vector<double> value = {11, 2};
-            result.status =
-                data_in->setSolution(2, index.data(), value.data());
+            result.status = data_in->setSolution(2, index.data(), value.data());
           } else {
             std::vector<HighsInt> index = {1};
             std::vector<double> value = {2};
-            result.status =
-                data_in->setSolution(1, index.data(), value.data());
+            result.status = data_in->setSolution(1, index.data(), value.data());
           }
           result.user_has_solution = data_in->user_has_solution;
           result.user_solution = data_in->user_solution;
@@ -921,7 +918,10 @@ TEST_CASE("issue-3821", "[highs_callback]") {
     highs.run();
     REQUIRE(result.done);
     const std::vector<std::vector<double>> expected = {
-        {kHighsUndefined, kHighsUndefined}, {1, 2}, {1, 2}, {11, 2},
+        {kHighsUndefined, kHighsUndefined},
+        {1, 2},
+        {1, 2},
+        {11, 2},
         {kHighsUndefined, 2}};
     const std::vector<HighsStatus> expected_status = {
         HighsStatus::kError, HighsStatus::kOk, HighsStatus::kWarning,

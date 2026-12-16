@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <fstream>
+#include <new>
 
 #include "DataCollector.h"
+#include "DenseKernels.h"
 #include "FactorHighsSettings.h"
 #include "FormatHandler.h"
 #include "HybridHybridFormatHandler.h"
@@ -14,18 +16,27 @@
 
 namespace hipo {
 
-Factorise::Factorise(const Symbolic& S, Int n, Int nz, const Int* rowsM,
-                     const Int* ptrM, const double* valM,
-                     const FHoptions& FH_opt, const Logger* logger,
-                     DataCollector& data,
-                     std::vector<std::vector<double>>& sn_columns,
-                     CliqueStack* stack)
-    : S_{S},
-      sn_columns_{sn_columns},
+Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
+                     const Int* rows, const Int* ptr, const double* val,
+                     FactoriseMemory& memory, const FHoptions& FH_opt,
+                     const Logger& logger, DataCollector& data)
+    : matrix_{memory.matrix},
+      val_input_{val},
+      S_{S},
+      num_{num},
+      cliques_{memory.parallel_cliques},
+      factor_{memory.factor},
+      swaps_{num.swaps_},
+      pivot_2x2_{num.pivot_2x2_},
+      total_reg_{num.total_reg_},
+      unreg_pivots_{num.unreg_pivots_},
+      static_reg_{memory.static_reg_permuted},
       logger_{logger},
       data_{data},
       FH_opt_{FH_opt},
-      stack_{stack} {
+      stacks_{memory.stacks},
+      scratch_{memory.scratch},
+      memory_{memory} {
   // Input the symmetric matrix to be factorised in CSC format and the symbolic
   // factorisation coming from Analyse.
   // Only the lower triangular part of the matrix is used.
@@ -34,193 +45,237 @@ Factorise::Factorise(const Symbolic& S, Int n, Int nz, const Int* rowsM,
   n_ = n;
 
   if (n_ != S_.size()) {
-    if (logger_)
-      logger_->printInfo(
-          "Matrix provided to Factorise has size incompatible with symbolic "
-          "object.\n");
+    logger_.printInfo(
+        "Matrix provided to Factorise has size incompatible with symbolic "
+        "object.\n");
+    invalid_input_ = true;
     return;
   }
 
-  // Make a copy of the matrix to be factorised
-  rowsM_ = std::vector<Int>(rowsM, rowsM + nz);
-  valM_ = std::vector<double>(valM, valM + nz);
-  ptrM_ = std::vector<Int>(ptrM, ptrM + n + 1);
-
-  // adjust data if one-based indexing is used
-  if (FH_opt_.one_indexing) {
-    for (Int& i : rowsM_) --i;
-    for (Int& i : ptrM_) --i;
+  const Int offset = FH_opt_.one_indexing ? 1 : 0;
+  if (ptr[n_] - offset > nz) {
+    logger_.printInfo("Matrix provided to Factorise has inconsistent nz.\n");
+    invalid_input_ = true;
+    return;
   }
 
-  // Permute the matrix.
-  // This also removes any entry not in the lower triangle.
-  permute(S_.iperm());
+  if (!matrix_.matches(S_, nz, FH_opt_.one_indexing))
+    matrix_.build(S_, nz, rows, ptr, FH_opt_.one_indexing);
 
-  nzM_ = ptrM_.back();
-
-  // Double transpose to sort columns
-  std::vector<Int> temp_ptr(n_ + 1);
-  std::vector<Int> temp_rows(nzM_);
-  std::vector<double> temp_val(nzM_);
-  transpose(ptrM_, rowsM_, valM_, temp_ptr, temp_rows, temp_val);
-  transpose(temp_ptr, temp_rows, temp_val, ptrM_, rowsM_, valM_);
-
-  // create linked lists of children in supernodal elimination tree
-  childrenLinkedList(S_.snParent(), first_child_, next_child_);
-
-  // create reverse linked lists of children
-  first_child_reverse_ = first_child_;
-  next_child_reverse_ = next_child_;
-  reverseLinkedList(first_child_reverse_, next_child_reverse_);
-
-  // compute largest diagonal entry in absolute value
-  max_diag_ = 0.0;
-  min_diag_ = kHighsInf;
-  for (Int col = 0; col < n_; ++col) {
-    double val = std::abs(valM_[ptrM_[col]]);
-    max_diag_ = std::max(max_diag_, val);
-    min_diag_ = std::min(min_diag_, val);
+  // the pattern must be the one given to analyse for S_
+  if (matrix_.nz() != S_.matrixNz()) {
+    logger_.printInfo(
+        "Matrix provided to Factorise has pattern incompatible with symbolic "
+        "object.\n");
+    // drop the pattern, so that the next call builds it again
+    matrix_ = PermutedMatrix();
+    invalid_input_ = true;
+    return;
   }
 
-  // one norm of columns of M
-  std::vector<double> one_norm_cols(n_, 0.0);
-  for (Int col = 0; col < n_; ++col) {
-    for (Int el = ptrM_[col]; el < ptrM_[col + 1]; ++el) {
-      Int row = rowsM_[el];
-      double val = valM_[el];
-      one_norm_cols[col] += std::abs(val);
-      if (row != col) one_norm_cols[row] += std::abs(val);
+  M_norm1_ = matrix_.oneNorm(rows, ptr, val, scratch_);
+
+  // static regularisation in the same order as the permuted matrix: the given
+  // values, or reg_p for negative pivots and reg_d for the others
+  static_reg_.resize(n_);
+  const std::vector<double>& static_reg = memory.static_reg;
+  if (!static_reg.empty()) {
+    const std::vector<Int>& iperm = S_.iperm();
+    for (Int i = 0; i < n_; ++i) static_reg_[iperm[i]] = static_reg[i];
+  } else {
+    const std::vector<Int>& sign = S_.pivotSign();
+    for (Int i = 0; i < n_; ++i)
+      static_reg_[i] = sign[i] < 0 ? FH_opt_.reg_p : FH_opt_.reg_d;
+  }
+}
+
+double* Factorise::getClique(Int sn, const NodeContext& node, bool parallel) {
+  // Memory for the Schur complement comes from:
+  // - CliqueStack, if the tree is serial, or within a subtree, apart from its
+  //   head.
+  // - CliquePool, for each head of a subtree in a group. The first head of the
+  //   group reserves spaces for the cliques of every head in the group.
+  // - CliquePool, for a single node.
+  // The clique is zeroed, split among tasks if parallel; the buffer of a group
+  // is zeroed when taken.
+  HIPO_TIME_SCOPE(data_, kTimeFactorisePrepare);
+
+  const FactoriseSchedule& schedule = S_.factoriseSchedule();
+  const Int group = node.group;
+
+  double* clique_ptr = nullptr;
+  if (node.cliqueOnStack()) {
+    bool reallocation = false;
+    clique_ptr = node.stack->setup(S_.cliqueEntries(sn), S_.depthParity(sn),
+                                   reallocation);
+    if (reallocation) logger_.printInfo("Reallocation of CliqueStack\n");
+    zeroFill(clique_ptr, S_.cliqueEntries(sn), parallel, data_);
+  } else if (node.kind == NodeKind::kGroupHead) {
+    assert(group >= 0);
+    // first head of the group allocates buffer for the cliques of the whole
+    // group
+    const Int begin = schedule.group_ptr[group];
+    const Int first_head = schedule.group_heads[begin];
+    if (first_head == sn) {
+      const Int end = schedule.group_ptr[group + 1];
+      const Int count = end - begin;
+      const Int64* start = &schedule.group_clique_start[begin];
+      const Int64 bytes = (start[count] - start[0]) * (Int64)sizeof(double);
+      if (exceedsMemoryLimit(bytes)) {
+        out_of_memory_.store(true, std::memory_order_relaxed);
+        flag_stop_.store(true, std::memory_order_relaxed);
+        return nullptr;
+      }
+      cliques_.takeGroup(group, &schedule.group_heads[begin], start, count);
     }
+    clique_ptr = cliques_.data(sn);
+  } else {
+    clique_ptr = cliques_.takeSingle(sn, S_.cliqueEntries(sn));
+    zeroFill(clique_ptr, S_.cliqueEntries(sn), parallel, data_);
   }
-  M_norm1_ = *std::max_element(one_norm_cols.begin(), one_norm_cols.end());
 
-  data_.setNorms(M_norm1_, max_diag_);
+  return clique_ptr;
 }
 
-void Factorise::permute(const std::vector<Int>& iperm) {
-  permuteSym(iperm, ptrM_, rowsM_, valM_, true);
+const double* Factorise::getChildClique(Int child_sn, const NodeContext& node) {
+  // Child contribution is found in cliques_ for a single node, in the stack
+  // otherwise.
+
+  const double* child_clique;
+
+  if (node.single()) {
+    child_clique = cliques_.data(child_sn);
+    if (!child_clique) {
+      logger_.printInfo("Missing child supernode contribution\n");
+      flag_stop_.store(true, std::memory_order_relaxed);
+      return nullptr;
+    }
+  } else {
+    Int child;
+    child_clique = node.stack->getChild(child);
+    assert(child == child_sn);
+  }
+
+  return child_clique;
 }
 
-void Factorise::processSupernode(Int sn) {
+void Factorise::freeChildClique(Int child_sn, const NodeContext& node) {
+  if (node.single())
+    cliques_.give(child_sn);
+  else
+    node.stack->popChild();
+}
+
+void Factorise::processSupernode(Int sn, const NodeContext& node) {
+  // A failed allocation must not leave a task
+  try {
+    processSupernodeTask(sn, node);
+  } catch (const std::bad_alloc&) {
+    out_of_memory_.store(true, std::memory_order_relaxed);
+    flag_stop_.store(true, std::memory_order_relaxed);
+  }
+}
+
+void Factorise::processSupernodeTask(Int sn, const NodeContext& node) {
   // Assemble frontal matrix for supernode sn, perform partial factorisation and
-  // store the result.
+  // store the result. Where the cliques of the children and of sn are depends
+  // on the kind of node, set by the caller:
+  // - kSerial, serial tree: both on stack 0.
+  // - kSingle, single node of the parallel tree: both in cliques_. The children
+  //   have tasks in children_tg, apart from the chain child, which is already
+  //   done.
+  // - kGroupMember, in a subtree of a group: both on the stack of the thread.
+  // - kGroupHead, head of a subtree of a group: the children on the stack of
+  //   the thread, sn in the buffer of the group.
 
-  highs::parallel::TaskGroup tg;
-  HIPO_CLOCK_CREATE;
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
 
-  const bool parallel = FH_opt_.parallel_tree;
-  const bool serial = !parallel;
+  const bool single_node = node.single();
+  const FactoriseSchedule& schedule = S_.factoriseSchedule();
+
+  assert(single_node ? node.children_tg && schedule.isSingle(sn)
+                     : node.stack != nullptr);
+  assert(!node.inGroup() || node.group >= 0);
 
   if (flag_stop_.load(std::memory_order_relaxed)) return;
-  // Called from parallel tasks, so the stop callback must be thread safe
-  if (FH_opt_.stopRequested()) {
+  // Called from parallel tasks, so the stop callback must be thread safe. In a
+  // group, it is checked once per group, by processGroup.
+  if (!node.inGroup() && FH_opt_.stopRequested()) {
     flag_stop_.store(true, std::memory_order_relaxed);
     return;
   }
 
-  if (parallel) {
-    // spawn children of this supernode in forward order
-    Int child_to_spawn = first_child_[sn];
-    while (child_to_spawn != -1) {
-      tg.spawn([=]() { processSupernode(child_to_spawn); });
-      child_to_spawn = next_child_[child_to_spawn];
-    }
+  // true if child has a task in children_tg, to sync before assembling it
+  const Int chain_child = single_node ? schedule.chain_child[sn] : -1;
+  auto has_task = [&](Int child) {
+    return single_node && child != chain_child && schedule.hasTask(child);
+  };
 
-    // wait for first child to finish, before starting the parent (if there is a
-    // first child)
-    if (first_child_[sn] != -1) tg.sync();
+  // wait for the task of the last child, before starting the parent
+  const Int last_child = S_.firstChildReverse(sn);
+  if (last_child != -1 && has_task(last_child)) {
+    HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
+    node.children_tg->sync();
   }
 
   // ===================================================
-  // Supernode information
+  // Prepare frontal matrix and clique
   // ===================================================
-  HIPO_CLOCK_START(2);
-  // first and last+1 column of the supernodes
-  const Int sn_begin = S_.snStart(sn);
-  const Int sn_end = S_.snStart(sn + 1);
-  const Int sn_size = sn_end - sn_begin;
-
-  // When the tree is processed in serial, use CliqueStack to store the cliques.
-  // Otherwise, use local storage in FormatHandler.
-  double* clique_ptr = nullptr;
-  if (serial) {
-    bool reallocation = false;
-    clique_ptr = stack_->setup(S_.cliqueSize(sn), reallocation);
-    if (reallocation && logger_)
-      logger_->printInfo("Reallocation of CliqueStack\n");
+  // Stop if the memory held, with the new clique of a single node, would
+  // exceed the memory limit. Not checked in a group, whose stack and buffer
+  // are already allocated.
+  const Int64 clique_bytes =
+      single_node ? S_.cliqueEntries(sn) * (Int64)sizeof(double) : 0;
+  if (!node.inGroup() && exceedsMemoryLimit(clique_bytes)) {
+    out_of_memory_.store(true, std::memory_order_relaxed);
+    flag_stop_.store(true, std::memory_order_relaxed);
+    return;
   }
 
-  // initialise the format handler
-  // this also allocates space for the frontal matrix and schur complement
-  std::unique_ptr<FormatHandler> FH(new HybridHybridFormatHandler(
-      S_, sn, data_, sn_columns_[sn], clique_ptr, FH_opt_));
+  // no node parallelism in the groups of the parallel tree
+  const bool parallel_node = FH_opt_.parallel_node && !node.inGroup();
 
-  HIPO_CLOCK_STOP(2, data_, kTimeFactorisePrepare);
+  double* clique_ptr = getClique(sn, node, parallel_node);
+  if (flag_stop_.load(std::memory_order_relaxed)) return;
+
+  // Initialise the frontal matrix
+  const FactoriseOutputs outputs{total_reg_.data(), unreg_pivots_.data(),
+                                 swaps_.data(), pivot_2x2_.data()};
+  HybridHybridFormatHandler FH(S_, sn, data_, factor_[sn], clique_ptr, FH_opt_,
+                               outputs, parallel_node);
 
   // ===================================================
   // Assemble original matrix M into frontal
   // ===================================================
-  HIPO_CLOCK_START(2);
-  // j is relative column index in the frontal matrix
-  for (Int j = 0; j < sn_size; ++j) {
-    // column index in the original matrix
-    const Int col = sn_begin + j;
-
-    // go through the column
-    for (Int el = ptrM_[col]; el < ptrM_[col + 1]; ++el) {
-      // relative row index in the frontal matrix
-      const Int i = S_.relindCols(el);
-
-      FH->assembleFrontal(i, j, valM_[el]);
-    }
+  {
+    HIPO_TIME_SCOPE(data_, kTimeFactoriseAssembleOriginal);
+    FH.assembleOriginal(matrix_.ptr().data(), matrix_.src().data(), val_input_);
   }
-  HIPO_CLOCK_STOP(2, data_, kTimeFactoriseAssembleOriginal);
 
   // ===================================================
-  // Assemble frontal matrices of children
+  // Sync and assemble children
   // ===================================================
-  Int child_sn = first_child_reverse_[sn];
-  while (child_sn != -1) {
-    // Child contribution is found:
-    // - in cliquestack, if we are processing the tree in serial.
-    // - in schur_contribution_ if we are processing the tree in parallel.
+  for (Int child_sn = S_.firstChildReverse(sn); child_sn != -1;
+       child_sn = S_.nextChildReverse(child_sn)) {
     // Children are always summed from last to first.
 
-    const double* child_clique;
-
-    if (parallel) {
-      // sync with spawned child, apart from the first one
-      if (child_sn != first_child_reverse_[sn]) tg.sync();
-
-      if (flag_stop_.load(std::memory_order_relaxed)) return;
-
-      TSAN_ANNOTATE_HAPPENS_AFTER(&schur_contribution_[child_sn]);
-
-      child_clique = schur_contribution_[child_sn].data();
-
-      if (!child_clique) {
-        if (logger_)
-          logger_->printInfo("Missing child supernode contribution\n");
-        flag_stop_.store(true, std::memory_order_relaxed);
-        return;
+    if (single_node) {
+      // sync with the task of the child, apart from the last child, which
+      // was synced already
+      if (child_sn != last_child && has_task(child_sn)) {
+        HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
+        node.children_tg->sync();
       }
-    } else {
-      Int child;
-      child_clique = stack_->getChild(child);
-      assert(child == child_sn);
+      if (flag_stop_.load(std::memory_order_relaxed)) return;
+      TSAN_ANNOTATE_HAPPENS_AFTER(cliques_.syncAddress(child_sn));
     }
 
-    FH->assembleChild(child_sn, child_clique);
+    const double* child_clique = getChildClique(child_sn, node);
+    if (flag_stop_.load(std::memory_order_relaxed)) return;
 
-    // Schur contribution of the child is no longer needed
-    if (parallel) {
-      freeVector(schur_contribution_[child_sn]);
-    } else {
-      stack_->popChild();
-    }
+    FH.assembleChild(child_sn, child_clique, scratch_);
 
-    // move on to the next child
-    child_sn = next_child_reverse_[child_sn];
+    freeChildClique(child_sn, node);
   }
 
   if (flag_stop_.load(std::memory_order_relaxed)) return;
@@ -228,74 +283,179 @@ void Factorise::processSupernode(Int sn) {
   // ===================================================
   // Partial factorisation
   // ===================================================
-  HIPO_CLOCK_START(2);
   // threshold for regularisation
-  // const double reg_thresh = max_diag_ * kDynamicDiagCoeff;
   const double reg_thresh = M_norm1_ * kDynamicDiagCoeff;
 
-  if (Int flag = FH->denseFactorise(reg_thresh)) {
+  if (Int flag = FH.denseFactorise(reg_thresh, &static_reg_[S_.snStart(sn)],
+                                   scratch_)) {
     flag_stop_.store(true, std::memory_order_relaxed);
 
-    if (logger_ && flag == kRetInvalidInput)
-      logger_->printInfo("DenseFact: invalid input\n");
-    else if (logger_ && flag == kRetInvalidPivot)
-      logger_->printInfo("DenseFact: invalid pivot\n");
+    if (flag == kRetInvalidInput)
+      logger_.printInfo("DenseFact: invalid input\n");
+    else if (flag == kRetInvalidPivot)
+      logger_.printInfo("DenseFact: invalid pivot\n");
 
     return;
   }
-  HIPO_CLOCK_STOP(2, data_, kTimeFactoriseDenseFact);
 
-  HIPO_CLOCK_START(2);
-  // compute largest elements in factorisation
-  FH->extremeEntries();
+  if (node.cliqueOnStack()) node.stack->pushWork(sn);
+  TSAN_ANNOTATE_HAPPENS_BEFORE(cliques_.syncAddress(sn));
+}
 
-  // terminate the format handler
-  FH->terminate(schur_contribution_[sn], total_reg_, swaps_[sn],
-                pivot_2x2_[sn]);
+void Factorise::processTask(Int sn) {
+  // Run the task of sn, which is the top of a chain of single nodes or the
+  // first head of a group
+  const FactoriseSchedule& schedule = S_.factoriseSchedule();
+  assert(schedule.hasTask(sn));
+  if (schedule.isSingle(sn))
+    processSingleChain(sn);
+  else
+    processGroup(schedule.task[sn]);
+}
 
-  if (serial) stack_->pushWork(sn);
+void Factorise::processSingleChain(Int top) {
+  // Process the chain of single nodes that starts at top: each node has one
+  // single child, its chain child, apart from the bottom (a chain of one node
+  // is a single node on its own). The tasks of the children of the chain,
+  // apart from the chain children, are spawned first, from the top down. Then
+  // the nodes are processed from the bottom up, each syncing the tasks of its
+  // own children, which are the last ones spawned. So the recursion does not
+  // grow along the chain.
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
+  const FactoriseSchedule& schedule = S_.factoriseSchedule();
+  highs::parallel::TaskGroup tg;
 
-  TSAN_ANNOTATE_HAPPENS_BEFORE(&schur_contribution_[sn]);
+  Int sn = top;
+  while (true) {
+    const Int chain_child = schedule.chain_child[sn];
+    for (Int child = S_.firstChild(sn); child != -1;
+         child = S_.nextChild(child)) {
+      if (child != chain_child && schedule.hasTask(child))
+        tg.spawn([=]() { processTask(child); });
+    }
+    if (chain_child == -1) break;
+    sn = chain_child;
+  }
 
-  HIPO_CLOCK_STOP(2, data_, kTimeFactoriseTerminate);
+  // sn is the bottom of the chain
+  while (true) {
+    processSupernode(sn, {NodeKind::kSingle, nullptr, -1, &tg});
+    if (sn == top || flag_stop_.load(std::memory_order_relaxed)) break;
+    sn = S_.snParent(sn);
+  }
+}
+
+void Factorise::processGroup(Int group) {
+  // Process the subtrees of the group in serial, on the stack of this thread.
+  // Nothing here waits, so no other task runs on this thread meanwhile, and the
+  // stack is empty at the start of each subtree.
+  if (flag_stop_.load(std::memory_order_relaxed)) return;
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
+  if (FH_opt_.stopRequested()) {
+    flag_stop_.store(true, std::memory_order_relaxed);
+    return;
+  }
+
+  const FactoriseSchedule& schedule = S_.factoriseSchedule();
+  CliqueStack& stack = stacks_[scratch_.thread()];
+  assert(stack.empty());
+
+  const Int begin = schedule.group_ptr[group];
+  const Int end = schedule.group_ptr[group + 1];
+  for (Int k = begin; k < end; ++k) {
+    const Int head = schedule.group_heads[k];
+    const Int first = schedule.group_first[k];
+    for (Int sn = first; sn <= head; ++sn) {
+      const NodeKind kind =
+          sn == head ? NodeKind::kGroupHead : NodeKind::kGroupMember;
+      processSupernode(sn, {kind, &stack, group, nullptr});
+      if (flag_stop_.load(std::memory_order_relaxed)) return;
+    }
+  }
+}
+
+bool Factorise::exceedsMemoryLimit(Int64 extra_bytes) const {
+  if (FH_opt_.memory_limit >= kHighsInf) return false;
+  return num_.heldBytes() + memory_.heldBytes() + extra_bytes >
+         FH_opt_.memory_limit;
 }
 
 void Factorise::processTreeSerial() {
-  if (!stack_) {
-    // processing the tree in serial requires a CliqueStack
-    flag_stop_.store(true, std::memory_order_relaxed);
-    return;
-  }
-  if (stack_->empty()) stack_->init(S_.maxStackSize());
+  if (stacks_.empty()) stacks_.resize(1);
+  CliqueStack& stack = stacks_[0];
+  stack.init(S_.maxStackSize());
   for (Int sn = 0; sn < S_.sn(); ++sn) {
-    processSupernode(sn);
+    processSupernode(sn, {NodeKind::kSerial, &stack, -1, nullptr});
   }
+}
+
+bool Factorise::initGroupStacks() {
+  // One stack per thread for the groups, allocated before any task starts.
+  // Return false if they would exceed the memory limit.
+  const Int64 size = S_.factoriseSchedule().max_group_stack;
+  const Int threads = highs::parallel::num_threads();
+  if ((Int)stacks_.size() < threads) stacks_.resize(threads);
+
+  Int64 extra_bytes = 0;
+  for (Int t = 0; t < threads; ++t) {
+    extra_bytes += std::max((Int64)0, size - stacks_[t].capacity()) *
+                   (Int64)sizeof(double);
+  }
+  if (exceedsMemoryLimit(extra_bytes)) return false;
+
+  for (Int t = 0; t < threads; ++t) stacks_[t].init(size);
+  return true;
 }
 
 void Factorise::processTreeParallel() {
-  highs::parallel::TaskGroup tg;
-  // spawn roots
-  for (Int sn = 0; sn < S_.sn(); ++sn) {
-    if (S_.snParent(sn) == -1) {
-      tg.spawn([=]() { processSupernode(sn); });
-    }
+  if (!initGroupStacks()) {
+    out_of_memory_.store(true, std::memory_order_relaxed);
+    flag_stop_.store(true, std::memory_order_relaxed);
+    return;
   }
+
+  // The roots are single nodes or small roots, each with its own task. The
+  // other roots are spawned, and the first one runs on this thread, which
+  // otherwise would only wait.
+  highs::parallel::TaskGroup tg;
+  Int first_root = -1;
+  for (Int sn = 0; sn < S_.sn(); ++sn) {
+    if (S_.snParent(sn) != -1) continue;
+    if (first_root == -1)
+      first_root = sn;
+    else
+      tg.spawn([=]() { processTask(sn); });
+  }
+  if (first_root != -1) processTask(first_root);
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
   tg.taskWait();
 }
 
-bool Factorise::run(Numeric& num) {
+Int Factorise::run() {
+  if (invalid_input_) return kRetInvalidInput;
+
   HIPO_CLOCK_CREATE;
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
 
+  // The outputs reuse the memory of the previous factorisation. The values are
+  // reset here, as with fresh vectors.
   total_reg_.assign(n_, 0.0);
+  unreg_pivots_.assign(n_, 0.0);
+  swaps_.assign(n_, 0);
+  pivot_2x2_.assign(n_, 0.0);
 
-  // allocate space
-  schur_contribution_.resize(S_.sn());
-  swaps_.resize(S_.sn());
-  pivot_2x2_.resize(S_.sn());
+  // one (empty) contribution per supernode and group; allocated only if there
+  // are more than before
+  cliques_.resize(S_.sn(), S_.factoriseSchedule().groups());
 
-  // This should actually allocate only the first time, then sn_columns_ reuses
-  // the memory of previous factorisations.
-  sn_columns_.resize(S_.sn());
+  // Layout of the factor: the frontal matrix of each supernode, one after the
+  // other. factor_ reuses the memory of previous factorisations, and allocates
+  // only if the layout needs more space.
+  factor_.setLayout(S_.sn(), [&](Int sn) {
+    const Int sn_size = S_.snStart(sn + 1) - S_.snStart(sn);
+    const Int ldf = (Int)(S_.ptr(sn + 1) - S_.ptr(sn));
+    return blockedEntries(ldf, sn_size, FH_opt_.nb);
+  });
 
   if (FH_opt_.parallel_tree) {
     processTreeParallel();
@@ -303,24 +463,27 @@ bool Factorise::run(Numeric& num) {
     processTreeSerial();
   }
 
-  if (flag_stop_.load(std::memory_order_relaxed)) return true;
+  if (flag_stop_.load(std::memory_order_relaxed)) {
+    // give back the cliques that were not assembled
+    cliques_.giveAll();
+    return out_of_memory_.load() ? kRetOutOfMemory : kRetGeneric;
+  }
 
   permuteVector(total_reg_, S_.iperm());
+  permuteVector(unreg_pivots_, S_.iperm());
 
-  // move factorisation to numerical object
-  num.S_ = &S_;
-  num.sn_columns_ = &sn_columns_;
-  num.total_reg_ = std::move(total_reg_);
-  num.swaps_ = std::move(swaps_);
-  num.pivot_2x2_ = std::move(pivot_2x2_);
-  num.data_ = &data_;
-  num.options_ = &FH_opt_;
+  // complete the numerical object; the outputs are already in it
+  num_.S_ = &S_;
+  num_.factor_ = &factor_;
+  num_.data_ = &data_;
+  num_.options_ = &FH_opt_;
+  num_.scratch_ = &scratch_;
 
-  if (num.prepare()) return true;
+  if (Int status = num_.prepare()) return status;
 
   HIPO_CLOCK_STOP(1, data_, kTimeFactorise);
 
-  return false;
+  return kRetOk;
 }
 
 }  // namespace hipo

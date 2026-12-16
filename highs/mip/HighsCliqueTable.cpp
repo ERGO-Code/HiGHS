@@ -33,7 +33,7 @@ sortedEdge(HighsCliqueTable::CliqueVar v1, HighsCliqueTable::CliqueVar v2) {
 
 void HighsCliqueTable::addSizeTwoClique(HighsInt cliqueid) {
   HighsInt start = cliques[cliqueid].start;
-  if (cliques[cliqueid].end - start != 2) return;
+  if (cliques[cliqueid].size() != 2) return;
   auto edge = sortedEdge(cliqueentries[start], cliqueentries[start + 1]);
   HighsInt* sizeTwoCliqueId = sizeTwoCliques.find(edge);
   if (sizeTwoCliqueId == nullptr) {
@@ -52,7 +52,7 @@ void HighsCliqueTable::addSizeTwoClique(HighsInt cliqueid) {
 
 void HighsCliqueTable::removeSizeTwoClique(HighsInt cliqueid) {
   HighsInt start = cliques[cliqueid].start;
-  if (cliques[cliqueid].end - start != 2) return;
+  if (cliques[cliqueid].size() != 2) return;
   HighsInt prev = sizeTwoLinks[cliqueid].prev;
   HighsInt next = sizeTwoLinks[cliqueid].next;
   if (prev != -1) {
@@ -75,11 +75,13 @@ void HighsCliqueTable::unlink(HighsInt pos, HighsInt cliqueid) {
   assert(pos >= 0);
   --numcliquesvar[cliqueentries[pos].index()];
 
-  HighsInt cliquelen = cliques[cliqueid].end - cliques[cliqueid].start;
-  if (cliquelen == 2)
+  HighsInt cliquelen = cliques[cliqueid].size();
+  if (cliquelen == 2) {
+    numcliquesvarsizetwo[cliqueentries[pos].index()]--;
     invertedHashListSizeTwo[cliqueentries[pos].index()].erase(cliqueid);
-  else
+  } else {
     invertedHashList[cliqueentries[pos].index()].erase(cliqueid);
+  }
 }
 
 void HighsCliqueTable::link(HighsInt pos, HighsInt cliqueid) {
@@ -87,11 +89,13 @@ void HighsCliqueTable::link(HighsInt pos, HighsInt cliqueid) {
   assert(!colDeleted[cliqueentries[pos].col]);
   ++numcliquesvar[cliqueentries[pos].index()];
 
-  HighsInt cliquelen = cliques[cliqueid].end - cliques[cliqueid].start;
-  if (cliquelen == 2)
+  HighsInt cliquelen = cliques[cliqueid].size();
+  if (cliquelen == 2) {
+    numcliquesvarsizetwo[cliqueentries[pos].index()]++;
     invertedHashListSizeTwo[cliqueentries[pos].index()].insert(cliqueid);
-  else
+  } else {
     invertedHashList[cliqueentries[pos].index()].insert(cliqueid, pos);
+  }
 }
 
 HighsInt HighsCliqueTable::findCommonCliqueId(int64_t& numQueries, CliqueVar v1,
@@ -196,7 +200,7 @@ void HighsCliqueTable::cliqueSubsumption(
       if (cliques[cliqueid].equality) {
         // subset of clique is an equality clique (stored in the clique table),
         // thus the remaining variables can be fixed
-        bool sizeTwo = cliques[cliqueid].end - cliques[cliqueid].start == 2;
+        bool sizeTwo = cliques[cliqueid].size() == 2;
         for (CliqueVar v : clique) {
           bool vHasClq =
               sizeTwo ? invertedHashListSizeTwo[v.index()].contains(cliqueid)
@@ -218,18 +222,91 @@ void HighsCliqueTable::collectCliques(const std::vector<CliqueVar>& clique) {
   // resize vector
   if (cliquehits.size() < cliques.size()) cliquehits.resize(cliques.size());
 
-  // collect indices of cliques that contain variables from the
-  // provided vector
-  for (CliqueVar v : clique) {
+  // the clique subsumption only acts on cliques that share at least two
+  // literals with the given literals (all of them, or all active literals of a
+  // stored clique, which has at least two). this allows two shortcuts:
+  // - the size-two cliques sharing two literals with the given literals are
+  //   the size-two cliques on the pairs of its literals, which can be looked up
+  //   instead of scanning the size-two clique lists
+  // - the clique lists of the literal with the most entries to scan do not need
+  //   to be scanned: the relevant cliques are found through the other literals
+  //   and are checked for this literal by a lookup
+  assert(clique.size() >= 2);
+
+  // look up the pairs if there are fewer pairs than size-two clique entries
+  const int64_t numPairs =
+      static_cast<int64_t>(clique.size()) * (clique.size() - 1) / 2;
+  int64_t numSizeTwoEntries = 0;
+  for (CliqueVar v : clique) numSizeTwoEntries += numCliquesSizeTwo(v);
+  const bool lookUpPairs = numPairs < numSizeTwoEntries;
+
+  // number of clique list entries of the given literal that are scanned
+  auto numScannedEntries = [&](CliqueVar v) {
+    return lookUpPairs ? numCliques(v) - numCliquesSizeTwo(v) : numCliques(v);
+  };
+
+  // collect indices of cliques that contain the given literal
+  auto scanCliqueLists = [&](CliqueVar v) {
     invertedHashList[v.index()].for_each([&](HighsInt cliqueid) {
       if (cliquehits[cliqueid] == 0) cliquehitinds.push_back(cliqueid);
       ++cliquehits[cliqueid];
     });
 
-    invertedHashListSizeTwo[v.index()].for_each([&](HighsInt cliqueid) {
-      if (cliquehits[cliqueid] == 0) cliquehitinds.push_back(cliqueid);
-      ++cliquehits[cliqueid];
-    });
+    if (!lookUpPairs) {
+      invertedHashListSizeTwo[v.index()].for_each([&](HighsInt cliqueid) {
+        if (cliquehits[cliqueid] == 0) cliquehitinds.push_back(cliqueid);
+        ++cliquehits[cliqueid];
+      });
+    }
+  };
+
+  // find the literal with the most clique list entries to scan
+  CliqueVar skipVar = clique[0];
+  for (CliqueVar v : clique)
+    if (numScannedEntries(v) > numScannedEntries(skipVar)) skipVar = v;
+
+  // collect indices of cliques that contain the other literals
+  for (CliqueVar v : clique) {
+    if (v == skipVar) continue;
+    scanCliqueLists(v);
+  }
+
+  // the lookups are only cheaper than scanning the clique lists of the skipped
+  // literal if these lists are longer than the number of cliques found
+  if (numScannedEntries(skipVar) <=
+      static_cast<HighsInt>(cliquehitinds.size())) {
+    // scan the clique lists of the skipped literal
+    scanCliqueLists(skipVar);
+  } else {
+    // count the skipped literal by lookups
+    for (HighsInt cliqueid : cliquehitinds) {
+      bool sizeTwo = cliques[cliqueid].size() == 2;
+      bool skipVarHasClq =
+          sizeTwo ? invertedHashListSizeTwo[skipVar.index()].contains(cliqueid)
+                  : invertedHashList[skipVar.index()].contains(cliqueid);
+      if (skipVarHasClq) cliquehits[cliqueid]++;
+    }
+  }
+
+  // collect the size-two cliques on the pairs of literals (after the lookups
+  // above, which only check the cliques found by scanning)
+  if (lookUpPairs) {
+    for (size_t i = 0; i + 1 < clique.size(); i++) {
+      if (invertedHashListSizeTwo[clique[i].index()].empty()) continue;
+      for (size_t j = i + 1; j < clique.size(); j++) {
+        if (invertedHashListSizeTwo[clique[j].index()].empty()) continue;
+        const HighsInt* sizeTwoCliqueId =
+            sizeTwoCliques.find(sortedEdge(clique[i], clique[j]));
+        if (sizeTwoCliqueId == nullptr) continue;
+        // all size-two cliques on this edge are linked
+        for (HighsInt cliqueid = *sizeTwoCliqueId; cliqueid != -1;
+             cliqueid = sizeTwoLinks[cliqueid].next) {
+          assert(cliquehits[cliqueid] == 0);
+          cliquehitinds.push_back(cliqueid);
+          cliquehits[cliqueid] = 2;
+        }
+      }
+    }
   }
 }
 
@@ -371,9 +448,9 @@ static void printClique(
 }
 #endif
 
-void HighsCliqueTable::doAddClique(const CliqueVar* cliquevars,
-                                   HighsInt numcliquevars, bool equality,
-                                   HighsInt origin) {
+HighsInt HighsCliqueTable::doAddClique(const CliqueVar* cliquevars,
+                                       HighsInt numcliquevars, bool equality,
+                                       HighsInt origin, bool newEdges) {
   HighsInt cliqueid;
 
   if (freeslots.empty()) {
@@ -387,6 +464,7 @@ void HighsCliqueTable::doAddClique(const CliqueVar* cliquevars,
 
   cliques[cliqueid].equality = equality;
   cliques[cliqueid].origin = origin;
+  cliques[cliqueid].maximal = false;
 
   decltype(freespaces)::iterator it;
   HighsInt maxEnd;
@@ -457,6 +535,7 @@ void HighsCliqueTable::doAddClique(const CliqueVar* cliquevars,
 
     cliqueentries[k] = v;
     ++numcliquesvar[v.index()];
+    if (numcliquevars == 2) numcliquesvarsizetwo[v.index()]++;
     ++k;
   }
 
@@ -473,7 +552,7 @@ void HighsCliqueTable::doAddClique(const CliqueVar* cliquevars,
           cliques[cliqueid].start = -1;
           cliques[cliqueid].end = -1;
           freeslots.push_back(cliqueid);
-          return;
+          return -1;
         case 1:
           // size 1 clique is redundant, so unlink the single linked entry
           // and mark it as deleted
@@ -481,7 +560,7 @@ void HighsCliqueTable::doAddClique(const CliqueVar* cliquevars,
           cliques[cliqueid].start = -1;
           cliques[cliqueid].end = -1;
           freeslots.push_back(cliqueid);
-          return;
+          return -1;
         case 2:
           // due to substitutions the clique became smaller and is now of size
           // two as a result we need to link it to the size two cliqueset
@@ -505,9 +584,11 @@ void HighsCliqueTable::doAddClique(const CliqueVar* cliquevars,
     }
   }
 
-  HighsInt cliqueLen = cliques[cliqueid].end - cliques[cliqueid].start;
+  HighsInt cliqueLen = cliques[cliqueid].size();
   numEntries += cliqueLen;
   addSizeTwoClique(cliqueid);
+  if (newEdges) markChangedClique(cliqueid);
+  return cliqueid;
 }
 struct ThreadNeighbourhoodQueryData {
   int64_t numQueries;
@@ -561,14 +642,13 @@ bool HighsCliqueTable::findNeighbourhoodByCliques(
   // count the entries of the cliques of v; enumerating them is only cheaper
   // than querying all candidates if there are at most as many as candidates
   const HighsInt numCandidates = end - start;
-  HighsInt numCliqueEntries = 0;
+  // the size-two cliques have two entries each (the count matches the list
+  // since the literal is active)
+  assert(!colDeleted[v.col]);
+  HighsInt numCliqueEntries = 2 * numCliquesSizeTwo(v);
+  if (numCliqueEntries > numCandidates) return false;
   if (invertedHashList[v.index()].for_each([&](HighsInt cliqueid) {
-        numCliqueEntries += cliques[cliqueid].end - cliques[cliqueid].start;
-        return numCliqueEntries > numCandidates;
-      }))
-    return false;
-  if (invertedHashListSizeTwo[v.index()].for_each([&](HighsInt) {
-        numCliqueEntries += 2;
+        numCliqueEntries += cliques[cliqueid].size();
         return numCliqueEntries > numCandidates;
       }))
     return false;
@@ -611,6 +691,12 @@ HighsInt HighsCliqueTable::partitionNeighbourhood(
 HighsInt HighsCliqueTable::partitionNeighbourhood(
     std::vector<HighsInt>& neighbourhoodInds, int64_t& numQueries, CliqueVar v,
     IndexedCliqueVars& vars, HighsInt start, HighsInt end) const {
+  // a deleted literal has no cliques in its lists, so no neighbours
+  if (colDeleted[v.col]) {
+    neighbourhoodInds.clear();
+    return 0;
+  }
+
   // the positions of the candidates are known, so the neighbourhood may be
   // found by enumerating the cliques of v instead of querying all candidates
   if (!findNeighbourhoodByCliques(neighbourhoodInds, numQueries, v, vars, start,
@@ -708,8 +794,16 @@ void HighsCliqueTable::replaceLiteral(const CliqueVar substitutedVar,
   numcliquesvar[replacementVar.index()] +=
       numcliquesvar[substitutedVar.index()];
   numcliquesvar[substitutedVar.index()] = 0;
+  numcliquesvarsizetwo[replacementVar.index()] +=
+      numcliquesvarsizetwo[substitutedVar.index()];
+  numcliquesvarsizetwo[substitutedVar.index()] = 0;
+
+  // the replacement gets edges to all literals of the cliques of the
+  // substituted literal, and these cliques change
+  changedLiterals.flag(replacementVar);
 
   substList.for_each([&](HighsInt cliqueid, HighsInt location) {
+    markChangedClique(cliqueid);
     replaceList.insert(cliqueid, location);
     cliqueentries[location] = replacementVar;
   });
@@ -722,6 +816,7 @@ void HighsCliqueTable::replaceLiteral(const CliqueVar substitutedVar,
       invertedHashListSizeTwo[replacementVar.index()];
 
   substListSizeTwo.for_each([&](HighsInt cliqueid) {
+    markChangedClique(cliqueid);
     HighsInt pos = cliques[cliqueid].start;
     HighsInt otherPos = pos + 1;
 
@@ -744,6 +839,92 @@ void HighsCliqueTable::recordSubstitution(Substitution substitution) {
   replaceLiteral(CliqueVar(substitution.substcol, 1), substitution.replace);
   replaceLiteral(CliqueVar(substitution.substcol, 0),
                  substitution.replace.complement());
+}
+
+HighsInt HighsCliqueTable::findIdenticalClique(const HighsDomain& globaldom,
+                                               const CliqueVar* cliquevars,
+                                               HighsInt numcliquevars) {
+  // the given literals must be active, otherwise the comparison of the number
+  // of active literals below is wrong
+  for (HighsInt i = 0; i != numcliquevars; ++i)
+    assert(!colDeleted[cliquevars[i].col] &&
+           !globaldom.isFixed(cliquevars[i].col));
+
+  if (numcliquevars == 2) {
+    const HighsInt* cliqueid =
+        sizeTwoCliques.find(sortedEdge(cliquevars[0], cliquevars[1]));
+    return cliqueid != nullptr ? *cliqueid : -1;
+  }
+
+  // an identical clique has at least three active literals, so it is in the
+  // list of cliques larger than two of each given literal. the candidates are
+  // the cliques in the shortest of these lists
+  auto numLargeCliques = [&](CliqueVar v) {
+    return numCliques(v) - numCliquesSizeTwo(v);
+  };
+  CliqueVar shortest = cliquevars[0];
+  for (HighsInt i = 1; i != numcliquevars; ++i)
+    if (numLargeCliques(cliquevars[i]) < numLargeCliques(shortest))
+      shortest = cliquevars[i];
+  if (numLargeCliques(shortest) == 0) return -1;
+
+  iscandidate.resize(invertedHashList.size());
+  for (HighsInt i = 0; i != numcliquevars; ++i)
+    iscandidate[cliquevars[i].index()] = true;
+
+  // a candidate is identical if its active literals are the given literals,
+  // i.e. it has as many active literals and contains all given literals
+  HighsInt identical = -1;
+  invertedHashList[shortest.index()].for_each([&](HighsInt cliqueid) {
+    const Clique& clique = cliques[cliqueid];
+    if (clique.numActive() != numcliquevars) return false;
+    HighsInt numMarked = 0;
+    for (HighsInt i = clique.start; i != clique.end; ++i)
+      if (iscandidate[cliqueentries[i].index()]) numMarked++;
+    if (numMarked != numcliquevars) return false;
+    identical = cliqueid;
+    return true;
+  });
+
+  for (HighsInt i = 0; i != numcliquevars; ++i)
+    iscandidate[cliquevars[i].index()] = false;
+
+  return identical;
+}
+
+bool HighsCliqueTable::absorbIntoIdenticalClique(const HighsDomain& globaldom,
+                                                 const CliqueVar* cliquevars,
+                                                 HighsInt numcliquevars,
+                                                 bool equality,
+                                                 HighsInt origin) {
+  const HighsInt identical =
+      findIdenticalClique(globaldom, cliquevars, numcliquevars);
+  if (identical == -1) return false;
+
+  // lambda to check whether an origin is the index of a model row (-1 means
+  // that there is no known row but clique merging still extends the clique,
+  // kHighsIInf that it does not)
+  auto isModelRow = [](HighsInt cliqueOrigin) {
+    return cliqueOrigin != -1 && cliqueOrigin != kHighsIInf;
+  };
+
+  // the identical clique
+  Clique& clique = cliques[identical];
+
+  if (isModelRow(origin)) {
+    // two identical rows: keep both cliques, so that each row can still be
+    // extended or deleted
+    if (isModelRow(clique.origin) && clique.origin != origin) return false;
+    // the existing clique keeps or takes over the row origin, so that clique
+    // merging can still extend it (and lift the row) or delete the row
+    clique.origin = origin;
+  } else if (origin == -1 && clique.origin == kHighsIInf) {
+    // keep the information that clique merging extends the clique
+    clique.origin = -1;
+  }
+  // an equation makes the clique an equality clique
+  clique.equality = clique.equality || equality;
+  return true;
 }
 
 void HighsCliqueTable::addClique(const HighsMipSolver& mipsolver,
@@ -907,7 +1088,18 @@ void HighsCliqueTable::addClique(const HighsMipSolver& mipsolver,
   numcliquevars = unfixedend - cliquevars;
   if (numcliquevars < 2) return;
 
-  doAddClique(cliquevars, numcliquevars, equality, origin);
+  // row cliques are added even without new edges (so that clique merging can
+  // extend or delete their rows); such a clique may be identical to an existing
+  // clique, e.g. a row clique that is extracted again after clique merging
+  // dropped the row origin of the clique because it was redundant. a clique
+  // with a new edge cannot be identical to an existing clique
+  if (!hasNewEdge && absorbIntoIdenticalClique(globaldom, cliquevars,
+                                               numcliquevars, equality, origin))
+    return;
+
+  // the edges of large cliques are not checked, so they may be new
+  doAddClique(cliquevars, numcliquevars, equality, origin,
+              hasNewEdge || numcliquevars > maxNumCliqueVars);
   processInfeasibleVertices(globaldom);
 }
 
@@ -1737,6 +1929,7 @@ void HighsCliqueTable::processInfeasibleVertices(HighsDomain& globaldom) {
 
     vHashListsSizeTwo.for_each([&](HighsInt cliqueid) {
       ++cliques[cliqueid].numZeroFixed;
+      cliques[cliqueid].maximal = false;
       fixLastActiveAndRemove(globaldom, cliqueid);
     });
 
@@ -1746,13 +1939,13 @@ void HighsCliqueTable::processInfeasibleVertices(HighsDomain& globaldom) {
       // assert(cliqueentries[entry.value()].val == 1 - v.val);
 
       cliques[cliqueid].numZeroFixed += 1;
+      // a smaller clique may be extendable again
+      cliques[cliqueid].maximal = false;
       if (cliques[cliqueid].numActive() <= 1) {
         fixLastActiveAndRemove(globaldom, cliqueid);
       } else if (!inPresolveProbing &&
                  cliques[cliqueid].numZeroFixed >=
-                     std::max(HighsInt{10}, (cliques[cliqueid].end -
-                                             cliques[cliqueid].start) >>
-                                                1)) {
+                     std::max(HighsInt{10}, cliques[cliqueid].size() >> 1)) {
         const bool equality = cliques[cliqueid].equality;
         const HighsInt origin = cliques[cliqueid].origin;
         clq.assign(cliqueentries.begin() + cliques[cliqueid].start,
@@ -1775,7 +1968,7 @@ void HighsCliqueTable::processInfeasibleVertices(HighsDomain& globaldom) {
                            }),
             clq.end());
         if (clq.size() > 1) {
-          doAddClique(clq.data(), clq.size(), equality, origin);
+          doAddClique(clq.data(), clq.size(), equality, origin, false);
         } else if (equality) {
           if (clq.empty() ||
               globaldom.isFixedToVal(static_cast<HighsInt>(clq[0].col),
@@ -1934,7 +2127,9 @@ void HighsCliqueTable::separateCliques(const HighsMipSolver& mipsolver,
       HighsInt nremoved = runCliqueSubsumption(globaldom, clique);
 
       if (clique.empty()) continue;
-      if (nremoved != 0) doAddClique(clique.data(), clique.size(), false, -1);
+      // the clique was found in the clique table, so it has no new edges
+      if (nremoved != 0)
+        doAddClique(clique.data(), clique.size(), false, -1, false);
     }
   }
 }
@@ -2136,18 +2331,29 @@ HighsInt HighsCliqueTable::getNumImplications(HighsInt col, bool val) const {
   return numimplics;
 }
 
+bool HighsCliqueTable::isInactive(const HighsDomain& globaldom,
+                                  CliqueVar v) const {
+  // a deleted column is fixed such that the literal is zero. a column that is
+  // fixed during clique merging (e.g. by the implications of another fixing)
+  // may not be deleted yet; its literal is treated as active, which is valid
+  assert(!colDeleted[v.col] || globaldom.isFixedToVal(v.col, 1 - v.val));
+  return colDeleted[v.col];
+}
+
 void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain,
                                         std::vector<CliqueVar>& clique,
-                                        bool equation) {
+                                        bool equation, bool skipExtension) {
   CliqueVar extensionstart;
   HighsInt numcliques = kHighsIInf;
   iscandidate.resize(invertedHashList.size());
   std::vector<HighsInt> neighbourhoodInds;
   neighbourhoodInds.reserve(invertedHashList.size());
 
+  // start the extension from the active literal with the fewest cliques
+  // (inactive literals do not contribute to the clique and are skipped)
   HighsInt initialCliqueSize = clique.size();
   for (HighsInt i = 0; i != initialCliqueSize; ++i) {
-    if (globaldomain.isFixed(clique[i].col)) continue;
+    if (isInactive(globaldomain, clique[i])) continue;
 
     HighsInt thisNumClqs = numCliques(clique[i]);
     if (thisNumClqs < numcliques) {
@@ -2178,20 +2384,26 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain,
     }
   };
 
-  invertedHashList[extensionstart.index()].for_each(
-      [&](HighsInt cliqueid) { addCands(cliqueid); });
+  // no candidates if the clique cannot be extended
+  if (!skipExtension) {
+    invertedHashList[extensionstart.index()].for_each(
+        [&](HighsInt cliqueid) { addCands(cliqueid); });
 
-  invertedHashListSizeTwo[extensionstart.index()].for_each(
-      [&](HighsInt cliqueid) { addCands(cliqueid); });
+    invertedHashListSizeTwo[extensionstart.index()].for_each(
+        [&](HighsInt cliqueid) { addCands(cliqueid); });
+  }
 
   HighsInt sizeWithCandidates = clique.size();
   for (HighsInt i = 0; i != sizeWithCandidates; ++i)
     iscandidate[clique[i].index()] = false;
 
+  // keep the candidates that are adjacent to all active literals of the clique
+  // (the common neighbours)
   for (HighsInt i = 0; i != initialCliqueSize &&
                        initialCliqueSize < static_cast<HighsInt>(clique.size());
        ++i) {
-    if (clique[i] == extensionstart) continue;
+    if (clique[i] == extensionstart || isInactive(globaldomain, clique[i]))
+      continue;
 
     HighsInt newSize =
         initialCliqueSize +
@@ -2201,27 +2413,36 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain,
     clique.erase(clique.begin() + newSize, clique.end());
   }
 
-  if (static_cast<size_t>(initialCliqueSize) < clique.size()) {
-    // todo, shuffle extension vars?
-    randgen.shuffle(clique.data() + initialCliqueSize,
-                    clique.size() - initialCliqueSize);
-    HighsInt i = initialCliqueSize;
-    while (i < static_cast<HighsInt>(clique.size())) {
-      CliqueVar extvar = clique[i];
-      i += 1;
-
-      HighsInt newSize = i + shrinkToNeighbourhood(
-                                 neighbourhoodInds, numNeighbourhoodQueries,
-                                 extvar, clique.data() + i, clique.size() - i);
-      clique.erase(clique.begin() + newSize, clique.end());
-    }
-  }
-
   if (equation) {
+    // setting a common neighbour to one would set all active literals of the
+    // equation to zero (each of them is adjacent to it), which violates the
+    // equation; so all common neighbours are fixed to zero, independently of
+    // each other (they do not need to form a clique)
     for (HighsInt i = initialCliqueSize;
          i < static_cast<HighsInt>(clique.size()); ++i)
       vertexInfeasible(globaldomain, clique[i].col, clique[i].val);
   } else {
+    // the common neighbours need not be adjacent to each other, but the
+    // extended clique must be a clique (two non-adjacent literals could both
+    // be one), so the clique is extended greedily by a maximal clique of
+    // common neighbours
+    if (static_cast<size_t>(initialCliqueSize) < clique.size()) {
+      // todo, shuffle extension vars?
+      randgen.shuffle(clique.data() + initialCliqueSize,
+                      clique.size() - initialCliqueSize);
+      HighsInt i = initialCliqueSize;
+      while (i < static_cast<HighsInt>(clique.size())) {
+        CliqueVar extvar = clique[i];
+        i += 1;
+
+        HighsInt newSize =
+            i + shrinkToNeighbourhood(neighbourhoodInds,
+                                      numNeighbourhoodQueries, extvar,
+                                      clique.data() + i, clique.size() - i);
+        clique.erase(clique.begin() + newSize, clique.end());
+      }
+    }
+
     runCliqueSubsumption(globaldomain, clique);
 
     if (!clique.empty()) {
@@ -2238,10 +2459,18 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain,
 }
 
 void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
+  // the fixings in the domain must have been processed (see cleanupFixed()),
+  // so that no literal is fixed to one and the literals that are fixed to zero
+  // are deleted
   std::vector<CliqueVar> extensionvars;
   iscandidate.resize(invertedHashList.size());
   std::vector<HighsInt> neighbourhoodInds;
   neighbourhoodInds.reserve(invertedHashList.size());
+
+  // the literals that got new edges since the previous call; the literals that
+  // get new edges in this call are recorded for the next call
+  changedLiterals.startMerging();
+  bool stoppedEarly = false;
 
   HighsInt numcliqueslots = static_cast<HighsInt>(cliques.size());
   const HighsInt maxNewEntries = numEntries + globaldomain.numModelNonzeros();
@@ -2253,21 +2482,30 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
       haveNonModelCliquesToMerge = true;
       continue;
     }
-    HighsInt numclqvars = cliques[k].end - cliques[k].start;
+    HighsInt numclqvars = cliques[k].size();
     assert(numclqvars != 0);
     if (numclqvars == 0) continue;
+    // a clique that cannot be extended gets no extension candidates, but it is
+    // still checked for subsumption
+    const bool skipExtension = skipCliqueExtension(k);
 
     CliqueVar* clqvars = &cliqueentries[cliques[k].start];
 
-    CliqueVar extensionstart = clqvars[0];
-    HighsInt numcliques = numCliques(clqvars[0]);
-    for (HighsInt i = 1; i != numclqvars; ++i) {
+    // start the extension from the active literal with the fewest cliques
+    // (inactive literals do not contribute to the clique and are skipped)
+    CliqueVar extensionstart;
+    HighsInt numcliques = kHighsIInf;
+    for (HighsInt i = 0; i != numclqvars; ++i) {
+      if (isInactive(globaldomain, clqvars[i])) continue;
       HighsInt thisNumClqs = numCliques(clqvars[i]);
       if (thisNumClqs < numcliques) {
         numcliques = thisNumClqs;
         extensionstart = clqvars[i];
       }
     }
+    // cliques with fewer than two active literals are removed when the
+    // fixings are processed
+    assert(numcliques != kHighsIInf);
 
     for (HighsInt i = 0; i != numclqvars; ++i)
       iscandidate[clqvars[i].index()] = true;
@@ -2286,18 +2524,24 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
       }
     };
 
-    invertedHashList[extensionstart.index()].for_each(
-        [&](HighsInt cliqueid) { addCands(cliqueid); });
+    // no candidates if the clique cannot be extended
+    if (!skipExtension) {
+      invertedHashList[extensionstart.index()].for_each(
+          [&](HighsInt cliqueid) { addCands(cliqueid); });
 
-    invertedHashListSizeTwo[extensionstart.index()].for_each(
-        [&](HighsInt cliqueid) { addCands(cliqueid); });
+      invertedHashListSizeTwo[extensionstart.index()].for_each(
+          [&](HighsInt cliqueid) { addCands(cliqueid); });
+    }
 
     for (HighsInt i = 0; i != numclqvars; ++i)
       iscandidate[clqvars[i].index()] = false;
     for (CliqueVar v : extensionvars) iscandidate[v.index()] = false;
 
+    // keep the candidates that are adjacent to all active literals of the
+    // clique (the common neighbours)
     for (HighsInt i = 0; i != numclqvars && !extensionvars.empty(); ++i) {
-      if (clqvars[i] == extensionstart) continue;
+      if (clqvars[i] == extensionstart || isInactive(globaldomain, clqvars[i]))
+        continue;
 
       HighsInt newSize = shrinkToNeighbourhood(
           neighbourhoodInds, numNeighbourhoodQueries, clqvars[i],
@@ -2305,29 +2549,39 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
       extensionvars.erase(extensionvars.begin() + newSize, extensionvars.end());
     }
 
-    if (!extensionvars.empty()) {
-      // todo, shuffle extension vars?
-      randgen.shuffle(extensionvars.data(),
-                      static_cast<HighsInt>(extensionvars.size()));
-      HighsInt i = 0;
-      while (i < static_cast<HighsInt>(extensionvars.size())) {
-        CliqueVar extvar = extensionvars[i];
-        i += 1;
-
-        HighsInt newSize =
-            i + shrinkToNeighbourhood(
-                    neighbourhoodInds, numNeighbourhoodQueries, extvar,
-                    extensionvars.data() + i,
-                    static_cast<HighsInt>(extensionvars.size()) - i);
-        extensionvars.erase(extensionvars.begin() + newSize,
-                            extensionvars.end());
-      }
-    }
-
     if (cliques[k].equality) {
+      // setting a common neighbour to one would set all active literals of the
+      // equation to zero (each of them is adjacent to it), which violates the
+      // equation; so all common neighbours are fixed to zero, independently of
+      // each other (they do not need to form a clique), and the clique is
+      // maximal then
       for (CliqueVar v : extensionvars)
         vertexInfeasible(globaldomain, v.col, v.val);
+      cliques[k].maximal = true;
     } else {
+      // the common neighbours need not be adjacent to each other, but the
+      // extended clique must be a clique (two non-adjacent literals could both
+      // be one), so the clique is extended greedily by a maximal clique of
+      // common neighbours
+      if (!extensionvars.empty()) {
+        // todo, shuffle extension vars?
+        randgen.shuffle(extensionvars.data(),
+                        static_cast<HighsInt>(extensionvars.size()));
+        HighsInt i = 0;
+        while (i < static_cast<HighsInt>(extensionvars.size())) {
+          CliqueVar extvar = extensionvars[i];
+          i += 1;
+
+          HighsInt newSize =
+              i + shrinkToNeighbourhood(
+                      neighbourhoodInds, numNeighbourhoodQueries, extvar,
+                      extensionvars.data() + i,
+                      static_cast<HighsInt>(extensionvars.size()) - i);
+          extensionvars.erase(extensionvars.begin() + newSize,
+                              extensionvars.end());
+        }
+      }
+
       HighsInt originrow = cliques[k].origin;
       cliques[k].origin = kHighsIInf;
 
@@ -2362,10 +2616,13 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
                            }),
             extensionvars.end());
 
-        if (extensionvars.size() > 1)
-          doAddClique(extensionvars.data(),
-                      static_cast<HighsInt>(extensionvars.size()), false,
-                      originrow);
+        if (extensionvars.size() > 1) {
+          // the clique only gets new edges if it was extended
+          const HighsInt cliqueid = doAddClique(
+              extensionvars.data(), static_cast<HighsInt>(extensionvars.size()),
+              false, originrow, numExtensions > 0);
+          if (cliqueid != -1) cliques[cliqueid].maximal = true;
+        }
       } else {
         // the extended clique is redundant, check if the row can be removed
         if (dominatingOrigin != kHighsIInf)
@@ -2384,7 +2641,10 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
     extensionvars.clear();
     processInfeasibleVertices(globaldomain);
 
-    if (numEntries >= maxNewEntries) break;
+    if (numEntries >= maxNewEntries) {
+      stoppedEarly = true;
+      break;
+    }
     // printf("nonzeroDelta: %d, maxNonzeroDelta: %d\n", nonzeroDelta,
     // maxNonzeroDelta);
   }
@@ -2393,6 +2653,9 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
     for (HighsInt k = 0; k != numcliqueslots; ++k) {
       if (cliques[k].start == -1) continue;
       if (cliques[k].origin != -1) continue;
+      // a clique that cannot be extended gets no extension candidates, but it
+      // is still checked for subsumption
+      const bool skipExtension = skipCliqueExtension(k);
       // if (cliques[k].end - cliques[k].start <= 1000) continue;
 
       // printf("numEntries before: %d\n", numEntries);
@@ -2400,14 +2663,19 @@ void HighsCliqueTable::runCliqueMerging(HighsDomain& globaldomain) {
       extensionvars.insert(extensionvars.end(),
                            cliqueentries.begin() + cliques[k].start,
                            cliqueentries.begin() + cliques[k].end);
+      const size_t numclqvars = extensionvars.size();
       removeClique(k);
-      runCliqueMerging(globaldomain, extensionvars);
+      runCliqueMerging(globaldomain, extensionvars, false, skipExtension);
 
+      // the clique only gets new edges if it was extended
       if (extensionvars.size() > 1)
         doAddClique(extensionvars.data(),
-                    static_cast<HighsInt>(extensionvars.size()));
+                    static_cast<HighsInt>(extensionvars.size()), false,
+                    kHighsIInf, extensionvars.size() > numclqvars);
     }
   }
+
+  changedLiterals.finishMerging(stoppedEarly);
 }
 
 void HighsCliqueTable::rebuild(
@@ -2421,6 +2689,7 @@ void HighsCliqueTable::rebuild(
   for (size_t i = 0; i != cliques.size(); ++i) {
     if (cliques[i].start == -1) continue;
     const HighsInt numActive = cliques[i].numActive();
+    const HighsInt numClqVars = cliques[i].size();
 
     for (HighsInt k = cliques[i].start; k != cliques[i].end; ++k) {
       HighsInt col = orig2reducedcol[cliqueentries[k].col];
@@ -2443,10 +2712,18 @@ void HighsCliqueTable::rebuild(
     if (numvars <= 1) continue;
 
     HighsInt origin = cliques[i].origin != kHighsIInf ? -1 : kHighsIInf;
-    newCliqueTable.doAddClique(&cliqueentries[cliques[i].start], numvars,
-                               numvars == numActive && cliques[i].equality,
-                               origin);
+    const HighsInt cliqueid = newCliqueTable.doAddClique(
+        &cliqueentries[cliques[i].start], numvars,
+        numvars == numActive && cliques[i].equality, origin, false);
+    // a clique that was not shortened stays maximal
+    if (cliqueid != -1)
+      newCliqueTable.cliques[cliqueid].maximal =
+          cliques[i].maximal && numvars == numClqVars;
   }
+
+  // keep the literals that got new edges
+  changedLiterals.reindex(orig2reducedcol, ncols);
+  newCliqueTable.changedLiterals = std::move(changedLiterals);
 
   newCliqueTable.setAllowParallel(allowParallel);
   *this = std::move(newCliqueTable);
@@ -2481,7 +2758,7 @@ void HighsCliqueTable::buildFrom(const HighsLp* origModel,
     HighsInt origin = init.cliques[i].origin != kHighsIInf ? -1 : kHighsIInf;
     newCliqueTable.doAddClique(clqBuffer.data(),
                                static_cast<HighsInt>(clqBuffer.size()), false,
-                               origin);
+                               origin, false);
   }
 
   newCliqueTable.colsubstituted = init.colsubstituted;

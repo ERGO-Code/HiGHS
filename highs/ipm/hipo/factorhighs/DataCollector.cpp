@@ -1,325 +1,215 @@
 #include "DataCollector.h"
 
+#include <cassert>
+#include <chrono>
+
 #include "FactorHighsSettings.h"
 #include "ipm/hipo/auxiliary/Logger.h"
+#include "parallel/HighsParallel.h"
 
 namespace hipo {
 
-// Functions to manage DataCollector
-
-DataCollector::DataCollector() {
-  times_.resize(kTimeSize);
-  blas_calls_.resize(kTimeBlasEnd - kTimeBlasStart + 1);
-}
-void DataCollector::append() {
-  // add an empty IterData object to the record
-  iter_data_record_.push_back(IterData());
-}
-IterData& DataCollector::back() {
-  // access most recent record of data
-  if (iter_data_record_.empty()) append();
-  return iter_data_record_.back();
+void DataCollector::init() {
+#if HIPO_TIMING_LEVEL > 0
+  // Without a task executor, everything runs on the calling thread.
+  HighsSplitDeque* deque = HighsTaskExecutor::getThisWorkerDeque();
+  const Int threads = deque ? deque->getNumWorkers() : 1;
+  if ((Int)slots_.size() < threads) slots_.resize(threads);
+#endif
 }
 
-//
-// Data-collecting functions
-//
+DataCollector::Slot& DataCollector::thisSlot() {
+  HighsSplitDeque* deque = HighsTaskExecutor::getThisWorkerDeque();
+  const Int thread = deque ? deque->getOwnerId() : 0;
+  assert(thread < (Int)slots_.size());
+  return slots_[thread];
+}
 
 void DataCollector::sumTime(TimeItems i, double t) {
 #if HIPO_TIMING_LEVEL > 0
-  // Keep track of times and blas calls.
-  std::lock_guard<std::mutex> lock(mutex_);
-  times_[i] += t;
+  Slot& slot = thisSlot();
+  slot.times[i] += t;
 #if HIPO_TIMING_LEVEL >= 3
   if (i >= kTimeBlasStart && i <= kTimeBlasEnd)
-    ++blas_calls_[i - kTimeBlasStart];
+    ++slot.blas_calls[i - kTimeBlasStart];
 #endif
-#endif
-}
-void DataCollector::setExtremeEntries(double minD, double maxD, double minoffD,
-                                      double maxoffD) {
-#ifdef HIPO_COLLECT_EXPENSIVE_DATA
-  // Store max and min entries of D and L.
-  std::lock_guard<std::mutex> lock(mutex_);
-  back().minD = std::min(back().minD, minD);
-  back().maxD = std::max(back().maxD, maxD);
-  back().minL = std::min(back().minL, minoffD);
-  back().maxL = std::max(back().maxL, maxoffD);
-#endif
-}
-void DataCollector::countRegPiv() {
-#ifdef HIPO_COLLECT_EXPENSIVE_DATA
-  // Increase the number of dynamically regularised pivots.
-  std::lock_guard<std::mutex> lock(mutex_);
-  ++back().n_reg_piv;
-#endif
-}
-void DataCollector::countSwap() {
-#ifdef HIPO_COLLECT_EXPENSIVE_DATA
-  std::lock_guard<std::mutex> lock(mutex_);
-  ++back().n_swap;
-#endif
-}
-void DataCollector::count2x2() {
-#ifdef HIPO_COLLECT_EXPENSIVE_DATA
-  std::lock_guard<std::mutex> lock(mutex_);
-  ++back().n_2x2;
-#endif
-}
-void DataCollector::setWrongSign(double p) {
-#ifdef HIPO_COLLECT_EXPENSIVE_DATA
-  std::lock_guard<std::mutex> lock(mutex_);
-  ++back().n_wrong_sign;
-  back().max_wrong_sign = std::max(back().max_wrong_sign, std::abs(p));
-#endif
-}
-void DataCollector::setMaxReg(double new_reg) {
-#ifdef HIPO_COLLECT_EXPENSIVE_DATA
-  // Keep track of maximum regularisation used.
-  std::lock_guard<std::mutex> lock(mutex_);
-  back().max_reg = std::max(back().max_reg, new_reg);
 #endif
 }
 
-void DataCollector::setNorms(double norm1, double maxdiag) {
-#ifdef HIPO_COLLECT_EXPENSIVE_DATA
-  std::lock_guard<std::mutex> lock(mutex_);
-  back().M_norm1 = norm1;
-  back().M_maxdiag = maxdiag;
+#if HIPO_TIMING_LEVEL >= 2
+static double secondsNow() {
+  return std::chrono::duration<double>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+#endif
+
+void DataCollector::beginScope(TimeItems i) {
+#if HIPO_TIMING_LEVEL >= 2
+  Slot& slot = thisSlot();
+  const double t = secondsNow();
+  if (slot.depth > 0 && slot.depth <= kMaxScopes)
+    slot.times[slot.scopes[slot.depth - 1]] += t - slot.last;
+  slot.last = t;
+  assert(slot.depth < kMaxScopes);
+  if (slot.depth < kMaxScopes) slot.scopes[slot.depth] = i;
+  ++slot.depth;
+#else
+  (void)i;
 #endif
 }
 
-//
-// Printing
-//
+void DataCollector::endScope() {
+#if HIPO_TIMING_LEVEL >= 2
+  Slot& slot = thisSlot();
+  const double t = secondsNow();
+  assert(slot.depth > 0);
+  if (slot.depth <= kMaxScopes)
+    slot.times[slot.scopes[slot.depth - 1]] += t - slot.last;
+  slot.last = t;
+  --slot.depth;
+#endif
+}
 
 void DataCollector::printTimes(const Logger& logger) const {
 #if HIPO_TIMING_LEVEL >= 1
 
+  std::vector<double> times(kTimeSize, 0.0);
+  std::vector<Int> blas_calls(kBlasItems, 0);
+  for (const Slot& slot : slots_) {
+    for (Int i = 0; i < kTimeSize; ++i) times[i] += slot.times[i];
+    for (Int i = 0; i < kBlasItems; ++i) blas_calls[i] += slot.blas_calls[i];
+  }
+
   std::stringstream log_stream;
 
   log_stream << "----------------------------------------------------\n";
-  log_stream << "Analyse time            \t" << fix(times_[kTimeAnalyse], 8, 4)
+  log_stream << "Analyse time            \t" << fix(times[kTimeAnalyse], 8, 4)
              << '\n';
 
 #if HIPO_TIMING_LEVEL >= 2
 
   log_stream << "\tTree:                   "
-             << fix(times_[kTimeAnalyseTree], 8, 4) << " ("
-             << fix(times_[kTimeAnalyseTree] / times_[kTimeAnalyse] * 100, 4, 1)
+             << fix(times[kTimeAnalyseTree], 8, 4) << " ("
+             << fix(times[kTimeAnalyseTree] / times[kTimeAnalyse] * 100, 4, 1)
              << "%)\n";
   log_stream << "\tCounts:                 "
-             << fix(times_[kTimeAnalyseCount], 8, 4) << " ("
-             << fix(times_[kTimeAnalyseCount] / times_[kTimeAnalyse] * 100, 4,
-                    1)
+             << fix(times[kTimeAnalyseCount], 8, 4) << " ("
+             << fix(times[kTimeAnalyseCount] / times[kTimeAnalyse] * 100, 4, 1)
              << "%)\n";
-  log_stream << "\tSupernodes:             "
-             << fix(times_[kTimeAnalyseSn], 8, 4) << " ("
-             << fix(times_[kTimeAnalyseSn] / times_[kTimeAnalyse] * 100, 4, 1)
+  log_stream << "\tSupernodes:             " << fix(times[kTimeAnalyseSn], 8, 4)
+             << " ("
+             << fix(times[kTimeAnalyseSn] / times[kTimeAnalyse] * 100, 4, 1)
              << "%)\n";
   log_stream << "\tReorder:                "
-             << fix(times_[kTimeAnalyseReorder], 8, 4) << " ("
-             << fix(times_[kTimeAnalyseReorder] / times_[kTimeAnalyse] * 100, 4,
+             << fix(times[kTimeAnalyseReorder], 8, 4) << " ("
+             << fix(times[kTimeAnalyseReorder] / times[kTimeAnalyse] * 100, 4,
                     1)
              << "%)\n";
   log_stream << "\tSn sparsity pattern:    "
-             << fix(times_[kTimeAnalysePattern], 8, 4) << " ("
-             << fix(times_[kTimeAnalysePattern] / times_[kTimeAnalyse] * 100, 4,
+             << fix(times[kTimeAnalysePattern], 8, 4) << " ("
+             << fix(times[kTimeAnalysePattern] / times[kTimeAnalyse] * 100, 4,
                     1)
              << "%)\n";
   log_stream << "\tRelative indices:       "
-             << fix(times_[kTimeAnalyseRelInd], 8, 4) << " ("
-             << fix(times_[kTimeAnalyseRelInd] / times_[kTimeAnalyse] * 100, 4,
-                    1)
+             << fix(times[kTimeAnalyseRelInd], 8, 4) << " ("
+             << fix(times[kTimeAnalyseRelInd] / times[kTimeAnalyse] * 100, 4, 1)
              << "%)\n";
 #endif
 
   log_stream << "----------------------------------------------------\n";
-  log_stream << "Factorise time          \t"
-             << fix(times_[kTimeFactorise], 8, 4) << "\n";
+  log_stream << "Factorise time          \t" << fix(times[kTimeFactorise], 8, 4)
+             << "\n";
 
 #if HIPO_TIMING_LEVEL >= 2
-  log_stream << "\tPrepare fact:           "
-             << fix(times_[kTimeFactorisePrepare], 8, 4) << " ("
-             << fix(times_[kTimeFactorisePrepare] / times_[kTimeFactorise] *
-                        100,
-                    4, 1)
-             << "%)\n";
-  log_stream << "\tAssemble original:      "
-             << fix(times_[kTimeFactoriseAssembleOriginal], 8, 4) << " ("
-             << fix(times_[kTimeFactoriseAssembleOriginal] /
-                        times_[kTimeFactorise] * 100,
-                    4, 1)
-             << "%)\n";
-  log_stream << "\tAssemble children in F: "
-             << fix(times_[kTimeFactoriseAssembleChildrenFrontal], 8, 4) << " ("
-             << fix(times_[kTimeFactoriseAssembleChildrenFrontal] /
-                        times_[kTimeFactorise] * 100,
-                    4, 1)
-             << "%)\n";
-  log_stream << "\tAssemble children in C: "
-             << fix(times_[kTimeFactoriseAssembleChildrenClique], 8, 4) << " ("
-             << fix(times_[kTimeFactoriseAssembleChildrenClique] /
-                        times_[kTimeFactorise] * 100,
-                    4, 1)
-             << "%)\n";
-  log_stream << "\tDense factorisation:    "
-             << fix(times_[kTimeFactoriseDenseFact], 8, 4) << " ("
-             << fix(times_[kTimeFactoriseDenseFact] / times_[kTimeFactorise] *
-                        100,
-                    4, 1)
-             << "%)\n";
-
-  log_stream << "\tTerminate:              "
-             << fix(times_[kTimeFactoriseTerminate], 8, 4) << " ("
-             << fix(times_[kTimeFactoriseTerminate] / times_[kTimeFactorise] *
-                        100,
-                    4, 1)
-             << "%)\n";
-
-  log_stream << "\t\tmain:           " << fix(times_[kTimeDenseFact_main], 8, 4)
-             << "\n";
-  log_stream << "\t\tSchur:          "
-             << fix(times_[kTimeDenseFact_schur], 8, 4) << "\n";
-  log_stream << "\t\tkernel:         "
-             << fix(times_[kTimeDenseFact_kernel], 8, 4) << "\n";
-  log_stream << "\t\tconvert:        "
-             << fix(times_[kTimeDenseFact_convert], 8, 4) << "\n";
-  log_stream << "\t\tpivoting:       "
-             << fix(times_[kTimeDenseFact_pivoting], 8, 4) << "\n";
+  {
+    // thread time by category, as a share of threads x wall time; the time of
+    // the threads in no category is idle
+    struct Line {
+      TimeItems item;
+      const char* name;
+    };
+    const Line lines[] = {
+        {kTimeFactorisePrepare, "Prepare"},
+        {kTimeFactoriseAssembleOriginal, "Assemble original"},
+        {kTimeFactoriseAssembleChildrenFrontal, "Assemble children in F"},
+        {kTimeFactoriseAssembleChildrenClique, "Assemble children in C"},
+        {kTimeFactoriseDiagonal, "Diagonal blocks"},
+        {kTimeFactoriseRowSolve, "Solve rows"},
+        {kTimeFactoriseUpdateFrontal, "Update frontal"},
+        {kTimeFactoriseUpdateSchur, "Update Schur"},
+        {kTimeFactoriseOther, "Other work"},
+        {kTimeFactoriseWaitTree, "Wait for tree tasks"},
+        {kTimeFactoriseWaitNode, "Wait for front tasks"},
+    };
+    const double threads = slots_.size();
+    const double total = threads * times[kTimeFactorise];
+    log_stream << "\tThreads " << integer(slots_.size(), 0) << ", thread time "
+               << fix(total, 0, 4) << '\n';
+    double counted = 0.0;
+    for (const Line& line : lines) {
+      counted += times[line.item];
+      log_stream << "\t" << textline(line.name) << fix(times[line.item], 8, 4)
+                 << " (" << fix(times[line.item] / total * 100, 4, 1) << "%)\n";
+    }
+    log_stream << "\t" << textline("Idle") << fix(total - counted, 8, 4) << " ("
+               << fix((total - counted) / total * 100, 4, 1) << "%)\n";
+  }
 #endif
 
   log_stream << "----------------------------------------------------\n";
-  log_stream << "Solve time              \t" << fix(times_[kTimeSolve], 8, 4)
+  log_stream << "Solve time              \t" << fix(times[kTimeSolve], 8, 4)
              << "\n";
 
 #if HIPO_TIMING_LEVEL >= 2
   log_stream << "\tPrepare solve:          "
-             << fix(times_[kTimeSolvePrepare], 8, 4) << " ("
-             << fix(times_[kTimeSolvePrepare] / times_[kTimeSolve] * 100, 4, 1)
+             << fix(times[kTimeSolvePrepare], 8, 4) << " ("
+             << fix(times[kTimeSolvePrepare] / times[kTimeSolve] * 100, 4, 1)
              << "%)\n";
   log_stream << "\tSolve:                  "
-             << fix(times_[kTimeSolveSolve], 8, 4) << " ("
-             << fix(times_[kTimeSolveSolve] / times_[kTimeSolve] * 100, 4, 1)
+             << fix(times[kTimeSolveSolve], 8, 4) << " ("
+             << fix(times[kTimeSolveSolve] / times[kTimeSolve] * 100, 4, 1)
              << "%)\n";
   log_stream << "\t\tdense:          "
-             << fix(times_[kTimeSolveSolve_dense], 8, 4) << "\n";
+             << fix(times[kTimeSolveSolve_dense], 8, 4) << "\n";
   log_stream << "\t\tsparse:         "
-             << fix(times_[kTimeSolveSolve_sparse], 8, 4) << "\n";
-  log_stream << "\t\tswap:           "
-             << fix(times_[kTimeSolveSolve_swap], 8, 4) << "\n";
+             << fix(times[kTimeSolveSolve_sparse], 8, 4) << "\n";
+  log_stream << "\t\tswap:           " << fix(times[kTimeSolveSolve_swap], 8, 4)
+             << "\n";
 #endif
   log_stream << "----------------------------------------------------\n";
 
 #if HIPO_TIMING_LEVEL >= 3
 
-  double total_blas_time =
-      times_[kTimeBlas_copy] + times_[kTimeBlas_axpy] + times_[kTimeBlas_scal] +
-      times_[kTimeBlas_swap] + times_[kTimeBlas_gemv] + times_[kTimeBlas_trsv] +
-      times_[kTimeBlas_tpsv] + times_[kTimeBlas_ger] + times_[kTimeBlas_trsm] +
-      times_[kTimeBlas_syrk] + times_[kTimeBlas_gemm];
+  double total_blas_time = times[kTimeBlas_gemv] + times[kTimeBlas_trsv] +
+                           times[kTimeBlas_trsm] + times[kTimeBlas_gemm];
 
   log_stream << "BLAS time               \t" << fix(total_blas_time, 8, 4)
              << '\n';
-  log_stream << "\tcopy:           \t" << fix(times_[kTimeBlas_copy], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_copy] / total_blas_time * 100, 4, 1)
+  log_stream << "\tgemv:           \t" << fix(times[kTimeBlas_gemv], 8, 4)
+             << " (" << fix(times[kTimeBlas_gemv] / total_blas_time * 100, 4, 1)
              << "%) in "
-             << integer(blas_calls_[kTimeBlas_copy - kTimeBlasStart], 10)
+             << integer(blas_calls[kTimeBlas_gemv - kTimeBlasStart], 10)
              << " calls\n";
-  log_stream << "\taxpy:           \t" << fix(times_[kTimeBlas_axpy], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_axpy] / total_blas_time * 100, 4, 1)
+  log_stream << "\ttrsv:           \t" << fix(times[kTimeBlas_trsv], 8, 4)
+             << " (" << fix(times[kTimeBlas_trsv] / total_blas_time * 100, 4, 1)
              << "%) in "
-             << integer(blas_calls_[kTimeBlas_axpy - kTimeBlasStart], 10)
+             << integer(blas_calls[kTimeBlas_trsv - kTimeBlasStart], 10)
              << " calls\n";
-  log_stream << "\tscal:           \t" << fix(times_[kTimeBlas_scal], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_scal] / total_blas_time * 100, 4, 1)
+  log_stream << "\ttrsm:           \t" << fix(times[kTimeBlas_trsm], 8, 4)
+             << " (" << fix(times[kTimeBlas_trsm] / total_blas_time * 100, 4, 1)
              << "%) in "
-             << integer(blas_calls_[kTimeBlas_scal - kTimeBlasStart], 10)
+             << integer(blas_calls[kTimeBlas_trsm - kTimeBlasStart], 10)
              << " calls\n";
-  log_stream << "\tswap:           \t" << fix(times_[kTimeBlas_swap], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_swap] / total_blas_time * 100, 4, 1)
+  log_stream << "\tgemm:           \t" << fix(times[kTimeBlas_gemm], 8, 4)
+             << " (" << fix(times[kTimeBlas_gemm] / total_blas_time * 100, 4, 1)
              << "%) in "
-             << integer(blas_calls_[kTimeBlas_swap - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\tgemv:           \t" << fix(times_[kTimeBlas_gemv], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_gemv] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls_[kTimeBlas_gemv - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\ttrsv:           \t" << fix(times_[kTimeBlas_trsv], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_trsv] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls_[kTimeBlas_trsv - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\ttpsv:           \t" << fix(times_[kTimeBlas_tpsv], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_tpsv] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls_[kTimeBlas_tpsv - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\tger:            \t" << fix(times_[kTimeBlas_ger], 8, 4)
-             << " (" << fix(times_[kTimeBlas_ger] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls_[kTimeBlas_ger - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\ttrsm:           \t" << fix(times_[kTimeBlas_trsm], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_trsm] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls_[kTimeBlas_trsm - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\tsyrk:           \t" << fix(times_[kTimeBlas_syrk], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_syrk] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls_[kTimeBlas_syrk - kTimeBlasStart], 10)
-             << " calls\n";
-  log_stream << "\tgemm:           \t" << fix(times_[kTimeBlas_gemm], 8, 4)
-             << " ("
-             << fix(times_[kTimeBlas_gemm] / total_blas_time * 100, 4, 1)
-             << "%) in "
-             << integer(blas_calls_[kTimeBlas_gemm - kTimeBlasStart], 10)
+             << integer(blas_calls[kTimeBlas_gemm - kTimeBlasStart], 10)
              << " calls\n";
   log_stream << "----------------------------------------------------\n";
 #endif
 
-  logger.print(log_stream.str().c_str());
-#endif
-}
-
-void DataCollector::printIter(const Logger& logger) const {
-#ifdef HIPO_COLLECT_EXPENSIVE_DATA
-
-  std::stringstream log_stream;
-
-  log_stream << "\niter |   min D     max D     min L     max L  |"
-                "    reg   swap    2x2    ws | "
-                " max_reg   max_ws    norm1     maxdiag|\n";
-
-  for (Int i = 0; i < iter_data_record_.size(); ++i) {
-    const IterData& iter = iter_data_record_[i];
-
-    log_stream << integer(i, 3) << "  |";
-    log_stream << sci(iter.minD, 9, 1) << " ";
-    log_stream << sci(iter.maxD, 9, 1) << " ";
-    log_stream << sci(iter.minL, 9, 1) << " ";
-    log_stream << sci(iter.maxL, 9, 1) << " |";
-    log_stream << integer(iter.n_reg_piv, 6) << " ";
-    log_stream << integer(iter.n_swap, 6) << " ";
-    log_stream << integer(iter.n_2x2, 6) << " ";
-    log_stream << integer(iter.n_wrong_sign, 6) << " |";
-    log_stream << sci(iter.max_reg, 9, 1) << " ";
-    log_stream << sci(iter.max_wrong_sign, 9, 1) << " ";
-    log_stream << sci(iter.M_norm1, 9, 1) << " ";
-    log_stream << sci(iter.M_maxdiag, 9, 1) << "|\n";
-  }
-  logger.print(log_stream.str().c_str());
+  logger.print("%s", log_stream.str().c_str());
 #endif
 }
 

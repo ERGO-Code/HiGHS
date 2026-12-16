@@ -325,7 +325,7 @@ TEST_CASE("MIP-maximize", "[highs_test_mip_solver]") {
 
 TEST_CASE("MIP-unbounded", "[highs_test_mip_solver]") {
   Highs highs;
-  if (!dev_run) highs.setOptionValue("output_flag", false);
+  highs.setOptionValue("output_flag", dev_run);
   HighsLp lp;
   HighsStatus return_status;
   HighsModelStatus model_status;
@@ -336,6 +336,14 @@ TEST_CASE("MIP-unbounded", "[highs_test_mip_solver]") {
   lp.col_lower_ = {0};
   lp.col_upper_ = {inf};
   lp.integrality_ = {HighsVarType::kInteger};
+  // Add trivially feasible a row so that MIP is not solved as
+  // unconstrained, hence the presolve on/off difference is exposed
+  lp.num_row_ = 1;
+  lp.row_lower_ = {-1};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.start_ = {0, 1};
+  lp.a_matrix_.index_ = {0};
+  lp.a_matrix_.value_ = {1};
 
   bool use_presolve = false;
   HighsModelStatus require_model_status;
@@ -716,6 +724,16 @@ TEST_CASE("IP-infeasible-unbounded", "[highs_test_mip_solver]") {
   lp.num_row_ = 0;
   lp.col_cost_ = {-1, 0};
   lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+  // Add a trivially feasible row so that MIP is not solved as
+  // unconstrained, hence the
+  // presolve on/off difference is exposed
+  lp.num_row_ = 1;
+  lp.row_lower_ = {0};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.start_ = {0, 1, 2};
+  lp.a_matrix_.index_ = {0, 0};
+  lp.a_matrix_.value_ = {1, 1};
+
   highs.setOptionValue("presolve", kHighsOffString);
   for (HighsInt k = 0; k < 2; k++) {
     for (HighsInt l = 0; l < 2; l++) {
@@ -1798,6 +1816,258 @@ TEST_CASE("MIP-clique-table-duplicate-size-two-cliques",
   }
 }
 
+TEST_CASE("MIP-clique-table-identical-row-clique", "[highs_test_mip_solver]") {
+  // a row clique that is identical to an existing clique is not added again;
+  // the existing clique takes over the row origin unless it stems from another
+  // row, and an equation makes it an equality clique
+  const HighsInt ncols = 3;
+  HighsLp lp;
+  lp.num_col_ = ncols;
+  lp.num_row_ = 0;
+  lp.col_cost_.assign(ncols, 0.0);
+  lp.col_lower_.assign(ncols, 0.0);
+  lp.col_upper_.assign(ncols, 1.0);
+  lp.integrality_.assign(ncols, HighsVarType::kInteger);
+  lp.a_matrix_.start_.assign(ncols + 1, 0);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+
+  // x0 + x1 + x2 <= 1
+  const HighsCliqueTable::CliqueVar clique[] = {{0, 1}, {1, 1}, {2, 1}};
+  const HighsInt row = 0;
+
+  // creates a mip solver whose clique table contains the clique with the given
+  // origin, then adds the row clique (equation or inequality) of the given row
+  auto addRowCliqueToTable = [&](HighsMipSolver& mipsolver,
+                                 HighsInt existingOrigin, bool equality) {
+    mipsolver.mipdata_ =
+        std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+    mipsolver.mipdata_->feastol = 1e-6;
+    mipsolver.mipdata_->setupDomainPropagation();
+    HighsCliqueTable& cliquetable = mipsolver.mipdata_->cliquetable;
+    cliquetable.doAddClique(clique, ncols, false, existingOrigin);
+    // addClique may change the literals, so pass a copy
+    HighsCliqueTable::CliqueVar rowClique[] = {clique[0], clique[1], clique[2]};
+    cliquetable.addClique(mipsolver, rowClique, ncols, equality, row);
+    return cliquetable.numCliques();
+  };
+
+  // the existing clique does not stem from a row: it takes over the origin,
+  // which is recorded as a deleted row when the clique is removed
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    REQUIRE(addRowCliqueToTable(mipsolver, kHighsIInf, false) == 1);
+    HighsCliqueTable& cliquetable = mipsolver.mipdata_->cliquetable;
+    cliquetable.removeClique(0);
+    REQUIRE(cliquetable.getDeletedRows().size() == 1);
+    REQUIRE(cliquetable.getDeletedRows()[0] == row);
+  }
+
+  // the existing clique stems from a model row whose index is unknown, or from
+  // the same row: the clique is not added again
+  for (const HighsInt existingOrigin : {HighsInt{-1}, row}) {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    REQUIRE(addRowCliqueToTable(mipsolver, existingOrigin, false) == 1);
+  }
+
+  // the existing clique stems from another row: both cliques are kept
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    REQUIRE(addRowCliqueToTable(mipsolver, row + 1, false) == 2);
+  }
+
+  // an equation makes the existing clique an equality clique: fixing all but
+  // one variable to zero fixes the last one to one
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    REQUIRE(addRowCliqueToTable(mipsolver, kHighsIInf, true) == 1);
+    HighsCliqueTable& cliquetable = mipsolver.mipdata_->cliquetable;
+    HighsDomain& domain = mipsolver.mipdata_->getDomain();
+    for (HighsInt i = 0; i < ncols - 1; i++) {
+      domain.fixCol(i, 0.0);
+      cliquetable.vertexInfeasible(domain, i, 1);
+    }
+    REQUIRE(domain.isFixed(ncols - 1));
+    REQUIRE(domain.col_lower_[ncols - 1] == 1.0);
+  }
+
+  highs.resetThreadScheduler(true);
+}
+
+TEST_CASE("MIP-clique-merging-equation-neighbours", "[highs_test_mip_solver]") {
+  // clique merging fixes all common neighbours of an equation to zero, even if
+  // they are not adjacent to each other, and it ignores members that are
+  // fixed to zero
+  const HighsInt ncols = 5;
+  HighsLp lp;
+  lp.num_col_ = ncols;
+  lp.num_row_ = 0;
+  lp.col_cost_.assign(ncols, 0.0);
+  lp.col_lower_.assign(ncols, 0.0);
+  lp.col_upper_.assign(ncols, 1.0);
+  lp.integrality_.assign(ncols, HighsVarType::kInteger);
+  lp.a_matrix_.start_.assign(ncols + 1, 0);
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+
+  // x3 and x4 are adjacent to x0 and x1, but not to each other
+  const HighsCliqueTable::CliqueVar edges[][2] = {
+      {{3, 1}, {0, 1}}, {{3, 1}, {1, 1}}, {{4, 1}, {0, 1}}, {{4, 1}, {1, 1}}};
+
+  // creates a mip solver whose clique table contains the edges and the
+  // equation over the first numEquationVars columns, then runs clique merging
+  // after fixing the given columns to zero
+  auto runMerging = [&](HighsMipSolver& mipsolver, HighsInt numEquationVars,
+                        const std::vector<HighsInt>& zeroCols) {
+    mipsolver.mipdata_ =
+        std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+    mipsolver.mipdata_->feastol = 1e-6;
+    mipsolver.mipdata_->setupDomainPropagation();
+    HighsCliqueTable& cliquetable = mipsolver.mipdata_->cliquetable;
+    HighsDomain& domain = mipsolver.mipdata_->getDomain();
+    for (const auto& edge : edges) cliquetable.doAddClique(edge, 2);
+    const HighsCliqueTable::CliqueVar equation[] = {{0, 1}, {1, 1}, {2, 1}};
+    cliquetable.doAddClique(equation, numEquationVars, true, 0);
+    for (HighsInt col : zeroCols) {
+      domain.fixCol(col, 0.0);
+      cliquetable.vertexInfeasible(domain, col, 1);
+    }
+    cliquetable.runCliqueMerging(domain);
+    return std::make_pair(domain.isFixedToVal(3, 0), domain.isFixedToVal(4, 0));
+  };
+
+  // x0 + x1 = 1: both common neighbours are fixed to zero
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    const auto fixed = runMerging(mipsolver, 2, {});
+    REQUIRE(fixed.first);
+    REQUIRE(fixed.second);
+  }
+
+  // x0 + x1 + x2 = 1 with x2 fixed to zero: x2 is ignored, so both common
+  // neighbours of x0 and x1 are fixed to zero
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    const auto fixed = runMerging(mipsolver, 3, {2});
+    REQUIRE(fixed.first);
+    REQUIRE(fixed.second);
+  }
+
+  highs.resetThreadScheduler(true);
+}
+
+TEST_CASE("MIP-clique-merging-skipped-clique-subsumption",
+          "[highs_test_mip_solver]") {
+  // clique merging skips the extension of a clique that cannot be extended,
+  // but it still removes the cliques that the clique contains; such cliques
+  // can arise without new edges, e.g. by fixings
+  const HighsInt ncols = 4;
+  HighsLp lp;
+  lp.num_col_ = ncols;
+  lp.col_cost_.assign(ncols, 0.0);
+  lp.col_lower_.assign(ncols, 0.0);
+  lp.col_upper_.assign(ncols, 1.0);
+  lp.integrality_.assign(ncols, HighsVarType::kInteger);
+  // a redundant row x0 + x1 + x2 + x3 <= 4, since clique merging stops once
+  // the number of clique entries grew by the number of model nonzeros (it
+  // would stop after the first clique without model nonzeros)
+  lp.num_row_ = 1;
+  lp.row_lower_ = {-kHighsInf};
+  lp.row_upper_ = {4.0};
+  lp.a_matrix_.num_col_ = ncols;
+  lp.a_matrix_.num_row_ = 1;
+  lp.a_matrix_.start_ = {0, 1, 2, 3, 4};
+  lp.a_matrix_.index_ = {0, 0, 0, 0};
+  lp.a_matrix_.value_ = {1.0, 1.0, 1.0, 1.0};
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+
+  auto setupMipSolver = [&](HighsMipSolver& mipsolver) {
+    mipsolver.mipdata_ =
+        std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+    mipsolver.mipdata_->feastol = 1e-6;
+    mipsolver.mipdata_->setupDomainPropagation();
+  };
+
+  // checks that the clique table consists of the clique x0 + x1 + x2 <= 1
+  // only, and that no row was deleted
+  auto checkOnlyClique012 = [&](HighsCliqueTable& cliquetable) {
+    REQUIRE(cliquetable.numCliques() == 1);
+    for (HighsInt col = 0; col < 3; col++)
+      REQUIRE(cliquetable.numCliques(col, 1) == 1);
+    REQUIRE(cliquetable.numCliques(3, 1) == 0);
+    // the only clique contains x0, x1 and x2, and nothing else
+    REQUIRE(cliquetable.findCommonClique({0, 1}, {1, 1}).second == 3);
+    REQUIRE(cliquetable.getDeletedRows().empty());
+  };
+
+  // the row clique x0 + x1 + x2 <= 1 cannot be extended by x3, which is only
+  // adjacent to x0 and x1; fixing x3 to zero makes the clique {x0, x1, x3} a
+  // subset of the row clique, which is removed by the next merging
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    setupMipSolver(mipsolver);
+    HighsCliqueTable& cliquetable = mipsolver.mipdata_->cliquetable;
+    HighsDomain& domain = mipsolver.mipdata_->getDomain();
+    const HighsCliqueTable::CliqueVar rowClique[] = {{0, 1}, {1, 1}, {2, 1}};
+    const HighsCliqueTable::CliqueVar otherClique[] = {{0, 1}, {1, 1}, {3, 1}};
+    cliquetable.doAddClique(rowClique, 3, false, 0);
+    cliquetable.doAddClique(otherClique, 3);
+    cliquetable.runCliqueMerging(domain);
+    REQUIRE(cliquetable.numCliques() == 2);
+    domain.fixCol(3, 0.0);
+    cliquetable.vertexInfeasible(domain, 3, 1);
+    REQUIRE(cliquetable.numCliques() == 2);
+    cliquetable.runCliqueMerging(domain);
+    checkOnlyClique012(cliquetable);
+  }
+
+  // the equation x0 + x1 + x2 = 1 is merged without checking for subsumption,
+  // so the clique {x0, x1} is kept; after a rebuild, the equation does not
+  // stem from a known row anymore and is merged as a table clique, which
+  // removes the clique {x0, x1}
+  {
+    HighsMipSolver mipsolver(callback, options, lp, solution);
+    setupMipSolver(mipsolver);
+    HighsCliqueTable& cliquetable = mipsolver.mipdata_->cliquetable;
+    HighsDomain& domain = mipsolver.mipdata_->getDomain();
+    const HighsCliqueTable::CliqueVar equation[] = {{0, 1}, {1, 1}, {2, 1}};
+    const HighsCliqueTable::CliqueVar subset[] = {{0, 1}, {1, 1}};
+    cliquetable.doAddClique(equation, 3, true, 0);
+    cliquetable.doAddClique(subset, 2);
+    cliquetable.runCliqueMerging(domain);
+    REQUIRE(cliquetable.numCliques() == 2);
+    presolve::HighsPostsolveStack postsolveStack;
+    postsolveStack.initializeIndexMaps(1, ncols);
+    const std::vector<HighsInt> colIndex = {0, 1, 2, 3};
+    const std::vector<HighsInt> rowIndex = {0};
+    cliquetable.rebuild(ncols, postsolveStack, domain, colIndex, rowIndex);
+    REQUIRE(cliquetable.numCliques() == 2);
+    cliquetable.runCliqueMerging(domain);
+    checkOnlyClique012(cliquetable);
+  }
+
+  highs.resetThreadScheduler(true);
+}
+
 TEST_CASE("issue-3170", "[highs_test_mip_solver]") {
   std::string filename =
       std::string(HIGHS_DIR) + "/check/instances/issue-3170.mps";
@@ -2652,23 +2922,19 @@ TEST_CASE("issue-3389-binding-row", "[highs_test_mip_solver]") {
   highs.resetThreadScheduler(true);
 }
 
-// unstable: with 64-bit HighsInt, the efficacy check in
-// cmirCutGenerationHeuristic fails in debug builds, since flipping the
-// complementation of integer variables with large bounds does not restore their
-// solution values exactly
-// TEST_CASE("large-int-bounds", "[highs_test_mip_solver]") {
-//   std::string filename =
-//       std::string(HIGHS_DIR) + "/check/instances/large-int-bounds.lp";
-//   Highs highs;
-//   highs.setOptionValue("output_flag", dev_run);
-//   highs.setOptionValue("mip_rel_gap", 0);
-//   highs.setOptionValue("mip_abs_gap", 0);
-//   highs.readModel(filename);
-//   const HighsModelStatus require_model_status = HighsModelStatus::kOptimal;
-//   const double optimal_objective = 9;
-//   solve(highs, kHighsOnString, require_model_status, optimal_objective);
-//   highs.resetThreadScheduler(true);
-// }
+TEST_CASE("large-int-bounds", "[highs_test_mip_solver]") {
+  std::string filename =
+      std::string(HIGHS_DIR) + "/check/instances/large-int-bounds.lp";
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.setOptionValue("mip_rel_gap", 0);
+  highs.setOptionValue("mip_abs_gap", 0);
+  highs.readModel(filename);
+  const HighsModelStatus require_model_status = HighsModelStatus::kOptimal;
+  const double optimal_objective = 9;
+  solve(highs, kHighsOnString, require_model_status, optimal_objective);
+  highs.resetThreadScheduler(true);
+}
 
 TEST_CASE("issue-3433", "[highs_test_mip_solver]") {
   // conflict analysis used to keep the weaker of two relaxed bounds for the
@@ -3011,4 +3277,60 @@ TEST_CASE("issue-3768", "[highs_test_mip_solver]") {
   REQUIRE(h.run() == HighsStatus::kOk);
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
   h.resetThreadScheduler(true);
+}
+
+TEST_CASE("presolve-scaled-row-activity", "[highs_test_mip_solver]") {
+  HighsLp lp;
+  lp.num_col_ = 6;
+  lp.num_row_ = 3;
+  lp.col_cost_ = {-256, 0, 35.84375, 0.390625, 2.75, 3.71875};
+  lp.col_lower_ = {-8192, -kHighsInf, -kHighsInf, 6, -kHighsInf, 3};
+  lp.col_upper_ = {kHighsInf, kHighsInf, 5, 12, -1, 4};
+  lp.row_lower_ = {-95, -23.125, 148.40625};
+  lp.row_upper_ = {-94.9375, -23.109375, 148.40625};
+  lp.a_matrix_.start_ = {0, 1, 3, 5, 6, 7, 8};
+  lp.a_matrix_.index_ = {0, 0, 1, 1, 2, 1, 2, 2};
+  lp.a_matrix_.value_ = {-1024, -0.5, 0.5, 0.125, 35.8125, -2.4375, 3, 2.71875};
+  lp.integrality_ = {HighsVarType::kContinuous, HighsVarType::kInteger,
+                     HighsVarType::kInteger,    HighsVarType::kContinuous,
+                     HighsVarType::kContinuous, HighsVarType::kInteger};
+
+  for (const std::string& presolve : {kHighsOnString, kHighsOffString}) {
+    Highs highs;
+    highs.setOptionValue("output_flag", dev_run);
+    REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+    solve(highs, presolve, HighsModelStatus::kOptimal, 128.125);
+  }
+}
+
+TEST_CASE("presolve-scaled-row-activity-infeasible",
+          "[highs_test_mip_solver]") {
+  HighsLp lp;
+  lp.num_col_ = 9;
+  lp.num_row_ = 5;
+  lp.offset_ = 18;
+  lp.col_cost_ = {8.46875, 0.59765625, -0.75, -1.25390625, -224,
+                  0.03125, 0.03125,    0.125, 0.44140625};
+  lp.col_lower_ = {-kHighsInf, -7.015625,  -kHighsInf, 2, -16384,
+                   -kHighsInf, -kHighsInf, -kHighsInf, 4};
+  lp.col_upper_ = {4,  -6.984375, -1,        2, kHighsInf,
+                   13, kHighsInf, kHighsInf, 10};
+  lp.row_lower_ = {-47.03125, 55.171875, -39.55859375, -kHighsInf, 13.875};
+  lp.row_upper_ = {-46.96875, 55.171875, -39.54296875, -27, 13.875};
+  lp.a_matrix_.start_ = {0, 2, 3, 4, 5, 6, 7, 9, 10, 11};
+  lp.a_matrix_.index_ = {2, 4, 1, 4, 4, 0, 1, 0, 2, 3, 2};
+  lp.a_matrix_.value_ = {0.125, 4.96875, -6.875, 3,  0.984375, -512,
+                         1,     -0.5,    0.5,    -1, -7.0625};
+  lp.integrality_ = {HighsVarType::kInteger,    HighsVarType::kContinuous,
+                     HighsVarType::kContinuous, HighsVarType::kInteger,
+                     HighsVarType::kContinuous, HighsVarType::kContinuous,
+                     HighsVarType::kInteger,    HighsVarType::kContinuous,
+                     HighsVarType::kContinuous};
+
+  for (const std::string& presolve : {kHighsOnString, kHighsOffString}) {
+    Highs highs;
+    highs.setOptionValue("output_flag", dev_run);
+    REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+    solve(highs, presolve, HighsModelStatus::kOptimal, 67573.0 / 4096.0);
+  }
 }

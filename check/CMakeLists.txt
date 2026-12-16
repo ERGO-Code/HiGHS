@@ -44,6 +44,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       TestHighsHash.cpp
       TestHighsHessian.cpp
       TestHighsIntegers.cpp
+      TestHighsLinearSumBounds.cpp
       TestHighsModel.cpp
       TestHighsParallel.cpp
       TestHighsRbTree.cpp
@@ -423,10 +424,10 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
       # loop over all settings
       foreach(setting ${settings})
           if (FAST_BUILD)
-            add_test(NAME ${name}${setting} COMMAND $<TARGET_FILE:highs-bin> ${setting}
+            add_test(NAME ${name}${setting} COMMAND highs-bin ${setting}
                 ${inst})
           else()
-            add_test(NAME ${name}${setting} COMMAND $<TARGET_FILE:highs> ${setting}
+            add_test(NAME ${name}${setting} COMMAND highs ${setting}
                 ${inst})
           endif()
 
@@ -490,10 +491,10 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
       foreach(setting ${settings})
           if (FAST_BUILD)
-            add_test(NAME ${name}${setting} COMMAND $<TARGET_FILE:highs-bin> ${setting} 
+            add_test(NAME ${name}${setting} COMMAND highs-bin ${setting} 
                 --options_file ${CMAKE_BINARY_DIR}/testoptions.txt ${inst})
           else()
-            add_test(NAME ${name}${setting} COMMAND $<TARGET_FILE:highs> ${setting}
+            add_test(NAME ${name}${setting} COMMAND highs ${setting}
                 --options_file ${CMAKE_BINARY_DIR}/testoptions.txt ${inst})
           endif()
 
@@ -524,10 +525,10 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
           set(inst "${PROJECT_SOURCE_DIR}/check/instances/${name}.mps")
           set(test_name ${name}--solver_select_strategy=${strategy})
           if (FAST_BUILD)
-            add_test(NAME ${test_name} COMMAND $<TARGET_FILE:highs-bin>
+            add_test(NAME ${test_name} COMMAND highs-bin
                 --options_file ${select_options} ${inst})
           else()
-            add_test(NAME ${test_name} COMMAND $<TARGET_FILE:highs>
+            add_test(NAME ${test_name} COMMAND highs
                 --options_file ${select_options} ${inst})
           endif()
           set_tests_properties (${test_name} PROPERTIES
@@ -550,7 +551,7 @@ if ((NOT FAST_BUILD OR ALL_TESTS) AND NOT (BUILD_EXTRA_UNIT_ONLY))
 
         set(inst_pdlp "${PROJECT_SOURCE_DIR}/check/instances/${name_pdlp}.mps")
 
-        add_test(NAME ${name_pdlp}-pdlp-no-presolve COMMAND $<TARGET_FILE:highs-bin> "--solver=pdlp"
+        add_test(NAME ${name_pdlp}-pdlp-no-presolve COMMAND highs-bin "--solver=pdlp"
             "--presolve=off" ${inst_pdlp})
 
         set_tests_properties (${name_pdlp}-pdlp-no-presolve PROPERTIES
