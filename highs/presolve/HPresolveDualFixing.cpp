@@ -69,38 +69,47 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
           model->col_upper_[rowNz.index()] != 1.0)
         continue;
 
-      // skip binary variable if setting it to its lower bound does not make the
-      // row redundant
-      if ((rhsFinite && impliedRowBounds.getResidualSumUpperOrig(
-                            row, rowNz.index(), rowNz.value()) >
-                            model->row_upper_[row] + primal_feastol) ||
-          (lhsFinite && impliedRowBounds.getResidualSumLowerOrig(
-                            row, rowNz.index(), rowNz.value()) <
-                            model->row_lower_[row] - primal_feastol))
-        continue;
+      // try both values of the binary variable: if setting it to one value
+      // makes the row redundant and setting it to the other value implies the
+      // column's bound, the column can be substituted
+      for (HighsInt redundantValue : {0, 1}) {
+        // skip value if setting the binary variable to it does not make the
+        // row redundant (the residual sums exclude the binary variable)
+        const double binContribution = redundantValue * rowNz.value();
+        if ((rhsFinite && impliedRowBounds.getResidualSumUpperOrig(
+                              row, rowNz.index(), rowNz.value()) +
+                                  binContribution >
+                              model->row_upper_[row] + primal_feastol) ||
+            (lhsFinite && impliedRowBounds.getResidualSumLowerOrig(
+                              row, rowNz.index(), rowNz.value()) +
+                                  binContribution <
+                              model->row_lower_[row] - primal_feastol))
+          continue;
 
-      // now compute the implied lower bound (direction = 1) or implied upper
-      // bound (direction = -1) provided that the binary variable is set to its
-      // upper bound.
-      double bestBound =
-          direction > 0
-              ? computeImpliedLowerBound(col, rowNz.index(),
-                                         model->col_upper_[rowNz.index()])
-              : -computeImpliedUpperBound(col, rowNz.index(),
-                                          model->col_upper_[rowNz.index()]);
+        // now compute the implied lower bound (direction = 1) or implied upper
+        // bound (direction = -1) provided that the binary variable is set to
+        // the other value
+        const HighsInt forcingValue = 1 - redundantValue;
+        double bestBound =
+            direction > 0
+                ? computeImpliedLowerBound(col, rowNz.index(), forcingValue)
+                : -computeImpliedUpperBound(col, rowNz.index(), forcingValue);
 
-      // check if lower / upper bound is implied
-      if (bestBound >= direction * colBound - primal_feastol) {
-        // substitute variable
-        double offset = otherColBound;
-        double scale = colBound - otherColBound;
-        postsolve_stack.doubletonEquation(
-            -1, col, rowNz.index(), 1.0, -scale, offset, model->col_lower_[col],
-            model->col_upper_[col], 0.0, false, false,
-            HighsPostsolveStack::RowType::kEq, HighsEmptySlice());
-        HPRESOLVE_CHECKED_CALL(substitute(col, rowNz.index(), offset, scale));
-        HPRESOLVE_CHECKED_CALL(checkLimits(postsolve_stack));
-        break;
+        // check if lower / upper bound is implied
+        if (bestBound >= direction * colBound - primal_feastol) {
+          // substitute variable: the column is at otherColBound if the binary
+          // variable is at redundantValue and at colBound otherwise
+          double offset = redundantValue == 0 ? otherColBound : colBound;
+          double scale = redundantValue == 0 ? colBound - otherColBound
+                                             : otherColBound - colBound;
+          postsolve_stack.doubletonEquation(
+              -1, col, rowNz.index(), 1.0, -scale, offset,
+              model->col_lower_[col], model->col_upper_[col], 0.0, false, false,
+              HighsPostsolveStack::RowType::kEq, HighsEmptySlice());
+          HPRESOLVE_CHECKED_CALL(substitute(col, rowNz.index(), offset, scale));
+          HPRESOLVE_CHECKED_CALL(checkLimits(postsolve_stack));
+          return Result::kOk;
+        }
       }
     }
     return Result::kOk;
