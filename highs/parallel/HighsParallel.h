@@ -44,6 +44,8 @@ inline int thread_num() {
   return HighsTaskExecutor::getThisWorkerDeque()->getOwnerId();
 }
 
+// Prefer TaskGroup: a bare spawn/sync pair is not drained if an exception
+// passes between them
 template <typename F>
 void spawn(HighsSplitDeque* localDeque, F&& f) {
   localDeque->push(std::forward<F>(f));
@@ -73,6 +75,7 @@ inline void sync(HighsSplitDeque* localDeque) {
 }
 
 inline void sync() { sync(HighsTaskExecutor::getThisWorkerDeque()); }
+
 // Every exit from the scope of a TaskGroup, other than by an exception, must
 // sync all its tasks, with sync() or taskWait(). To drop the remaining tasks,
 // call cancel() and then taskWait().

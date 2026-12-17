@@ -333,36 +333,39 @@ TEST_CASE("CancelNestedTasks", "[parallel]") {
   HighsTaskExecutor::shutdown();
 }
 
+// Spawns and syncs empty tasks until count reaches target, for at most 10 s,
+// so that idle workers wake up and steal the older tasks of this thread
+static bool pushUntil(const std::atomic<int>& count, int target) {
+  const auto start = std::chrono::steady_clock::now();
+  while (count < target) {
+    if (std::chrono::steady_clock::now() - start > std::chrono::seconds(10))
+      return false;
+    highs::parallel::TaskGroup inner;
+    inner.spawn([]() {});
+    inner.taskWait();
+    std::this_thread::yield();
+  }
+  return true;
+}
+
 // Reproducer of issue 3946: an exception in a stolen task terminated the
 // process instead of reaching the thread that syncs the task
 TEST_CASE("ExceptionInStolenTask", "[parallel]") {
   HighsTaskExecutor::shutdown(true);
   highs::parallel::initialize_scheduler(2);
-  const int mainId = HighsTaskExecutor::getThisWorkerDeque()->getOwnerId();
 
-  std::atomic<bool> stolen{false};
+  std::atomic<int> numThrown{0};
+  bool stolen = false;
   bool caught = false;
   try {
     highs::parallel::TaskGroup tg;
-    // the oldest task is the one the other worker steals
-    tg.spawn([&]() {
-      if (HighsTaskExecutor::getThisWorkerDeque()->getOwnerId() == mainId)
-        return;
-      stolen = true;
+    tg.spawn([&numThrown]() {
+      ++numThrown;
       throw std::bad_alloc();
     });
-    // Keep pushing tasks to give the other worker opportunities to wake
-    // and steal the oldest task. Stop waiting after 10 s.
-    tg.spawn([&]() {
-      const auto start = std::chrono::steady_clock::now();
-      while (!stolen && std::chrono::steady_clock::now() - start <
-                            std::chrono::seconds(10)) {
-        highs::parallel::TaskGroup inner;
-        inner.spawn([]() {});
-        inner.taskWait();
-        std::this_thread::yield();
-      }
-    });
+    // this thread does not run the task before taskWait, so a worker has
+    // stolen it once it has thrown
+    stolen = pushUntil(numThrown, 1);
     tg.taskWait();
   } catch (const std::bad_alloc&) {
     caught = true;
@@ -380,21 +383,6 @@ TEST_CASE("ExceptionInStolenTask", "[parallel]") {
   REQUIRE(numRun == 64);
 
   HighsTaskExecutor::shutdown(true);
-}
-
-// Spawns and syncs empty tasks until count reaches target, for at most 10 s,
-// so that idle workers wake up and steal the older tasks of this thread
-static bool pushUntil(const std::atomic<int>& count, int target) {
-  const auto start = std::chrono::steady_clock::now();
-  while (count < target) {
-    if (std::chrono::steady_clock::now() - start > std::chrono::seconds(10))
-      return false;
-    highs::parallel::TaskGroup inner;
-    inner.spawn([]() {});
-    inner.taskWait();
-    std::this_thread::yield();
-  }
-  return true;
 }
 
 // Two stolen tasks throw: taskWait throws the std::bad_alloc, whether it syncs

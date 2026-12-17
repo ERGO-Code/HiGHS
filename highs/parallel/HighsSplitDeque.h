@@ -573,7 +573,7 @@ class HighsSplitDeque {
       task->run(this);
     } catch (const HighsTask::Interrupt&) {
       // in case the task was interrupted we unwind and cancel all subtasks of
-      // the stolen task
+      // the stolen task; their exceptions are dropped
       cancelAndDrain(currentHead, nullptr);
     } catch (...) {
       // the exception goes to the owner, which rethrows it when it syncs the
