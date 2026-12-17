@@ -5391,6 +5391,7 @@ HighsStatus Highs::crossover(const HighsSolution& user_solution) {
     return_status = HighsStatus::kError;
   } else {
     clearSolver();
+    zeroIterationCounts();
     solution_ = user_solution;
     // Use IPX crossover to try to form a basic solution
     return_status = callCrossover(options_, model_.lp_, basis_, solution_,
