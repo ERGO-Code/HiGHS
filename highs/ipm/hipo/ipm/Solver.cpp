@@ -1812,6 +1812,10 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
   kkt_check_control.cost_norm = model_.normScaledObj();
   kkt_check_control.bound_norm = model_.normScaledRhs();
 
+  kkt_check_control.max_violation =
+      stagnation ? kKktStagnationRelativeViolation
+                 : kKktDefaultMaxAllowedRelativeViolation;
+
   HighsKktCheckStatus kkt_check_status;
   if (model_.qp()) {
     const HighsHessian& hessian = *model_.QOrig();
@@ -1819,9 +1823,6 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
         kkt_check->status(model_status, lp, hessian, highs_solution,
                           "During HiPO solve", &kkt_check_control);
   } else {
-    kkt_check_control.max_violation =
-        stagnation ? kKktStagnationRelativeViolation
-                   : kKktDefaultMaxAllowedRelativeViolation;
     kkt_check_status =
         kkt_check->status(model_status, lp, highs_solution, "During HiPO solve",
                           &kkt_check_control);
