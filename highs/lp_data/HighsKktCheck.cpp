@@ -105,6 +105,12 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
                                           const HighsBasis& basis,
                                           const std::string& call_message,
                                           HighsKktCheckControl* control) {
+  // Report only the statements and warning from this check
+  this->optimality_statement_ = "";
+  this->postsolve_statement_ = "";
+  this->cost_bound_norm_statement_ = "";
+  this->postsolve_warning_ = false;
+
   std::string model_class = hessian_gradient ? "QP " : "LP ";
   std::string presolved = this->original_lp_ ? "Presolved " : "";
   std::string model_type = presolved + model_class;
