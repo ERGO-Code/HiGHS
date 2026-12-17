@@ -1297,14 +1297,6 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   // Extract the solution
   if (solver.solution_objective_ != kHighsInf) {
     // There is a primal solution
-    //
-    // If the original model has semi-variables, its solution is
-    // (still) given by the first lp.num_col_ entries of the
-    // solution from the MIP solver
-    //
-    // #2547 This resize is unnecessary
-    //
-    // solution.col_value.resize(lp.num_col_);
     solution.col_value = solver.solution_;
     saved_objective_and_solution = solver.saved_objective_and_solution_;
     lp.a_matrix_.productQuad(solution.row_value, solution.col_value);
@@ -1319,7 +1311,6 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   // Check that no modified upper bounds for semi-variables are active
   if (solution.value_valid &&
       activeModifiedUpperBounds(options, lp, solution.col_value)) {
-    solution.value_valid = false;
     solution.clear();
     solver.solution_objective_ = kHighsInf;
     model_status = HighsModelStatus::kSolveError;
@@ -1344,8 +1335,6 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   // Get any KKT failures, noting that getKktFailures sets the primal
   // and dual solution status
   getLpKktFailures(options, lp, solution, basis, info);
-  // Recover the primal feasibility tolerance
-  options_undo.reset();
   // Set the MIP-specific values of info
   info.mip_node_count = solver.node_count_;
   info.mip_dual_bound = solver.dual_bound_;
