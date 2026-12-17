@@ -5,6 +5,7 @@
 #include "FactorHighsSettings.h"
 #include "Swaps.h"
 #include "ipm/hipo/auxiliary/Auxiliary.h"
+#include "parallel/HighsParallel.h"
 
 namespace hipo {
 
@@ -226,8 +227,11 @@ void HybridSolveHandler::forwardSolve(double* x) const {
     task_rows_.resize(S_.solveSchedule().count());
     task_vals_.resize(S_.solveSchedule().count());
 
-    timedForEach(S_.solveSchedule().roots, data_, kTimeSolveWaitTree,
-                 [this, x](Int task) { processForwardTask(task, x); });
+    const std::vector<Int>& roots = S_.solveSchedule().roots;
+    HIPO_TIME_SCOPE(data_, kTimeSolveWaitTree);
+    highs::parallel::for_each(0, (Int)roots.size(), [&](Int start, Int end) {
+      for (Int i = start; i < end; ++i) processForwardTask(roots[i], x);
+    });
 
   } else {
     ScratchBuffer<double> work(scratch_, S_.largestFront());
@@ -389,8 +393,11 @@ void HybridSolveHandler::backwardSolve(double* x) const {
     // ancestor is the only sn running in a given branch when it writes the
     // update, so no special care needs to be taken for the writes. Respecting
     // the dependencies of the tree is enough.
-    timedForEach(S_.solveSchedule().roots, data_, kTimeSolveWaitTree,
-                 [this, x](Int task) { processBackwardTask(task, x); });
+    const std::vector<Int>& roots = S_.solveSchedule().roots;
+    HIPO_TIME_SCOPE(data_, kTimeSolveWaitTree);
+    highs::parallel::for_each(0, (Int)roots.size(), [&](Int start, Int end) {
+      for (Int i = start; i < end; ++i) processBackwardTask(roots[i], x);
+    });
 
   } else {
     ScratchBuffer<double> work(scratch_, S_.largestFront());

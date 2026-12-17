@@ -314,6 +314,7 @@ void Factorise::processSupernodeTask(Int sn, const NodeContext& node) {
 void Factorise::processTask(Int sn) {
   // Run the task of sn, which is the top of a chain of single nodes or the
   // first head of a group
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
   const FactoriseSchedule& schedule = S_.factoriseSchedule();
   assert(schedule.hasTask(sn));
   if (schedule.isSingle(sn))
@@ -423,8 +424,11 @@ void Factorise::processTreeParallel() {
   }
 
   // Many roots would overflow the deque if each had its own task.
-  timedForEach(S_.factoriseSchedule().roots, data_, kTimeFactoriseWaitTree,
-               [this](Int sn) { processTask(sn); });
+  const std::vector<Int>& roots = S_.factoriseSchedule().roots;
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
+  highs::parallel::for_each(0, (Int)roots.size(), [&](Int start, Int end) {
+    for (Int i = start; i < end; ++i) processTask(roots[i]);
+  });
 }
 
 Int Factorise::run() {

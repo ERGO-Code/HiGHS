@@ -7,7 +7,6 @@
 #include "ipm/hipo/auxiliary/AlignedMemory.h"
 #include "ipm/hipo/auxiliary/IntConfig.h"
 #include "ipm/hipo/auxiliary/Logger.h"
-#include "parallel/HighsParallel.h"
 
 namespace hipo {
 
@@ -92,30 +91,6 @@ class TimeScope {
 #define HIPO_TIME_BEGIN(data, item) (void)(data)
 #define HIPO_TIME_END(data) (void)(data)
 #endif
-
-// Parallel loop calling f(list[i]), split as in highs::parallel::for_each, so
-// that ~log(list.size()) tasks are pending. The final wait of the calling
-// thread is timed as wait_item.
-template <typename F>
-void timedForEach(const std::vector<Int>& list, DataCollector& data,
-                  TimeItems wait_item, F&& f) {
-  auto body = [&](HighsInt start, HighsInt end) {
-    for (HighsInt i = start; i < end; ++i) f(list[i]);
-  };
-  HighsInt start = 0;
-  HighsInt end = (HighsInt)list.size();
-  highs::parallel::TaskGroup tg;
-  while (end - start > 1) {
-    const HighsInt split = (start + end) >> 1;
-    tg.spawn(
-        [split, end, &body]() { highs::parallel::for_each(split, end, body); });
-    end = split;
-  }
-  body(start, end);
-  (void)wait_item;
-  HIPO_TIME_SCOPE(data, wait_item);
-  tg.taskWait();
-}
 
 }  // namespace hipo
 
