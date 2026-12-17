@@ -55,10 +55,6 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
       }
     }
 
-    // return if the row has no binary variable that can be used for
-    // substitution and has not changed since it was scanned
-    if (!rowHasDualSubstCandidate[row]) return Result::kOk;
-
     // use storeRow and getStoredRow since getRowVector's rowroot[row] would be
     // overwritten by subsequent findNonZero calls, which would produce
     // undefined behavior
@@ -334,14 +330,16 @@ HPresolve::Result HPresolve::dualFixing(HighsPostsolveStack& postsolve_stack,
         if (colDeleted[col]) return Result::kOk;
       } else if (mipsolver != nullptr && model->col_lower_[col] != -kHighsInf &&
                  model->col_upper_[col] != kHighsInf) {
-        // try substitution
-        if (hasSingleDownLock) {
+        // try substitution, skipping rows that have no binary variable that
+        // can be used for substitution and have not changed since they were
+        // scanned
+        if (hasSingleDownLock && rowHasDualSubstCandidate[downLockRow]) {
           HPRESOLVE_CHECKED_CALL(substituteCol(col, downLockRow, HighsInt{1},
                                                model->col_upper_[col],
                                                model->col_lower_[col]));
           if (colDeleted[col]) return Result::kOk;
         }
-        if (hasSingleUpLock) {
+        if (hasSingleUpLock && rowHasDualSubstCandidate[upLockRow]) {
           HPRESOLVE_CHECKED_CALL(substituteCol(col, upLockRow, HighsInt{-1},
                                                model->col_lower_[col],
                                                model->col_upper_[col]));
