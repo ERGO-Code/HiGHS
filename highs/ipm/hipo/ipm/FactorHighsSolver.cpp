@@ -386,11 +386,7 @@ Int FactorHighsSolver::chooseNla() {
     Int status = kkt_.buildNEstructure();
     if (status) {
       failure_NE = true;
-      // The build also stops when the nonzeros reach the limit set by AS,
-      // with the same status as an overflow
-      const bool limit_set =
-          kkt_.NE_nz_limit.load(std::memory_order_relaxed) < kHighsIInf;
-      if (status == kErrorOverflow && limit_set) {
+      if (status == kErrorNELimit) {
         interrupted_NE = true;
       } else if (status == kErrorOverflow) {
         logger_.printInfo("Integer overflow forming NE matrix\n");
