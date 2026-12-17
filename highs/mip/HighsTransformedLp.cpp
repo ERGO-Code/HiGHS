@@ -55,13 +55,15 @@ HighsTransformedLp::HighsTransformedLp(const HighsLpRelaxation& lprelaxation,
 
   for (HighsInt col : mipsolver.mipdata_->integral_cols) {
     ColInfo& info = colInfo[col];
-    double bestub = globaldom_.col_upper_[col];
-    double bestlb = globaldom_.col_lower_[col];
-
     if (!mipsolver.mipdata_->parallelLockActive())
       mipsolver.mipdata_->implications.cleanupVarbounds(col);
 
     if (globaldom_.infeasible()) return;
+
+    // read the bounds after cleaning up the variable bounds, since the
+    // clean-up may tighten them
+    double bestub = globaldom_.col_upper_[col];
+    double bestlb = globaldom_.col_lower_[col];
     info.simpleUbDist = bestub - lpSolution.col_value[col];
     if (info.simpleUbDist <= mipsolver.mipdata_->feastol)
       info.simpleUbDist = 0.0;
