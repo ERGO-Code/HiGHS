@@ -184,7 +184,8 @@ void liftLargeKnapsackWeights(KnapsackRow& knapsack,
       knapsack.terms[order[stats.numNonZeros - 2]].weight;
   for (HighsInt i = start; i < stats.numLarge; i++) {
     KnapsackTerm& term = knapsack.terms[order[i]];
-    if (term.weight + minWeight - knapsack.capacity > feastol) {
+    if (static_cast<HighsCDouble>(term.weight) + minWeight - knapsack.capacity >
+        feastol) {
       // A large item cannot fit with the smallest item
       // Increase its weight to capacity
       // Consider the knapsack
@@ -195,8 +196,8 @@ void liftLargeKnapsackWeights(KnapsackRow& knapsack,
       increaseKnapsackWeight(knapsack, term,
                              static_cast<double>(knapsack.capacity), feastol,
                              changed);
-    } else if (term.weight + stats.secondSmallestUniqueWeight -
-                   knapsack.capacity >
+    } else if (static_cast<HighsCDouble>(term.weight) +
+                   stats.secondSmallestUniqueWeight - knapsack.capacity >
                feastol) {
       // A large item cannot fit with the second-smallest unique value
       // Increase its weight to capacity - minWeight
@@ -276,7 +277,8 @@ bool liftKnapsackWeights(KnapsackRow& knapsack,
   const auto weight = [&](const HighsInt i) {
     return knapsack.terms[order[i]].weight;
   };
-  if (weight(numNonZeros - 1) + weight(numNonZeros - 2) - knapsack.capacity >
+  if (static_cast<HighsCDouble>(weight(numNonZeros - 1)) +
+          weight(numNonZeros - 2) - knapsack.capacity >
       feastol) {
     // The row is a clique as no two items can be selected
     // Consider
@@ -300,10 +302,10 @@ bool liftKnapsackWeights(KnapsackRow& knapsack,
   // is selected, so their weights can be lifted independently using the
   // unchanged weights of the remaining items.
   HighsInt numConflicting = 1;
-  while (numConflicting < numNonZeros && weight(numConflicting - 1) +
-                                                 weight(numConflicting) -
-                                                 knapsack.capacity >
-                                             feastol)
+  while (numNonZeros > numConflicting &&
+         static_cast<HighsCDouble>(weight(numConflicting - 1)) +
+                 weight(numConflicting) - knapsack.capacity >
+             feastol)
     ++numConflicting;
   // Bounding the activity for a conflicting item takes linear time, so only
   // do this for the largest conflicting items
@@ -692,11 +694,11 @@ bool tryNormaliseKnapsack(KnapsackRow& knapsack,
     }
     changed = true;
     for (HighsInt i = 0; i != numMaxWeightItems; ++i) {
-      knapsack.weightSum -= weight(i) - newWeight;
+      knapsack.weightSum -= static_cast<HighsCDouble>(weight(i)) - newWeight;
       weight(i) = newWeight;
     }
     for (HighsInt i = numMaxWeightItems; i != stats.numNonZeros; ++i) {
-      knapsack.weightSum -= weight(i) - 1;
+      knapsack.weightSum -= static_cast<HighsCDouble>(weight(i)) - 1;
       weight(i) = 1;
     }
     knapsack.capacity = newWeight;
@@ -934,7 +936,7 @@ HPresolve::Result HPresolve::strengthenKnapsacks(
           eligible = false;
           break;
         }
-        knapsack.capacity -= contribution;
+        knapsack.capacity -= static_cast<HighsCDouble>(value) * fixedValue;
       } else {
         if (model->col_lower_[col] != 0 || model->col_upper_[col] != 1) {
           eligible = false;
