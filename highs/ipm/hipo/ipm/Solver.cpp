@@ -1793,6 +1793,8 @@ shouldTerminate Solver::checkTermination() {
 isSuccess Solver::checkTerminationKkt(bool stagnation) {
   if (!model_.lpOrig()) return false;
   if (model_.qp() && !model_.QOrig()) return false;
+  HighsKktCheck* kkt_check = control_.kktCheck();
+  if (!kkt_check) return false;
 
   const HighsLp& lp = *model_.lpOrig();
   HighsModelStatus model_status = HighsModelStatus::kOptimal;
@@ -1802,7 +1804,6 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
                            model_.rhsOrig(), model_.constraintsOrig(), *this,
                            model_status, highs_solution);
 
-  HighsKktCheck* kkt_check = control_.kktCheck();
   HighsKktCheckControl kkt_check_control;
   kkt_check_control.allow_logging = logger_.debug(2);
   // By passing the user's values for the cost and bound norms, a

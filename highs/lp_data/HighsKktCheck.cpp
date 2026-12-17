@@ -111,6 +111,10 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
   this->cost_bound_norm_statement_ = "";
   this->postsolve_warning_ = false;
 
+  // Use the default control values if none are supplied
+  HighsKktCheckControl default_control;
+  if (!control) control = &default_control;
+
   std::string model_class = hessian_gradient ? "QP " : "LP ";
   std::string presolved = this->original_lp_ ? "Presolved " : "";
   std::string model_type = presolved + model_class;
@@ -122,33 +126,31 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
   };
 
   const double max_allowed_tolerance_relative_violation =
-      control ? control->max_violation : kKktDefaultMaxAllowedRelativeViolation;
-  const bool allow_logging = control ? control->allow_logging : true;
+      control->max_violation;
+  const bool allow_logging = control->allow_logging;
   assert(max_allowed_tolerance_relative_violation > 0);
   const HighsOptions& options = this->options_;
   const HighsKktCheckStatus model_kkt_status =
       this->kktCheck(model_status, this->info_, lp, hessian_gradient, solution,
                      basis, options, call_message, control);
 
-  if (control) {
-    // Feed back the active cost/bound norms and possibly comment on
-    // any user-suppled values
-    if (control->cost_norm > 0 && control->bound_norm > 0) {
-      this->cost_bound_norm_statement_ = highsFormatToString(
-          "Cost/bound norms: user-supplied (%8.3g/%8.3g) "
-          "differ from active (%8.3g/%8.3g) "
-          "by factors (%8.3g/%8.3g)",
-          control->cost_norm, control->bound_norm, this->info_.active_cost_norm,
-          this->info_.active_bound_norm,
-          control->cost_norm / this->info_.active_cost_norm,
-          control->bound_norm / this->info_.active_bound_norm);
-      if (allow_logging)
-        highsLogUser(options.log_options, HighsLogType::kInfo,
-                     "HighsKktCheck::status %s\n",
-                     this->cost_bound_norm_statement_.c_str());
-      control->cost_norm = this->info_.active_cost_norm;
-      control->bound_norm = this->info_.active_bound_norm;
-    }
+  // Feed back the active cost/bound norms and possibly comment on
+  // any user-suppled values
+  if (control->cost_norm > 0 && control->bound_norm > 0) {
+    this->cost_bound_norm_statement_ = highsFormatToString(
+        "Cost/bound norms: user-supplied (%8.3g/%8.3g) "
+        "differ from active (%8.3g/%8.3g) "
+        "by factors (%8.3g/%8.3g)",
+        control->cost_norm, control->bound_norm, this->info_.active_cost_norm,
+        this->info_.active_bound_norm,
+        control->cost_norm / this->info_.active_cost_norm,
+        control->bound_norm / this->info_.active_bound_norm);
+    if (allow_logging)
+      highsLogUser(options.log_options, HighsLogType::kInfo,
+                   "HighsKktCheck::status %s\n",
+                   this->cost_bound_norm_statement_.c_str());
+    control->cost_norm = this->info_.active_cost_norm;
+    control->bound_norm = this->info_.active_bound_norm;
   }
   // Return if the KKT check isn't satisfied, or there is no postsolve
   // to perform (so KKT for the original model can be checked)
@@ -167,9 +169,6 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
 
   // No presolve for QP yet, so shouldn't reach here for a QP
   assert(!this->original_hessian_);
-
-  // Requires data in control
-  assert(control);
 
   // Perform primal-dual postsolve
   this->presolve_->data_.recovered_solution_ = solution;
