@@ -216,15 +216,15 @@ void Model::print(const Logger& logger) const {
   std::stringstream log_stream;
 
   const bool print_as_integer =
-    std::max(std::max(m_, n_),
-	     std::max(A_.numNz(), Q_.numNz())) < kPrintAsScientificInteger;
-  auto printInteger = [&] (const HighsInt value) {
+      std::max(std::max(m_, n_), std::max(A_.numNz(), Q_.numNz())) <
+      kPrintAsScientificInteger;
+  auto printInteger = [&](const HighsInt value) {
     if (print_as_integer) return integer(value, 0);
     return sci(value, 0, 1);
   };
-  log_stream << textline("Rows: ") << printInteger(m_) << '\n';
-  log_stream << textline("Cols: ") << printInteger(n_) << '\n';
-  log_stream << textline("Nnz A: ") << printInteger(A_.numNz()) << '\n';
+  log_stream << textline("Rows:") << printInteger(m_) << '\n';
+  log_stream << textline("Cols:") << printInteger(n_) << '\n';
+  log_stream << textline("Nnz A:") << printInteger(A_.numNz()) << '\n';
 
   if (qp()) {
     log_stream << textline("Nnz Q:") << printInteger(Q_.numNz());

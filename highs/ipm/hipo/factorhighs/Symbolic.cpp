@@ -32,7 +32,7 @@ Int64 Symbolic::heldBytes() const {
 void Symbolic::print(const Logger& logger, bool verbose) const {
   std::stringstream log_stream;
   log_stream << "\nFactorisation statistics\n";
-  auto print_n_ = [&] () {
+  auto print_n_ = [&]() {
     if (n_ < kPrintAsScientificInteger) return integer(n_, 0);
     return sci(n_, 0, 2);
   };
