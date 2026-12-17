@@ -3380,7 +3380,7 @@ TEST_CASE("issue-3980", "[highs_test_mip_solver]") {
   HighsLpRelaxation lprelaxation(mipsolver);
   lprelaxation.setProfiling(&profiling);
   lprelaxation.loadModel();
-  REQUIRE(lprelaxation.run() == HighsLpRelaxation::Status::kOptimal);
+  REQUIRE(lprelaxation.resolveLp() == HighsLpRelaxation::Status::kOptimal);
   REQUIRE(lprelaxation.getSolution().col_value[0] == -5.0);
 
   // variable lower bound x >= 100 y - 150 that implies x >= -150
