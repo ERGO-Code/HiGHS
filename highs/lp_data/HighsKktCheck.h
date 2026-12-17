@@ -8,8 +8,8 @@
 /**@file lp_data/HighsKktCheck.h
  * @brief
  */
-#ifndef LP_DATA_HIGHS_KKT_H_
-#define LP_DATA_HIGHS_KKT_H_
+#ifndef LP_DATA_HIGHS_KKT_CHECK_H_
+#define LP_DATA_HIGHS_KKT_CHECK_H_
 
 // #include "lp_data/HighsStruct.h"
 #include "lp_data/HighsInfo.h"

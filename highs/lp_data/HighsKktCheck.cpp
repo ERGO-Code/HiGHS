@@ -5,7 +5,7 @@
 /*    Available as open-source under the MIT License                     */
 /*                                                                       */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/**@file lp_data/HighsKkt.cpp
+/**@file lp_data/HighsKktCheck.cpp
  * @brief
  */
 #include "lp_data/HighsKktCheck.h"
