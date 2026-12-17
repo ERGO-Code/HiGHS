@@ -20,6 +20,8 @@ gk_mcore_t *gk_mcoreCreate(size_t coresize)
   gk_mcore_t *mcore;
 
   mcore = (gk_mcore_t *)malloc(sizeof(gk_mcore_t));
+  if (mcore == NULL)
+    return NULL;
   memset(mcore, 0, sizeof(gk_mcore_t));
 
   mcore->coresize = coresize;
@@ -31,6 +33,12 @@ gk_mcore_t *gk_mcoreCreate(size_t coresize)
   mcore->nmops = 2048;
   mcore->cmop  = 0;
   mcore->mops  = (gk_mop_t *)malloc(mcore->nmops*sizeof(gk_mop_t));
+
+  /* return NULL if any allocation failed */
+  if ((coresize > 0 && mcore->core == NULL) || mcore->mops == NULL) {
+    gk_mcoreDestroy(&mcore, 0);
+    return NULL;
+  }
 
   return mcore;
 }

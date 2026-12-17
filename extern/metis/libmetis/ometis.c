@@ -219,6 +219,10 @@ static ctrl_t *ForkCtrl(ctrl_t *ctrl, graph_t *graph)
   rcopy(ctrl->ncon, ctrl->ubfactors, fctrl->ubfactors);
 
   AllocateWorkSpace(fctrl, graph);
+  if (fctrl->mcore == NULL) {
+    FreeCtrl(&fctrl);
+    return NULL;
+  }
 
   return fctrl;
 }
