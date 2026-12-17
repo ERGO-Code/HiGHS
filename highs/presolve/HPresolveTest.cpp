@@ -24,6 +24,8 @@ HPresolve::Result HPresolve::presolveRuleTest(
     return presolveRuleTestFourierMotzkin(postsolve_stack);
   } else if (options->presolve_rule_test == kPresolveRuleAggregator) {
     return presolveRuleTestAggregator(postsolve_stack);
+  } else if (options->presolve_rule_test == kPresolveRuleKnapsack) {
+    return presolveRuleTestKnapsack(postsolve_stack);
   }
   return Result::kOk;
 }
@@ -88,6 +90,14 @@ HPresolve::Result HPresolve::presolveRuleTestAggregator(
   for (HighsInt col = 0; col < model->num_col_; col++)
     if (!colDeleted[col]) updateRowDualImpliedBounds(col);
   return aggregator(postsolve_stack);
+}
+
+HPresolve::Result HPresolve::presolveRuleTestKnapsack(
+    HighsPostsolveStack& postsolve_stack) {
+  assert(options->presolve_rule_test == kPresolveRuleKnapsack);
+  highsLogUser(options->log_options, HighsLogType::kInfo,
+               "HPresolve::presolveRuleTestKnapsack\n");
+  return strengthenKnapsacks(postsolve_stack);
 }
 HPresolve::Result HPresolve::presolveTestTransformColumn(
     HighsPostsolveStack& postsolve_stack, HighsInt col, double scale,
