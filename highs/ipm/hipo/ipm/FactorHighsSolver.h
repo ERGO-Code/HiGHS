@@ -40,6 +40,7 @@ class FactorHighsSolver : public LinearSolver {
   void setParallelBeforeSymbolic();
   void setParallelAfterSymbolic();
   void printParallel() const;
+  void configureAnalyse(FHsolver& FH, FHsolver::StopCallback should_stop);
   Int chooseOrdering(const std::vector<Int>& rows, const std::vector<Int>& ptr,
                      const std::vector<Int>& signs, Symbolic& S,
                      std::string& ordering, const std::string& nla);

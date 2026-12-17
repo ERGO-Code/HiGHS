@@ -37,27 +37,29 @@ FactorHighsSolver::FactorHighsSolver(KktMatrix& kkt, Options& options,
       model_{model},
       options_{options},
       control_{control} {
-  FH_.setBlockSize(options.block_size);
-  FH_.setLogger(&logger);
+  const bool parallel_metis_default = true;
+  options_.chooseParallel(ParallelTechnique::kMetis, parallel_metis_default);
+
   // Stop the ordering and factorisation if the time limit is reached. Only the
   // time limit is checked, since the callback may run on a worker thread and
   // must not throw.
-  FH_.setStopCallback(
-      [](void* data) -> int {
-        return static_cast<FactorHighsSolver*>(data)
-            ->control_.timeLimitReached();
-      },
-      this);
+  configureAnalyse(FH_, [](void* data) -> int {
+    return static_cast<FactorHighsSolver*>(data)->control_.timeLimitReached();
+  });
 
   // This is used only to analyse NE, because it needs a different callback to
   // stop the orderings
-  FH_analyse_NE_.setBlockSize(options.block_size);
-  FH_analyse_NE_.setLogger(&logger);
-  FH_analyse_NE_.setStopCallback(
-      [](void* data) -> int {
-        return static_cast<FactorHighsSolver*>(data)->orderingStopped(true);
-      },
-      this);
+  configureAnalyse(FH_analyse_NE_, [](void* data) -> int {
+    return static_cast<FactorHighsSolver*>(data)->orderingStopped(true);
+  });
+}
+
+void FactorHighsSolver::configureAnalyse(FHsolver& FH,
+                                         FHsolver::StopCallback should_stop) {
+  FH.setBlockSize(options_.block_size);
+  FH.setLogger(&logger_);
+  FH.setStopCallback(should_stop, this);
+  FH.setParallelMetis(options_.getParallel(ParallelTechnique::kMetis));
 }
 
 void FactorHighsSolver::printAnalyseFailure(const char* message) const {
@@ -738,12 +740,6 @@ void FactorHighsSolver::setParallelBeforeSymbolic() {
   const bool parallel_order_AS_default = true;
   options_.chooseParallel(ParallelTechnique::kOrderAS,
                           parallel_order_AS_default);
-
-  const bool parallel_metis_default = true;
-  options_.chooseParallel(ParallelTechnique::kMetis, parallel_metis_default);
-  FH_.setParallelMetis(options_.getParallel(ParallelTechnique::kMetis));
-  FH_analyse_NE_.setParallelMetis(
-      options_.getParallel(ParallelTechnique::kMetis));
 
   const double A_nz_per_col = (double)model_.A().numNz() / model_.A().num_col_;
   const double A_nz_per_row = (double)model_.A().numNz() / model_.A().num_row_;
