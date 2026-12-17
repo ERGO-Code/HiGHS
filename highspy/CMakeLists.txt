@@ -41,6 +41,18 @@ set_target_properties(_core PROPERTIES
 
 target_compile_definitions(_core PRIVATE VERSION_INFO=${PROJECT_VERSION})
 
+# Hidden visibility still leaves weak std:: template instantiations over HiGHS
+# types exported, so with HiGHS linked statically export only the entry point
+if (NOT BUILD_SHARED_LIBS)
+  if (APPLE)
+    target_link_options(_core PRIVATE "LINKER:-exported_symbol,_PyInit__core")
+  elseif (UNIX)
+    set(_core_map "${CMAKE_CURRENT_BINARY_DIR}/_core.map")
+    file(WRITE "${_core_map}" "{ global: PyInit__core; local: *; };\n")
+    target_link_options(_core PRIVATE "LINKER:--version-script=${_core_map}")
+  endif()
+endif()
+
 
 target_include_directories(_core PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/../highs>
