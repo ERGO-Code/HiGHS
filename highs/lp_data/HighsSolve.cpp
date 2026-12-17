@@ -363,8 +363,6 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
   double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
   double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
 
-  // Initialise the objective value calculation. Done using
-  // HighsSolution so offset is vanilla
   info.num_primal_infeasibilities = 0;
   info.max_primal_infeasibility = 0;
   info.sum_primal_infeasibilities = 0;
@@ -555,7 +553,6 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
   }
   info.objective_function_value =
       double(lp.objectiveValueQuad(solution.col_value));
-  ;
 
   solution.value_valid = true;
   solution.dual_valid = is_lp;
