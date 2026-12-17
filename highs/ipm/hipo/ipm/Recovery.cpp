@@ -8,6 +8,8 @@ static bool allowedBy(RecoveryAction action,
     return capabilities.can_switch;
   if (action == RecoveryAction::kDropBadPivots)
     return capabilities.can_drop_pivots;
+  if (action == RecoveryAction::kDecreaseReg)
+    return capabilities.can_decrease_reg;
   return true;
 }
 
@@ -21,7 +23,8 @@ Int Recovery::timesProposed(RecoveryAction action) const {
 RecoveryAction Recovery::lastRegChange() const {
   for (auto p = proposed_actions.rbegin(); p != proposed_actions.rend(); ++p)
     if (p->action == RecoveryAction::kIncreaseReg ||
-        p->action == RecoveryAction::kDecreaseReg)
+        p->action == RecoveryAction::kDecreaseReg ||
+        p->action == RecoveryAction::kUndoDecreaseReg)
       return p->action;
   return RecoveryAction::kNone;
 }
@@ -41,12 +44,6 @@ RecoveryAction Recovery::firstAvailable(
   return RecoveryAction::kNone;
 }
 
-// I or W: the linear solver is in trouble
-static bool hasNumericalTrouble(const IterationReport& report) {
-  return report.has(IssueType::kVeryInaccurateSolve) ||
-         report.has(IssueType::kWrongInertia);
-}
-
 bool Recovery::waitingForPreviousAction(Int iter, RecoveryAction action) const {
   for (auto p = proposed_actions.rbegin(); p != proposed_actions.rend(); ++p) {
     if (iter - p->iter >= kActionPatience) return false;
@@ -63,7 +60,7 @@ Recovery::ProposedAction Recovery::proposeAction(
     const IterationReport& report, const SolverCapabilities& capabilities) {
   const Int iter = report.iter;
 
-  if (hasNumericalTrouble(report)) {
+  if (report.numericalTrouble()) {
     numerical_trouble_seen = true;
     last_numerical_trouble_iter = iter;
   }
@@ -76,15 +73,15 @@ Recovery::ProposedAction Recovery::proposeAction(
   else
     streak_of_clean_iter = 0;
 
-  if (report.alpha_min >= kShortStepAlpha) long_step_since_decrease = true;
+  if (report.alpha_min >= kRegUndoAlpha) long_step_since_decrease = true;
 
   // Issues in decreasing order of priority; the first one for which an action
   // can be chosen is acted upon.
   RecoveryAction action = RecoveryAction::kNone;
 
-  // 1: reg- brought the numerical trouble back, or made the steps collapse
+  // 1: reg- brought numerical trouble, or made the steps collapse
   const bool undo_decrease =
-      (hasNumericalTrouble(report) || !long_step_since_decrease) &&
+      (report.numericalTrouble() || !long_step_since_decrease) &&
       lastRegChange() == RecoveryAction::kDecreaseReg &&
       available(RecoveryAction::kUndoDecreaseReg, capabilities);
 
@@ -114,7 +111,7 @@ Recovery::ProposedAction Recovery::proposeAction(
     // a short step alone is not enough to stop
     if (action == RecoveryAction::kTerminate && !report.stagnation())
       action = RecoveryAction::kNone;
-  } else if (hasNumericalTrouble(report)) {
+  } else if (report.numericalTrouble()) {
     // 4: numerical trouble without stagnation. The ipm is still progressing,
     // and changing the regularisation can stop it, but bad pivots can be
     // dropped.
@@ -123,11 +120,12 @@ Recovery::ProposedAction Recovery::proposeAction(
   }
 
   // 5: regularisation was increased and iterations have been clean for some
-  // time, so decrease regularisation
+  // time, so decrease regularisation, only if reg-undo can still revert it
   if (action == RecoveryAction::kNone &&
       timesProposed(RecoveryAction::kIncreaseReg) > 0 &&
       streak_of_clean_iter >= kCleanIterBeforeRegDecrease) {
-    if (available(RecoveryAction::kDecreaseReg, capabilities))
+    if (available(RecoveryAction::kDecreaseReg, capabilities) &&
+        available(RecoveryAction::kUndoDecreaseReg, capabilities))
       action = RecoveryAction::kDecreaseReg;
   }
 
@@ -142,7 +140,9 @@ Recovery::ProposedAction Recovery::proposeAction(
                                 actionProperties(action).reset_to_best};
   if (action != RecoveryAction::kNone) proposed_actions.push_back(proposed);
 
-  if (action == RecoveryAction::kIncreaseReg) streak_of_clean_iter = 0;
+  if (action == RecoveryAction::kIncreaseReg ||
+      action == RecoveryAction::kUndoDecreaseReg)
+    streak_of_clean_iter = 0;
   if (action == RecoveryAction::kDecreaseReg) long_step_since_decrease = false;
 
   return proposed;

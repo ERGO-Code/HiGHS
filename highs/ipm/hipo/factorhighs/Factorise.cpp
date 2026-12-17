@@ -44,10 +44,19 @@ Factorise::Factorise(const Symbolic& S, Numeric& num, Int n, Int nz,
 
   n_ = n;
 
-  if (n_ != S_.size()) {
+  // a symbolic object without id is incomplete, after a failed analyse
+  if (n_ != S_.size() || (n_ > 0 && S_.empty())) {
     logger_.printInfo(
         "Matrix provided to Factorise has size incompatible with symbolic "
         "object.\n");
+    invalid_input_ = true;
+    return;
+  }
+
+  if (n_ > 0 && FH_opt_.nb != S_.blockSize()) {
+    logger_.printInfo(
+        "Block size provided to Factorise differs from the one used by "
+        "Analyse.\n");
     invalid_input_ = true;
     return;
   }
@@ -305,6 +314,7 @@ void Factorise::processSupernodeTask(Int sn, const NodeContext& node) {
 void Factorise::processTask(Int sn) {
   // Run the task of sn, which is the top of a chain of single nodes or the
   // first head of a group
+  HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
   const FactoriseSchedule& schedule = S_.factoriseSchedule();
   assert(schedule.hasTask(sn));
   if (schedule.isSingle(sn))
@@ -376,8 +386,7 @@ void Factorise::processGroup(Int group) {
 
 bool Factorise::exceedsMemoryLimit(Int64 extra_bytes) const {
   if (FH_opt_.memory_limit >= kHighsInf) return false;
-  return num_.heldBytes() + memory_.heldBytes() + extra_bytes >
-         FH_opt_.memory_limit;
+  return num_bytes_ + memory_.heldBytes() + extra_bytes > FH_opt_.memory_limit;
 }
 
 void Factorise::processTreeSerial() {
@@ -414,27 +423,18 @@ void Factorise::processTreeParallel() {
     return;
   }
 
-  // The roots are single nodes or small roots, each with its own task. The
-  // other roots are spawned, and the first one runs on this thread, which
-  // otherwise would only wait.
-  highs::parallel::TaskGroup tg;
-  Int first_root = -1;
-  for (Int sn = 0; sn < S_.sn(); ++sn) {
-    if (S_.snParent(sn) != -1) continue;
-    if (first_root == -1)
-      first_root = sn;
-    else
-      tg.spawn([=]() { processTask(sn); });
-  }
-  if (first_root != -1) processTask(first_root);
+  // Many roots would overflow the deque if each had its own task.
+  const std::vector<Int>& roots = S_.factoriseSchedule().roots;
   HIPO_TIME_SCOPE(data_, kTimeFactoriseWaitTree);
-  tg.taskWait();
+  highs::parallel::for_each(0, (Int)roots.size(), [&](Int start, Int end) {
+    for (Int i = start; i < end; ++i) processTask(roots[i]);
+  });
 }
 
 Int Factorise::run() {
   if (invalid_input_) return kRetInvalidInput;
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_1;
   HIPO_TIME_SCOPE(data_, kTimeFactoriseOther);
 
   // The outputs reuse the memory of the previous factorisation. The values are
@@ -447,6 +447,9 @@ Int Factorise::run() {
   // one (empty) contribution per supernode and group; allocated only if there
   // are more than before
   cliques_.resize(S_.sn(), S_.factoriseSchedule().groups());
+
+  // Memory of Numeric doesn't change while the tree is processed
+  num_bytes_ = num_.heldBytes();
 
   // Layout of the factor: the frontal matrix of each supernode, one after the
   // other. factor_ reuses the memory of previous factorisations, and allocates
@@ -476,12 +479,13 @@ Int Factorise::run() {
   num_.S_ = &S_;
   num_.factor_ = &factor_;
   num_.data_ = &data_;
-  num_.options_ = &FH_opt_;
+  num_.options_ = FH_opt_;
   num_.scratch_ = &scratch_;
 
   if (Int status = num_.prepare()) return status;
+  num_.valid_ = true;
 
-  HIPO_CLOCK_STOP(1, data_, kTimeFactorise);
+  HIPO_CLOCK_STOP(1, data_, kTimeFactoriseWall);
 
   return kRetOk;
 }

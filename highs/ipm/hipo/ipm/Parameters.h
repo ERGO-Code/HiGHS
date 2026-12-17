@@ -57,11 +57,16 @@ const double kPoorCentralityAlpha = 0.1;
 // parameters for recovery policy
 const Int kActionPatience = 3;
 const Int kActionNumericalWindow = 5;
-const Int kMaxRegChanges = 2;
+const Int kMaxRegChanges = 4;
 const Int kCleanIterBeforeRegDecrease = 5;
 const double kShortStepAlpha = 0.1;
-const double kRegScaleFactor = 100.0;
+const double kRegPrimalIncreaseFactor = 10.0;
+const double kRegDualIncreaseFactor = 10.0;
+const double kLocalRegDecreaseFactor = 100.0;
 const double kMinRegFactor = 1e-3;
+const double kRegDecreaseFactor = 10.0;
+const double kRegUndoAlpha = 0.02;
+const Int kMaxRegUndos = 2;
 
 // parameters for nearly free columns
 const double kGuardAlpha = 0.01;
@@ -74,18 +79,14 @@ const double kRecentreSigmaMin = 0.5;
 const Int kRecentreIter = 2;
 const double kCentredProductRatio = 0.1;
 
-// parameters for choice of AS or NE
-const double kSystemSpopsWeight = 30.0;
-const double kSystemRatioOpsThresh = 10.0;
-const double kSystemRatioSnThresh = 1.5;
+// parameters for choice of AS or NE and of the ordering
+const double kCostSpopsWeight = 100.0;
+const double kCostPerSn = 5e4;
 const double kSystemSymbNzMult = 5.0;
 
 // parameters for choice of parallelism
 const double kParallelLargeFlopsThresh = 1e7;
 const Int kParallelMinNumberSn = 10;
-
-// parameters for choice of ordering
-const double kOrderingFlopsThresh = 1.2;
 
 // parameters for choice of factorisation
 const double kUplookFlopsThresh = 1e6;
@@ -99,6 +100,10 @@ const Int64 kUplookTimeCheckWork = 10000000;
 
 // parameters for skipping AS or NE
 const double kSkipSystemNzBoundsRatio = 50.0;
+const double kSkipASSmallNEFlops = 1e12;
+const double kSkipASTinyNEFlops = 1e10;
+const double kSkipASMinNzAS = 1e6;
+const double kSkipASDenseColRatio = 10.0;
 
 // Below this many bytes required, memory is not checked, since reading the
 // available memory costs about 30us of file reads on Linux

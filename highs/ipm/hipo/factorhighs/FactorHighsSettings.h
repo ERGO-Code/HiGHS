@@ -11,9 +11,8 @@
 
 // Choose level of timing:
 // - 0: no timing
-// - 1: basic timing
-// - 2: advanced timing
-// - 3: extreme timing (timing of each BLAS call, considerably slower)
+// - 1: timing of analyse, factorise and solve, by category
+// - 2: also timing of each BLAS call (considerably slower)
 #define HIPO_TIMING_LEVEL 0
 
 // ===========================================================================

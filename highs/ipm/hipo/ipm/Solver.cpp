@@ -29,6 +29,7 @@ void Solver::chooseAllowedParallelism(const HighsOptions& Hoptions) {
   options_.setParallel(ParallelTechnique::kAnalyse, ParallelType::kOn);
   options_.setParallel(ParallelTechnique::kOrderNE, ParallelType::kOn);
   options_.setParallel(ParallelTechnique::kOrderAS, ParallelType::kOn);
+  options_.setParallel(ParallelTechnique::kMetis, ParallelType::kOn);
   if (Hoptions.parallel == kHighsOffString) {
     options_.setParallel(ParallelTechnique::kTree, ParallelType::kOff);
     options_.setParallel(ParallelTechnique::kNode, ParallelType::kOff);
@@ -1378,6 +1379,7 @@ void Solver::runDiagnostics() {
                             options_.factor == kHighsChooseString;
   capabilities.can_drop_pivots =
       LS_ && LS_->canDropPivots() && options_.nla == kHipoNormalEqString;
+  capabilities.can_decrease_reg = controls_.reg_p_scale > 1.0;
   const Recovery::ProposedAction proposed =
       recovery_.proposeAction(record.report, capabilities);
   record.action = proposed.action;
@@ -1406,8 +1408,8 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
       break;
 
     case RecoveryAction::kIncreaseReg:
-      controls_.reg_p_scale *= kRegScaleFactor;
-      controls_.reg_d_scale *= kRegScaleFactor;
+      controls_.reg_p_scale *= kRegPrimalIncreaseFactor;
+      controls_.reg_d_scale *= kRegDualIncreaseFactor;
       log_stream << "Applied " << name << ", regularisation scales "
                  << sci(controls_.reg_p_scale, 0, 1) << " "
                  << sci(controls_.reg_d_scale, 0, 1) << "\n";
@@ -1422,7 +1424,7 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
         for (Int k : indices) {
           double& factor = factors[k];
           const double new_factor =
-              std::max(factor / kRegScaleFactor, kMinRegFactor);
+              std::max(factor / kLocalRegDecreaseFactor, kMinRegFactor);
           if (new_factor < factor) {
             factor = new_factor;
             ++changed;
@@ -1444,13 +1446,13 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
 
     case RecoveryAction::kDecreaseReg:
       controls_.reg_p_scale =
-          std::max(1.0, controls_.reg_p_scale / kRegScaleFactor);
+          std::max(1.0, controls_.reg_p_scale / kRegDecreaseFactor);
       log_stream << "Applied " << name << ", primal regularisation scale "
                  << sci(controls_.reg_p_scale, 0, 1) << "\n";
       break;
 
     case RecoveryAction::kUndoDecreaseReg:
-      controls_.reg_p_scale *= kRegScaleFactor;
+      controls_.reg_p_scale *= kRegDecreaseFactor;
       log_stream << "Applied " << name << ", primal regularisation scale "
                  << sci(controls_.reg_p_scale, 0, 1) << "\n";
       break;

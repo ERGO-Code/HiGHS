@@ -115,6 +115,9 @@ typedef struct ctrl_t {
   void *stop_data;                    /*!< User data passed to should_stop */
   int stopped;                        /*!< Set once should_stop returned nonzero */
 
+  /* Parallel ordering */
+  Highs_METIS_Fork fork;              /*!< Runs two tasks in parallel, may be NULL */
+
 } ctrl_t;
 
 
