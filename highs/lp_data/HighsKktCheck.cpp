@@ -61,7 +61,7 @@ std::string HighsKktCheck::statusToString(
     case HighsKktCheckStatus::kSatisfied:
       return "Satisfied";
     case HighsKktCheckStatus::kNotSatisfied:
-      return "Not satsfied";
+      return "Not satisfied";
     case HighsKktCheckStatus::kError:
       return "Error";
     case HighsKktCheckStatus::kPostsolveOk:
