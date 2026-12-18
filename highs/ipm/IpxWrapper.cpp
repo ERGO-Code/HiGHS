@@ -24,14 +24,15 @@ HighsStatus solveLpIpx(HighsLpSolverObject& solver_object) {
   return solveLpIpx(solver_object.options_, solver_object.timer_,
                     solver_object.lp_, solver_object.basis_,
                     solver_object.solution_, solver_object.model_status_,
-                    solver_object.highs_info_, solver_object.callback_);
+                    solver_object.highs_info_, solver_object.callback_,
+                    solver_object.kkt_check_);
 }
 
 HighsStatus solveLpIpx(const HighsOptions& options, HighsTimer& timer,
                        const HighsLp& lp, HighsBasis& highs_basis,
                        HighsSolution& highs_solution,
                        HighsModelStatus& model_status, HighsInfo& highs_info,
-                       HighsCallback& callback) {
+                       HighsCallback& callback, HighsKktCheck* kkt_check) {
   // Use IPX to try to solve the LP
   //
   // Can return HighsModelStatus (HighsStatus) values:
@@ -118,16 +119,10 @@ HighsStatus solveLpIpx(const HighsOptions& options, HighsTimer& timer,
     assert(111 == 222);
   }
 
-  parameters.ipm_feasibility_tol = min(options.primal_feasibility_tolerance,
-                                       options.dual_feasibility_tolerance);
-  parameters.ipm_optimality_tol = 1e-1 * options.optimality_tolerance;
-  parameters.start_crossover_tol = options.start_crossover_tolerance;
-
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    parameters.ipm_feasibility_tol = options.kkt_tolerance;
-    parameters.ipm_optimality_tol = 1e-1 * options.kkt_tolerance;
-    parameters.start_crossover_tol = 1e-1 * options.kkt_tolerance;
-  }
+  HighsKktTolerances tolerances = options.getKktTolerances();
+  parameters.ipm_feasibility_tol = tolerances.ipm_feasibility;
+  parameters.ipm_optimality_tol = tolerances.ipm_optimality;
+  parameters.start_crossover_tol = tolerances.start_crossover;
 
   parameters.analyse_basis_data =
       kHighsAnalysisLevelNlaData & options.highs_analysis_level;
@@ -417,7 +412,8 @@ HighsStatus solveLpHipo(HighsLpSolverObject& solver_object) {
   return solveHipo(solver_object.options_, solver_object.timer_,
                    solver_object.lp_, HighsHessian{}, solver_object.basis_,
                    solver_object.solution_, solver_object.model_status_,
-                   solver_object.highs_info_, solver_object.callback_);
+                   solver_object.highs_info_, solver_object.callback_,
+                   solver_object.kkt_check_);
 }
 
 HighsStatus solveQpHipo(HighsQpSolverObject& solver_object) {
@@ -425,7 +421,7 @@ HighsStatus solveQpHipo(HighsQpSolverObject& solver_object) {
                    solver_object.model_.lp_, solver_object.model_.hessian_,
                    solver_object.basis_, solver_object.solution_,
                    solver_object.model_status_, solver_object.highs_info_,
-                   solver_object.callback_);
+                   solver_object.callback_, solver_object.kkt_check_);
 }
 
 static HighsInt prepareOpenBLAS(const HighsOptions& options) {
@@ -449,7 +445,7 @@ HighsStatus solveHipo(const HighsOptions& options, HighsTimer& timer,
                       const HighsLp& lp, const HighsHessian& Q,
                       HighsBasis& highs_basis, HighsSolution& highs_solution,
                       HighsModelStatus& model_status, HighsInfo& highs_info,
-                      HighsCallback& callback) {
+                      HighsCallback& callback, HighsKktCheck* kkt_check) {
   // Use HiPO
   //
   // Can return HighsModelStatus (HighsStatus) values:
@@ -494,17 +490,10 @@ HighsStatus solveHipo(const HighsOptions& options, HighsTimer& timer,
   // ipx_lps.control_ elapsed time
   hipo.setIpxTimerOffset(timer.read());
 
-  if (options.kkt_tolerance != kDefaultKktTolerance) {
-    highsLogUser(options.log_options, HighsLogType::kInfo,
-                 "IpxWrapper: feasibility_tol = %g; optimality_tol = %g; "
-                 "crossover_tol = %g\n",
-                 options.kkt_tolerance, 1e-1 * options.kkt_tolerance,
-                 1e-1 * options.kkt_tolerance);
-  }
-
   hipo.setOptions(options);
   hipo.setTimer(timer);
   hipo.setCallback(callback);
+  hipo.setKktCheck(kkt_check);
 
   // Load the problem
   hipo::Int load_status = hipo.load(lp, Q);

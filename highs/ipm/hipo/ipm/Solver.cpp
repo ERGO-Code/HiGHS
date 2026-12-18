@@ -76,17 +76,10 @@ void Solver::setOptions(const HighsOptions& highs_options) {
   // hipo::Logger::debug
 
   options_.timeless_log = highs_options.timeless_log;
-  options_.feasibility_tol =
-      std::min(highs_options.primal_feasibility_tolerance,
-               highs_options.dual_feasibility_tolerance);
-  options_.optimality_tol = 1e-1 * highs_options.optimality_tolerance;
-  options_.crossover_tol = highs_options.start_crossover_tolerance;
-
-  if (highs_options.kkt_tolerance != kDefaultKktTolerance) {
-    options_.feasibility_tol = highs_options.kkt_tolerance;
-    options_.optimality_tol = 1e-1 * highs_options.kkt_tolerance;
-    options_.crossover_tol = 1e-1 * highs_options.kkt_tolerance;
-  }
+  HighsKktTolerances tolerances = highs_options.getKktTolerances();
+  options_.feasibility_tol = tolerances.ipm_feasibility;
+  options_.optimality_tol = tolerances.ipm_optimality;
+  options_.crossover_tol = tolerances.start_crossover;
 
   // hipo uses same timer as highs, so it is fine to pass the same time limit
   options_.time_limit = highs_options.time_limit;
@@ -122,6 +115,9 @@ void Solver::setCallback(HighsCallback& callback) {
   control_.setCallback(callback);
 }
 void Solver::setTimer(const HighsTimer& timer) { control_.setTimer(timer); }
+void Solver::setKktCheck(HighsKktCheck* kkt_check) {
+  control_.setKktCheck(kkt_check);
+}
 
 void Solver::reset() {
   m_ = model_.m();
@@ -1812,49 +1808,93 @@ shouldTerminate Solver::checkTermination() {
 isSuccess Solver::checkTerminationKkt(bool stagnation) {
   if (!model_.lpOrig()) return false;
   if (model_.qp() && !model_.QOrig()) return false;
+  HighsKktCheck* kkt_check = control_.kktCheck();
+  if (!kkt_check) return false;
 
   const HighsLp& lp = *model_.lpOrig();
   HighsModelStatus model_status = HighsModelStatus::kOptimal;
-  HighsInfo highs_info;
   HighsSolution highs_solution;
-
-  // Allow kktCheck to print only in debug mode (this is a copy of highs
-  // options, not the original)
-  Hoptions_.output_flag = logger_.debug(2);
 
   getHipoNonVertexSolution(Hoptions_, lp, model_.n_orig(), model_.m_orig(),
                            model_.rhsOrig(), model_.constraintsOrig(), *this,
                            model_status, highs_solution);
 
+  HighsKktCheckControl kkt_check_control;
+  kkt_check_control.allow_logging = logger_.debug(2);
+  // By passing the user's values for the cost and bound norms, a
+  // comparison with the "active" values used for the KKT check (with
+  // the presolved model) will be made, and the internal values will
+  // overwrite these values
+  kkt_check_control.cost_norm = model_.normScaledObj();
+  kkt_check_control.bound_norm = model_.normScaledRhs();
+
+  kkt_check_control.max_violation =
+      stagnation ? kKktStagnationRelativeViolation
+                 : kKktDefaultMaxAllowedRelativeViolation;
+
+  HighsKktCheckStatus kkt_check_status;
+  if (model_.qp()) {
+    const HighsHessian& hessian = *model_.QOrig();
+    kkt_check_status =
+        kkt_check->status(model_status, lp, hessian, highs_solution,
+                          "During HiPO solve", &kkt_check_control);
+  } else {
+    kkt_check_status =
+        kkt_check->status(model_status, lp, highs_solution, "During HiPO solve",
+                          &kkt_check_control);
+  }
+  // Make sure that kkt_check_status is valid - just trapping coding
+  // errors
+  assert(kkt_check->statusIsValid(kkt_check_status));
+
+  // Comment on cost and bound norms for the model vs those used in
+  // KKT check
+  const std::string cost_bound_norm_statement =
+      kkt_check->getCostBoundNormStatement();
+  if (!cost_bound_norm_statement.empty())
+    logger_.printInfo("%s\n", cost_bound_norm_statement.c_str());
+
+  if (kkt_check->postsolveWarning()) {
+    // KKT check warns of a possible primal-dual postsolve error
+    const std::string postsolve_statement =
+        "Kkt check postsolve: " + kkt_check->getPostsolveStatement();
+    logger_.printw("%s", postsolve_statement.c_str());
+  }
+  // Assess kkt_check_status
+  //
+  // kSatisfied and kNotSatisfied are fine: nothing has gone wrong,
+  // and a definitive result is obtained
+  //
+  // Other valid returns indicate errors and should not occur, as they
+  // correspond to coding errors
+  assert(!kkt_check->statusIsError(kkt_check_status));
+
+  // By default the KKT check fails
   bool success = false;
 
-  if (model_.qp()) {
-    // HiGHS QP check does not check the optimality gap
-    if (it_->pdgap < options_.optimality_tol) {
-      std::vector<double> gradient;
-      model_.QOrig()->product(highs_solution.col_value, gradient);
-      for (Int i = 0; i < lp.num_col_; ++i) gradient[i] += lp.col_cost_[i];
+  const std::string optimality_statement = kkt_check->getOptimalityStatement();
 
-      getKktFailures(Hoptions_, true, lp, gradient, highs_solution, highs_info);
-
-      success = highs_info.num_primal_infeasibilities == 0 &&
-                highs_info.num_dual_infeasibilities <= 0 &&
-                highs_info.num_semi_infeasibilities <= 0;
-    }
-
-  } else {
-    const double max_violation = stagnation ? kKktStagnationRelativeViolation
-                                            : kKktMaxAllowedRelativeViolation;
-    lpNoBasisKktCheck(model_status, highs_info, lp, highs_solution, Hoptions_,
-                      "During HiPO solve", max_violation);
-    success = model_status == HighsModelStatus::kOptimal;
+  switch (kkt_check_status) {
+    case HighsKktCheckStatus::kSatisfied:
+      logger_.printInfo("%s\n", optimality_statement.c_str());
+      success = true;
+      break;
+    case HighsKktCheckStatus::kNotSatisfied:
+      logger_.printInfo("%s\n", optimality_statement.c_str());
+      break;
+    default:
+      // Log a KKT check error: none should occur, as they correspond
+      // to coding errors
+      const std::string kkt_statement =
+          "Kkt check status = \"" +
+          kkt_check->statusToString(kkt_check_status) + "\"";
+      logger_.printe("%s\n", kkt_statement.c_str());
   }
-
-  if (success)
+  if (success) {
     logger_.printInfo("Kkt check successful\n");
-  else
+  } else {
     logger_.printInfo("Kkt check failed\n");
-
+  }
   return success;
 }
 

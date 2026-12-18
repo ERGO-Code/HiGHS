@@ -88,6 +88,7 @@ class Logger {
 };
 
 // Functions to print using streams, taken from IPX.
+const HighsInt kPrintAsScientificInteger = 100000;
 std::string format(double d, Int width, Int prec,
                    std::ios_base::fmtflags floatfield);
 std::string integer(Int i, Int width = 0);

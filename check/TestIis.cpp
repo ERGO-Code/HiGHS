@@ -839,9 +839,9 @@ TEST_CASE("lp-feasibility-relaxation", "[iis]") {
     REQUIRE(solution.row_value[2] == lp.row_upper_[2] + 1);
   }
   std::string model = "galenet";
-  testFeasibilityRelaxation(model, 1, 1, 1, 28.0);
+  testFeasibilityRelaxation(model, 1, 1, 1, 0);
   model = "woodinfe";
-  testFeasibilityRelaxation(model, 1, 1, 1, 15.0);
+  testFeasibilityRelaxation(model, 1, 1, 1, 34080);
   model = "avgas";
   testFeasibilityRelaxation(model, 1, 1, 1, 0);
 
@@ -1087,7 +1087,7 @@ TEST_CASE("issue-3368", "[highs-callback]") {
   for (auto& sense : senses) {
     h.changeObjectiveSense(sense);
     h.feasibilityRelaxation(1.0, 1.0, 1.0);
-    REQUIRE(h.getObjectiveValue() == 1.0);
+    REQUIRE(h.getObjectiveValue() == 2.0);
     REQUIRE(h.getSolution().col_value[x] == 2.0);
     REQUIRE(h.getSolution().col_value[y] == 2.0);
   }

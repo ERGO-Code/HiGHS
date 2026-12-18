@@ -1451,10 +1451,7 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
   if (!ekk_status.has_invert) {
     // The LP has no invert to use, so have to set one up, but only
     // for the current basis, so return_value is the rank deficiency.
-    HighsLpSolverObject solver_object(lp, basis_, solution_, info_,
-                                      ekk_instance_, callback_, options_,
-                                      timer_);
-    solver_object.setProfiling(this->profiling_);
+    HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_);
     const bool only_from_known_basis = true;
     return_status = interpretCallStatus(
         options_.log_options,
@@ -1821,10 +1818,8 @@ HighsStatus Highs::getPrimalRayInterface(bool& has_primal_ray,
 }
 
 HighsStatus Highs::getRangingInterface() {
-  HighsLpSolverObject solver_object(model_.lp_, basis_, solution_, info_,
-                                    ekk_instance_, callback_, options_, timer_);
-  solver_object.setProfiling(this->profiling_);
-  solver_object.model_status_ = model_status_;
+  HighsLpSolverObject solver_object =
+      this->getLpSolverObject(model_.lp_, basis_);
   return getRangingData(this->ranging_, solver_object);
 }
 
@@ -2210,9 +2205,18 @@ HighsStatus Highs::elasticityFilterReturn(
     this->model_.lp_.a_matrix_.productQuad(this->solution_.row_value,
                                            this->solution_.col_value);
     this->solution_.value_valid = true;
-    // Set the feasibility objective and any KKT failures
-    info_.objective_function_value = objective_function_value;
+    // The feasibility objective is not the LP objective value and,
+    // prior to creating the HighsKktCheck class, the feasibility
+    // objective was returned by setting
+    //
+    // info_.objective_function_value = objective_function_value;
+    //
+    // here
     getKktFailures(options_, model_, solution_, basis_, info_);
+    // Since getKktFailures records the LP objective value in
+    // info_.objective_function_value, if there's a desire to revert
+    // to recording the feasibility objective, set
+    // info_.objective_function_value = objective_function_value here
     info_.valid = true;
   }
 
@@ -2904,9 +2908,11 @@ void Highs::clearZeroHessian() {
   }
 }
 
-void Highs::callLpKktCheck(const HighsLp& lp, const std::string& message) {
-  lpKktCheck(this->model_status_, this->info_, lp, this->solution_,
-             this->basis_, this->options_, message);
+HighsKktCheckStatus Highs::lpKktCheck(const HighsLp& lp,
+                                      const std::string& message) {
+  HighsKktCheck kkt_check(this->info_, this->options_);
+  return kkt_check.status(this->model_status_, lp, this->solution_,
+                          this->basis_, message);
 }
 
 HighsStatus Highs::invertRequirementError(
@@ -3159,15 +3165,7 @@ HighsStatus Highs::userScaleSolution(HighsUserScaleData& data,
   if (has_integrality)
     info_.mip_dual_bound *= (bound_scale_value * objective_scale_value);
 
-  HighsUndoStack options_undo;
-  // Remember to check primal feasibility using the tolerance used
-  // when the model was solved
-  if (model_.isMip() && !options_.solve_relaxation)
-    options_undo.set(options_.primal_feasibility_tolerance,
-                     options_.getMipPrimalFeasibilityTolerance());
   getKktFailures(options_, model_, solution_, basis_, info_);
-  // Restore the primal feasibility tolerance
-  options_undo.reset();
   return reportKktFailures(model_.lp_, options_, info_,
                            "After removing user scaling")
              ? HighsStatus::kWarning

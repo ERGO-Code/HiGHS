@@ -484,7 +484,7 @@ TEST_CASE("LP-modification", "[highs_test_lp_modification]") {
 
   Highs highs;
   highs.passOptions(options);
-  if (!dev_run) highs.setOptionValue("output_flag", false);
+  highs.setOptionValue("output_flag", dev_run);
   return_status = highs.setOptionValue("highs_debug_level", 3);
   REQUIRE(return_status == HighsStatus::kOk);
 

@@ -50,8 +50,7 @@ HighsStatus solveCatchCall(const HighsLogOptions& log_options,
 // Solve by recursion, so that the IPM fallback and clean-up logic in
 // solveLp is shared with explicit solver choices. HiPO falls back to
 // IPX if it's not available.
-static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
-                                        const std::string& message) {
+static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object) {
   HighsOptions& options = solver_object.options_;
   const HighsLp& lp = solver_object.lp_;
   // Highs::run skips presolve if there is a basis, on the basis that
@@ -78,7 +77,7 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
   options_undo.set(options.hipo_limit_to_available_memory, true);
   auto solveWith = [&](const std::string& solver) {
     options.solver = solver;
-    return solveLp(solver_object, message);
+    return solveLp(solver_object);
   };
   const std::string& selected_solver_string =
       selected_solver == HighsSolverSelect::kIpx    ? kIpxString
@@ -152,8 +151,7 @@ static HighsStatus solveLpWithSelection(HighsLpSolverObject& solver_object,
 }
 
 // The method below runs the simplex, IPX, HiPO or PDLP solver on the LP
-HighsStatus solveLp(HighsLpSolverObject& solver_object,
-                    const std::string& message) {
+HighsStatus solveLp(HighsLpSolverObject& solver_object) {
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = solver_object.lp_;
   HighsStatus call_status;
@@ -166,13 +164,13 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
   if (!unconstrained && options.solver == kHighsChooseString &&
       useSolverSelection(options.solver_select_strategy) &&
       !options.run_centring)
-    return solveLpWithSelection(solver_object, message);
+    return solveLpWithSelection(solver_object);
 
   // Reset unscaled model status and solution params - except for
   // iteration counts
   resetModelStatusAndHighsInfo(solver_object);
   highsLogUser(options.log_options, HighsLogType::kInfo,
-               (message + "\n").c_str());
+               (solver_object.message_ + "\n").c_str());
   if (options.highs_debug_level > kHighsDebugLevelMin) {
     // Shouldn't have to check validity of the LP since this is done when it is
     // loaded or modified
@@ -300,8 +298,7 @@ HighsStatus solveLp(HighsLpSolverObject& solver_object,
     if (return_status == HighsStatus::kError) return return_status;
   }
   // Analyse the HiGHS (basic) solution
-  if (debugHighsLpSolution(message, solver_object) ==
-      HighsDebugStatus::kLogicalError)
+  if (debugHighsLpSolution(solver_object) == HighsDebugStatus::kLogicalError)
     return_status = HighsStatus::kError;
   return return_status;
 }
@@ -370,9 +367,6 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
   double primal_feasibility_tolerance = options.primal_feasibility_tolerance;
   double dual_feasibility_tolerance = options.dual_feasibility_tolerance;
 
-  // Initialise the objective value calculation. Done using
-  // HighsSolution so offset is vanilla
-  HighsCDouble objective_quad = double(lp.offset_);
   info.num_primal_infeasibilities = 0;
   info.max_primal_infeasibility = 0;
   info.sum_primal_infeasibilities = 0;
@@ -550,7 +544,6 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
           std::max(fractionality(value), info.max_integrality_violation);
       // semi-continuous variables are sure to be zero or continuous
     }
-    objective_quad += HighsCDouble(value) * HighsCDouble(cost);
     if (primal_infeasibility > primal_feasibility_tolerance)
       info.num_primal_infeasibilities++;
     info.sum_primal_infeasibilities += primal_infeasibility;
@@ -562,8 +555,8 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     info.max_dual_infeasibility =
         std::max(dual_infeasibility, info.max_dual_infeasibility);
   }
-  double objective = double(objective_quad);
-  info.objective_function_value = objective;
+  info.objective_function_value =
+      double(lp.objectiveValueQuad(solution.col_value));
 
   solution.value_valid = true;
   solution.dual_valid = is_lp;
@@ -596,7 +589,7 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     if (is_lp) {
       info.primal_dual_objective_error = 0;
     } else {
-      info.mip_dual_bound = objective;
+      info.mip_dual_bound = info.objective_function_value;
       info.mip_gap = 0;
       info.primal_dual_integral = 0;
     }
@@ -1051,15 +1044,11 @@ void assessExcessiveObjectiveBoundScaling(const HighsOptions& options,
 
   // Assess the reationship between extreme objective/bound values and
   // feasibility tolerances
-  const bool use_mip_feasibility_tolerances =
-      model.isMip() && !options.solve_relaxation;
-  const double use_primal_feasibility_tolerance =
-      use_mip_feasibility_tolerances
-          ? options.getMipPrimalFeasibilityTolerance()
-          : options.primal_feasibility_tolerance;
-  const double use_dual_feasibility_tolerance =
-      use_mip_feasibility_tolerances ? options.getMipDualFeasibilityTolerance()
-                                     : options.dual_feasibility_tolerance;
+  const bool solve_as_mip = model.isMip() && !options.solve_relaxation;
+  HighsKktTolerances tolerances = options.getKktTolerances(solve_as_mip);
+  const double use_primal_feasibility_tolerance = tolerances.primal_feasibility;
+  const double use_dual_feasibility_tolerance = tolerances.dual_feasibility;
+
   const double max_objective =
       std::max(max_effective_col_cost, max_hessian_value);
   const double max_bound =
@@ -1132,8 +1121,7 @@ bool useHipo(const HighsOptions& options,
   return use_hipo;
 }
 
-HighsStatus solveQp(HighsQpSolverObject& solver_object,
-                    const std::string& message) {
+HighsStatus solveQp(HighsQpSolverObject& solver_object) {
   HighsModel& model_ = solver_object.model_;
   HighsBasis& basis = solver_object.basis_;
   HighsSolution& solution = solver_object.solution_;
@@ -1202,8 +1190,7 @@ HighsStatus solveQp(HighsQpSolverObject& solver_object,
   HighsStatus return_status = call_status;
   if (return_status == HighsStatus::kError) return return_status;
 
-  // Get the objective and any KKT failures
-  info.objective_function_value = model_.objectiveValue(solution.col_value);
+  // Get any KKT failures
   getQpKktFailures(options, model_, solution, info);
   info.valid = true;
   if (model_status == HighsModelStatus::kOptimal)
@@ -1258,8 +1245,7 @@ HighsStatus checkOptimality(const std::string& solver_type,
   return HighsStatus::kError;
 }
 
-HighsStatus solveMip(HighsMipSolverObject& solver_object,
-                     const string& message) {
+HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   HighsStatus return_status = HighsStatus::kOk;
   HighsLp& lp = solver_object.lp_;
   HighsSolution& solution = solver_object.solution_;
@@ -1322,14 +1308,6 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object,
   // Extract the solution
   if (solver.solution_objective_ != kHighsInf) {
     // There is a primal solution
-    //
-    // If the original model has semi-variables, its solution is
-    // (still) given by the first lp.num_col_ entries of the
-    // solution from the MIP solver
-    //
-    // #2547 This resize is unnecessary
-    //
-    // solution.col_value.resize(lp.num_col_);
     solution.col_value = solver.solution_;
     saved_objective_and_solution = solver.saved_objective_and_solution_;
     lp.a_matrix_.productQuad(solution.row_value, solution.col_value);
@@ -1344,24 +1322,30 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object,
   // Check that no modified upper bounds for semi-variables are active
   if (solution.value_valid &&
       activeModifiedUpperBounds(options, lp, solution.col_value)) {
-    solution.value_valid = false;
+    solution.clear();
+    solver.solution_objective_ = kHighsInf;
     model_status = HighsModelStatus::kSolveError;
     return_status = HighsStatus::kError;
   }
   // There is no dual solution: should be so by default
   assert(!solution.dual_valid);
+  if (solution.value_valid) {
+    // solver.solution_ may include extra binary variables required to
+    // convert semi-variables. These are just ignored, but need to make
+    // the solution the right size
+    solution.col_value.resize(lp.num_col_);
+  } else {
+    // Without a primal solution, the objective won't be recomputed in
+    // getLpKktFailures - which only invalidates the KKT measures in
+    // info, so set the objective value (which will be inf)
+    assert(solution.col_value.size() == 0);
+    assert(solver.solution_objective_ == kHighsInf);
+    info.objective_function_value = solver.solution_objective_;
+  }
   HighsBasis basis;
-  // Get the objective and any KKT failures
-  info.objective_function_value = solver.solution_objective_;
-  // Remember to judge primal feasibility according to
-  // mip_feasibility_tolerance, so take a copy of the original
-  // value...
-  options_undo.set(options.primal_feasibility_tolerance,
-                   options.getMipPrimalFeasibilityTolerance());
-  // NB getKktFailures sets the primal and dual solution status
+  // Get any KKT failures, noting that getKktFailures sets the primal
+  // and dual solution status
   getLpKktFailures(options, lp, solution, basis, info);
-  // Recover the primal feasibility tolerance
-  options_undo.reset();
   // Set the MIP-specific values of info
   info.mip_node_count = solver.node_count_;
   info.mip_dual_bound = solver.dual_bound_;
@@ -1396,4 +1380,47 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object,
       info.primal_solution_status = kSolutionStatusInfeasible;
   }
   return return_status;
+}
+
+HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
+                                  const HighsLp& lp,
+                                  const HighsOptions& options) {
+  const bool have_primal_solution =
+      presolve.data_.recovered_solution_.value_valid;
+  // Need at least a primal solution
+  if (!have_primal_solution)
+    return HighsPostsolveStatus::kNoPrimalSolutionError;
+  const bool have_dual_solution = presolve.data_.recovered_solution_.dual_valid;
+  const HighsInt report_3040_col = -578;
+  const bool have_basis = presolve.data_.recovered_basis_.valid;
+  presolve.data_.postSolveStack.undo(
+      options, presolve.data_.recovered_solution_,
+      presolve.data_.recovered_basis_, 0, report_3040_col);
+  if (have_basis && !isBasisConsistent(lp, presolve.data_.recovered_basis_)) {
+    // Recovered basis was assumed to be consistent, but #3323
+    // exposes that in exceptional circumstances it may not be,
+    // so check here and return solver error if it is
+    // inconsistent
+    highsLogUser(options.log_options, HighsLogType::kError,
+                 "Highs::runPostsolve: Error in basis after postsolve\n");
+    return HighsPostsolveStatus::kBasisError;
+  }
+  // Compute the row activities
+  assert(lp.a_matrix_.isColwise());
+  calculateRowValuesQuad(lp, presolve.data_.recovered_solution_);
+
+  if (have_dual_solution && lp.sense_ == ObjSense::kMaximize) {
+    // Negate the dual values since lp is a maximization
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+      presolve.data_.recovered_solution_.col_dual[iCol] *= -1;
+    for (HighsInt iRow = 0; iRow < lp.num_row_; iRow++)
+      presolve.data_.recovered_solution_.row_dual[iRow] *= -1;
+  }
+
+  // Ensure that the postsolve status is used to set
+  // presolve.postsolve_status_, as well as being returned
+  HighsPostsolveStatus postsolve_status =
+      HighsPostsolveStatus::kSolutionRecovered;
+  presolve.postsolve_status_ = postsolve_status;
+  return postsolve_status;
 }
