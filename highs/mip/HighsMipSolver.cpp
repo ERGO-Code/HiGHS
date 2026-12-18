@@ -332,13 +332,14 @@ restart:
       mipdata_->domains.emplace_back(mipdata_->getDomain());
       mipdata_->cutpools.emplace_back(
           numCol(), options_mip_->mip_pool_age_limit,
-          options_mip_->mip_pool_soft_limit, mipdata_->cutpools.size());
+          options_mip_->mip_pool_soft_limit,
+          static_cast<HighsInt>(mipdata_->cutpools.size()));
       mipdata_->conflictpools.emplace_back(5 * options_mip_->mip_pool_age_limit,
                                            options_mip_->mip_pool_soft_limit);
       mipdata_->domains.back().addCutpool(mipdata_->cutpools.back());
       assert(mipdata_->domains.back().getDomainChangeStack().empty());
       mipdata_->domains.back().addConflictPool(mipdata_->conflictpools.back());
-      mipdata_->pseudocosts.emplace_back(*this);
+      mipdata_->pseudocosts.emplace_back(*this, mipdata_->getPseudoCost());
       mipdata_->workers.emplace_back(
           *this, &mipdata_->lps.back(), &mipdata_->domains.back(),
           &mipdata_->cutpools.back(), &mipdata_->conflictpools.back(),
@@ -368,7 +369,7 @@ restart:
     worker.getGlobalDomain().addCutpool(worker.getCutPool());
     assert(worker.getGlobalDomain().getDomainChangeStack().empty());
     worker.getGlobalDomain().addConflictPool(worker.getConflictPool());
-    mipdata_->pseudocosts.emplace_back(*this);
+    mipdata_->pseudocosts.emplace_back(*this, mipdata_->getPseudoCost());
     worker.setPseudocost(&mipdata_->pseudocosts.back());
     worker.getLpRelaxation().setMipWorker(worker);
     worker.resetSearch();

@@ -179,6 +179,8 @@ bool HPresolve::okSetupPresolveDataStructures() {
     if (!okReserve(liftingOpportunities, model->num_row_)) return false;
     if (!singleEquationChecks.resize(model->num_row_, model->num_col_))
       return false;
+    if (!okResize(rowHasDualSubstCandidate, model->num_row_, HighsBool{1}))
+      return false;
     return true;
   };
 
@@ -627,6 +629,7 @@ void HPresolve::markChangedRow(HighsInt row) {
     changedRowFlag[row] = true;
   }
   singleEquationChecks.resetRow(row);
+  rowHasDualSubstCandidate[row] = true;
 }
 
 void HPresolve::markChangedCol(HighsInt col) {
@@ -1177,6 +1180,7 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
         if (have_row_names)
           model->row_names_[newRowIndex[i]] = std::move(model->row_names_[i]);
         changedRowFlag[newRowIndex[i]] = changedRowFlag[i];
+        rowHasDualSubstCandidate[newRowIndex[i]] = rowHasDualSubstCandidate[i];
       }
     }
   }
@@ -1232,6 +1236,7 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   changedRowFlag.resize(model->num_row_);
   singleEquationChecks.shrink(newRowIndex, newColIndex, model->num_row_,
                               model->num_col_);
+  rowHasDualSubstCandidate.resize(model->num_row_);
 
   numDeletedRows = 0;
   postsolve_stack.compressIndexMaps(newRowIndex, newColIndex);
@@ -1413,6 +1418,8 @@ bool HPresolve::addToMatrix(
   if (!okResize(rowDeleted, model->num_row_, uint8_t{0})) return false;
   if (!singleEquationChecks.resize(model->num_row_, model->num_col_))
     return false;
+  if (!okResize(rowHasDualSubstCandidate, model->num_row_, HighsBool{1}))
+    return false;
 
   // initialise row names
   if (!okResize(model->row_names_, model->num_row_, std::string{}))
@@ -1493,6 +1500,7 @@ void HPresolve::markRowDeleted(HighsInt row) {
   rowDeleted[row] = true;
   ++numDeletedRows;
   singleEquationChecks.resetRow(row);
+  rowHasDualSubstCandidate[row] = true;
 }
 
 void HPresolve::markColDeleted(HighsInt col) {
@@ -2163,6 +2171,7 @@ HPresolve::Result HPresolve::transformColumn(
           double val = Avalue[coliter];
           Avalue[coliter] *= scale;
           HighsInt row = Arow[coliter];
+          rowHasDualSubstCandidate[row] = true;
           double rowConstant = val * constant;
           if (model->row_lower_[row] != -kHighsInf)
             model->row_lower_[row] -= rowConstant;
@@ -4886,6 +4895,7 @@ HPresolve::Result HPresolve::substitute(HighsInt substcol, HighsInt staycol,
     for (const HighsSliceNonzero& nonzero : getColumnVector(staycol)) {
       ++rowsizeInteger[nonzero.index()];
       --rowsizeImplInt[nonzero.index()];
+      rowHasDualSubstCandidate[nonzero.index()] = true;
     }
   }
 

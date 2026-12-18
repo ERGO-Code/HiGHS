@@ -63,6 +63,16 @@ HighsPseudocost::HighsPseudocost(const HighsMipSolver& mipsolver)
   }
 }
 
+HighsPseudocost::HighsPseudocost(const HighsMipSolver& mipsolver,
+                                 const HighsPseudocost& pscost)
+    : HighsPseudocost(mipsolver) {
+  // Initialise conflict scores separately as they're not regularly synced
+  conflictscoreup = pscost.conflictscoreup;
+  conflictscoredown = pscost.conflictscoredown;
+  conflict_weight = pscost.conflict_weight;
+  conflict_avg_score = pscost.conflict_avg_score;
+}
+
 HighsPseudocostInitialization::HighsPseudocostInitialization(
     const HighsPseudocost& pscost, HighsInt maxCount)
     : pseudocostup(pscost.pseudocostup),

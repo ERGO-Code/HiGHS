@@ -158,7 +158,7 @@ HighsInt HighsSeparation::separationRound(HighsDomain& propdomain,
   // Also separate the global cut pool
   if (&mipworker_.getCutPool() != &mipdata.getCutPool()) {
     mipdata.getCutPool().separate(sol.col_value, propdomain, cutset,
-                                  mipdata.feastol, mipdata.cutpools, true);
+                                  mipdata.feastol, mipdata.cutpools, lp);
   }
 
   if (cutset.numCuts() > 0) {
