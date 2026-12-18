@@ -217,7 +217,7 @@ struct HighsProfiling {
 using HighsProfilingScope = HighsClockScope<HighsProfiling>;
 
 struct HighsSimplexStats {
-  bool valid;
+  bool valid = false;
   HighsInt iteration_count;
   HighsInt num_invert;
   HighsInt last_invert_num_el;
