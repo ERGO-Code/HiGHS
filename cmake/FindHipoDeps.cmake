@@ -507,10 +507,11 @@ function(highs_configure_blas)
             endforeach()
         endif()
 
-        if(DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION)
-            set(_highs_blas_ipo_backup "${CMAKE_INTERPROCEDURAL_OPTIMIZATION}")
-        endif()
-        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+        # No LTO for OpenBLAS: with --exclude-libs (below), LTO drops its weak
+        # SME ABI stubs on Linux ARM64 (undefined __arm_tpidr2_save). A normal
+        # variable, since CMakeLists.txt sets one that a cache entry would not
+        # override; function-local, so HiGHS keeps its IPO setting.
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 
         # Always link this CBLAS-only OpenBLAS statically: a shared one has the
         # soname libopenblas.so.0 of a system OpenBLAS, so the loader may use
@@ -541,10 +542,6 @@ function(highs_configure_blas)
 
         if(ALL_TESTS)
             set(BUILD_TESTING ON CACHE BOOL "" FORCE)
-        endif()
-
-        if(DEFINED _highs_blas_ipo_backup)
-            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION "${_highs_blas_ipo_backup}" CACHE BOOL "" FORCE)
         endif()
 
         list(POP_BACK CMAKE_MESSAGE_INDENT)
