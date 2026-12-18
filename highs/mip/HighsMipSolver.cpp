@@ -1314,6 +1314,7 @@ void HighsMipSolver::cleanupSolve() {
   if (improving_solution_file_ != nullptr) fclose(improving_solution_file_);
 }
 
+// Report format mirrored for unconstrained MIPs in solveUnconstrainedHighsLp
 void HighsMipSolver::solvingReport(const std::string& solutionstatus) const {
   std::array<char, 128> gapString =
       getGapString(gap_, primal_bound_, options_mip_);

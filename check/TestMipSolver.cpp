@@ -445,7 +445,13 @@ TEST_CASE("MIP-unbounded", "[highs_test_mip_solver]") {
 TEST_CASE("MIP-unconstrained-log", "[highs_test_mip_solver]") {
   // Downstream log parsers (e.g. OR-Tools) expect the unconstrained MIP
   // solving report to end like the MIP solver's
+  const std::string report_end =
+      "  Max sub-MIP depth 0\n"
+      "  Nodes             0\n"
+      "  Repair LPs        0\n"
+      "  LP iterations     0\n";
   Highs highs;
+  // Not output_flag: that would also silence the logging callback
   if (!dev_run) highs.setOptionValue("log_to_console", false);
   std::string log;
   highs.setCallback([&log](int, const std::string& message,
@@ -462,10 +468,23 @@ TEST_CASE("MIP-unconstrained-log", "[highs_test_mip_solver]") {
   REQUIRE(highs.run() == HighsStatus::kOk);
   REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
   REQUIRE(log.find("Solving an unconstrained MIP") != std::string::npos);
-  REQUIRE(log.find("  Max sub-MIP depth 0\n"
-                   "  Nodes             0\n"
-                   "  Repair LPs        0\n"
-                   "  LP iterations     0\n") != std::string::npos);
+  REQUIRE(log.find(report_end) != std::string::npos);
+
+  // Same model with the bound as a row goes through the MIP solver,
+  // whose report must end the same way
+  lp.col_lower_ = {-inf};
+  lp.num_row_ = 1;
+  lp.row_lower_ = {42};
+  lp.row_upper_ = {inf};
+  lp.a_matrix_.start_ = {0, 1};
+  lp.a_matrix_.index_ = {0};
+  lp.a_matrix_.value_ = {1};
+  log.clear();
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(log.find("Solving an unconstrained MIP") == std::string::npos);
+  REQUIRE(log.find(report_end) != std::string::npos);
 }
 
 TEST_CASE("MIP-od", "[highs_test_mip_solver]") {

@@ -650,13 +650,13 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     total += timer.read();
     highsLogUser(log_options, HighsLogType::kInfo, "  Timing            %.2f\n",
                  total);
-    // Match the end of HighsMipSolver's report: downstream log parsers
-    // (e.g. OR-Tools) look for "LP iterations"
+    // Mirror the end of HighsMipSolver::solvingReport, since downstream
+    // log parsers (e.g. OR-Tools) parse these lines
     highsLogUser(log_options, HighsLogType::kInfo,
                  "  Max sub-MIP depth 0\n"
-                 "  Nodes             0\n"
-                 "  Repair LPs        0\n"
-                 "  LP iterations     0\n");
+                 "  Nodes             0\n");
+    highsLogUser(log_options, HighsLogType::kInfo, "  Repair LPs        0\n");
+    highsLogUser(log_options, HighsLogType::kInfo, "  LP iterations     0\n");
   }
   return HighsStatus::kOk;
 }
