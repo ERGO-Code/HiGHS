@@ -95,7 +95,7 @@ class RunDataRecordDouble : public RunDataRecord {
 };
 
 struct HighsRunDataStruct {
-  bool valid;
+  bool valid = false;
   HighsInt presolved_model_num_col;
   HighsInt presolved_model_num_row;
   HighsInt presolved_model_num_nz;
