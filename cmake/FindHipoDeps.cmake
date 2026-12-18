@@ -512,11 +512,10 @@ function(highs_configure_blas)
         endif()
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
 
-        if(BUILD_DOTNET)
-            # The NuGet package ships only libhighs_extras, so link OpenBLAS
-            # into it (as on Windows). Function-local, so HiGHS stays shared.
-            set(BUILD_SHARED_LIBS OFF)
-        endif()
+        # Always link this CBLAS-only OpenBLAS statically: a shared one has the
+        # soname libopenblas.so.0 of a system OpenBLAS, so the loader may use
+        # either for both (#3983). Function-local, so HiGHS stays shared.
+        set(BUILD_SHARED_LIBS OFF)
 
         message(CHECK_START "Fetching OpenBLAS")
         list(APPEND CMAKE_MESSAGE_INDENT "  ")
@@ -770,6 +769,14 @@ function(highs_link_blas target_name)
     # PRIVATE: a shared highs_extras is loaded at run time, so a consumer never
     # links to its BLAS, and a static one still passes BLAS on for linking only
     target_link_libraries(${target_name} PRIVATE ${HIGHS_BLAS_TARGET})
+
+    if(BUILD_OPENBLAS AND UNIX AND NOT APPLE)
+        # Keep the built OpenBLAS private to the shared library it ends up in,
+        # so it neither serves nor binds to another BLAS in the process.
+        # PUBLIC reaches libhighs when highs_extras is static.
+        target_link_options(${target_name} PUBLIC
+            "$<BUILD_INTERFACE:LINKER:--exclude-libs,$<TARGET_FILE_NAME:${HIGHS_BLAS_TARGET}>>")
+    endif()
 
     if(HIGHS_BLAS_INCLUDE_DIRS)
         target_include_directories(${target_name} PRIVATE ${HIGHS_BLAS_INCLUDE_DIRS})
