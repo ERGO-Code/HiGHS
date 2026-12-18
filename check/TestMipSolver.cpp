@@ -442,6 +442,32 @@ TEST_CASE("MIP-unbounded", "[highs_test_mip_solver]") {
   highs.resetThreadScheduler(true);
 }
 
+TEST_CASE("MIP-unconstrained-log", "[highs_test_mip_solver]") {
+  // Downstream log parsers (e.g. OR-Tools) expect the unconstrained MIP
+  // solving report to end like the MIP solver's
+  Highs highs;
+  if (!dev_run) highs.setOptionValue("log_to_console", false);
+  std::string log;
+  highs.setCallback([&log](int, const std::string& message,
+                           const HighsCallbackOutput*, HighsCallbackInput*,
+                           void*) { log += message; });
+  highs.startCallback(kCallbackLogging);
+  HighsLp lp;
+  lp.num_col_ = 1;
+  lp.col_cost_ = {1};
+  lp.col_lower_ = {42};
+  lp.col_upper_ = {inf};
+  lp.integrality_ = {HighsVarType::kInteger};
+  REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
+  REQUIRE(highs.run() == HighsStatus::kOk);
+  REQUIRE(highs.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(log.find("Solving an unconstrained MIP") != std::string::npos);
+  REQUIRE(log.find("  Max sub-MIP depth 0\n"
+                   "  Nodes             0\n"
+                   "  Repair LPs        0\n"
+                   "  LP iterations     0\n") != std::string::npos);
+}
+
 TEST_CASE("MIP-od", "[highs_test_mip_solver]") {
   Highs highs;
   if (!dev_run) highs.setOptionValue("output_flag", false);
