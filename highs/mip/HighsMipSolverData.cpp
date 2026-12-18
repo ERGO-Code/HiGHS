@@ -631,9 +631,10 @@ double HighsMipSolverData::limitsToGap(const double use_lower_bound,
 }
 
 double HighsMipSolverData::computeNewUpperLimit(double ub, double mip_abs_gap,
-                                                double mip_rel_gap) const {
+                                                double mip_rel_gap,
+                                                bool use_integrality) const {
   double new_upper_limit;
-  if (objectiveFunction.isIntegral()) {
+  if (use_integrality && objectiveFunction.isIntegral()) {
     new_upper_limit =
         (std::floor(objectiveFunction.integralScale() * ub - 0.5) /
          objectiveFunction.integralScale());
@@ -1020,14 +1021,20 @@ void HighsMipSolverData::checkAddSolution(const bool from_cleanup_solve) {
       updatePrimalDualIntegral(lower_bound, lower_bound, prev_upper_bound,
                                upper_bound);
 
-    double new_upper_limit = computeNewUpperLimit(solobj, 0.0, 0.0);
+    // Need to be careful when rounding user-provided solutions that
+    // do not have integral objective
+    const double scale = objectiveFunction.integralScale();
+    const bool use_integrality =
+        scale > 0 && fractionality(scale * solobj) <= scale * feastol;
+    double new_upper_limit =
+        computeNewUpperLimit(solobj, 0.0, 0.0, use_integrality);
 
     saveReportMipSolution(new_upper_limit);
     if (new_upper_limit < upper_limit) {
       upper_limit = new_upper_limit;
-      optimality_limit =
-          computeNewUpperLimit(solobj, mipsolver.options_mip_->mip_abs_gap,
-                               mipsolver.options_mip_->mip_rel_gap);
+      optimality_limit = computeNewUpperLimit(
+          solobj, mipsolver.options_mip_->mip_abs_gap,
+          mipsolver.options_mip_->mip_rel_gap, use_integrality);
       nodequeue.setOptimalityLimit(optimality_limit);
     }
   }
@@ -1073,6 +1080,7 @@ void HighsMipSolverData::runSetup() {
                        model.a_matrix_.index_, model.a_matrix_.value_, ARstart_,
                        ARindex_, ARvalue_);
   rowMatrixSet = true;
+  checkObjIntegrality();
   checkAddSolution();
 
   if (mipsolver.numCol() == 0)
@@ -1186,7 +1194,6 @@ void HighsMipSolverData::runSetup() {
 
   getLp().getLpSolver().setOptionValue("presolve", kHighsOffString);
 
-  checkObjIntegrality();
   rootlpsol.clear();
   firstlpsol.clear();
   HighsInt num_binary = 0;

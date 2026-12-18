@@ -193,7 +193,8 @@ struct HighsMipSolverData {
                      double& lb, double& ub) const;
 
   double computeNewUpperLimit(double upper_bound, double mip_abs_gap,
-                              double mip_rel_gap) const;
+                              double mip_rel_gap,
+                              bool use_integrality = true) const;
   bool moreHeuristicsAllowed() const;
   void removeFixedIndices();
   void init();
