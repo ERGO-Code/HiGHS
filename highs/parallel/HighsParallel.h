@@ -108,13 +108,16 @@ class TaskGroup {
     highs::parallel::spawn(workerDeque, std::forward<F>(f));
   }
 
+  // syncs the task spawned last; if it throws, the remaining tasks are left to
+  // the destructor, which drops their exceptions, bad_alloc included
   void sync() const {
     assert(workerDeque->getCurrentHead() > dequeHead);
     highs::parallel::sync(workerDeque);
   }
 
   // syncs all tasks of the group; if one throws, the remaining ones are
-  // cancelled and waited for before the exception propagates
+  // cancelled and waited for before the exception propagates, and a bad_alloc
+  // among them takes precedence
   void taskWait() const {
     try {
       while (workerDeque->getCurrentHead() > dequeHead)

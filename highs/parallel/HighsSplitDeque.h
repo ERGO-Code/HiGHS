@@ -424,15 +424,11 @@ class HighsSplitDeque {
     return false;
   }
 
-  // Of two exceptions only one propagates: a later one replaces the first
-  // only if it is a bad_alloc and the first is not, so that the solve reports
-  // kMemoryLimit. Return false to always keep the first one.
   static bool replacesException(const std::exception_ptr& first,
                                 const std::exception_ptr& later) noexcept {
     return isBadAlloc(later) && !isBadAlloc(first);
   }
 
-  // an exception that is dropped is printed in debug builds only
   static void reportDroppedException(
       const std::exception_ptr& exception) noexcept {
 #ifndef NDEBUG
