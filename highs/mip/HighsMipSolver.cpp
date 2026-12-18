@@ -332,7 +332,8 @@ restart:
       mipdata_->domains.emplace_back(mipdata_->getDomain());
       mipdata_->cutpools.emplace_back(
           numCol(), options_mip_->mip_pool_age_limit,
-          options_mip_->mip_pool_soft_limit, mipdata_->cutpools.size());
+          options_mip_->mip_pool_soft_limit,
+          static_cast<HighsInt>(mipdata_->cutpools.size()));
       mipdata_->conflictpools.emplace_back(5 * options_mip_->mip_pool_age_limit,
                                            options_mip_->mip_pool_soft_limit);
       mipdata_->domains.back().addCutpool(mipdata_->cutpools.back());
