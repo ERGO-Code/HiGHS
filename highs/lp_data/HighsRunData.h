@@ -107,7 +107,10 @@ struct HighsRunDataStruct {
 
 class HighsRunData : public HighsRunDataStruct {
  public:
-  HighsRunData() { initRecords(); }
+  HighsRunData() {
+    initRecords();
+    invalidate();
+  }
 
   HighsRunData(const HighsRunData& run_data) {
     initRecords();

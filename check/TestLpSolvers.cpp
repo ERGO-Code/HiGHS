@@ -393,10 +393,13 @@ TEST_CASE("simplex-stats-fresh-highs", "[highs_lp_solver]") {
   std::memset(buffer, 1, sizeof(Highs));
   Highs* highs = new (buffer) Highs();
   // Simplex stats not valid before run()
-  const bool valid = highs->getSimplexStats().valid;
+  const HighsSimplexStats simplex_stats = highs->getSimplexStats();
   highs->~Highs();
   ::operator delete(buffer);
-  REQUIRE(!valid);
+  REQUIRE(!simplex_stats.valid);
+  REQUIRE(simplex_stats.iteration_count == 0);
+  REQUIRE(simplex_stats.num_invert == 0);
+  REQUIRE(simplex_stats.row_DSE_density == 0);
 }
 
 TEST_CASE("simplex-stats", "[highs_lp_solver]") {

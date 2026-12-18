@@ -56,7 +56,9 @@ class HEkk {
         debug_iteration_report_(false),
         debug_basis_report_(false),
         debug_dual_feasible(false),
-        debug_max_relative_dual_steepest_edge_weight_error(0) {}
+        debug_max_relative_dual_steepest_edge_weight_error(0) {
+    simplex_stats_.initialise();
+  }
   /**
    * @brief Interface to simplex solvers
    */

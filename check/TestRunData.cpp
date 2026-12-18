@@ -44,10 +44,15 @@ TEST_CASE("run-data-fresh-highs", "[highs_run_data]") {
   const HighsStatus get_status =
       highs->getRunDataValue("solve_time", solve_time);
   const HighsStatus write_status = highs->writeRunData("");
+  const double run_data_solve_time = highs->getRunData().solve_time;
+  const HighsInt run_data_num_col =
+      highs->getRunData().presolved_model_num_col;
   highs->~Highs();
   ::operator delete(buffer);
   REQUIRE(get_status == HighsStatus::kWarning);
   REQUIRE(write_status == HighsStatus::kWarning);
+  REQUIRE(run_data_solve_time == kHighsIllegalDoubleMeasure);
+  REQUIRE(run_data_num_col == kHighsIllegalIntMeasure);
 }
 
 TEST_CASE("highs-run-data", "[highs_run_data]") {
