@@ -1303,8 +1303,9 @@ void HEkkDual::iterateTasks() {
   // #pragma omp parallel
   // #pragma omp single
   {
+    highs::parallel::TaskGroup tg;
     // #pragma omp task
-    highs::parallel::spawn([&]() {
+    tg.spawn([&]() {
       col_DSE.copy(&row_ep);
       updateFtranDSE(&col_DSE);
     });
@@ -1315,14 +1316,14 @@ void HEkkDual::iterateTasks() {
       else
         chooseColumn(&row_ep);
       // #pragma omp task
-      highs::parallel::spawn([&]() { updateFtranBFRT(); });
+      tg.spawn([&]() { updateFtranBFRT(); });
       // #pragma omp task
       updateFtran();
       // #pragma omp taskwait
-      highs::parallel::sync();
+      tg.sync();
     }
 
-    highs::parallel::sync();
+    tg.sync();
   }
   analysis->simplexTimerStop(Group1Clock);
 
@@ -1844,7 +1845,8 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
   analysis->simplexTimerStart(PriceChuzc1Clock);
   // Row_ep:         PACK + CC1
 
-  highs::parallel::spawn([&]() {
+  highs::parallel::TaskGroup tg;
+  tg.spawn([&]() {
     dualRow.chooseMakepack(row_ep, solver_num_col);
     dualRow.choosePossible();
   });
@@ -1877,7 +1879,7 @@ void HEkkDual::chooseColumnSlice(HVector* row_ep) {
     }
   });
 
-  highs::parallel::sync();
+  tg.sync();
 
   if (analysis->analyse_simplex_summary_data) {
     // Determine the nonzero count of the whole row

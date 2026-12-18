@@ -93,6 +93,7 @@ class DenseKernels {
   void updateSchur(Int ncol, Int nrow, const double* P, const double* R,
                    double* Q);
   void waitUpdates();
+  void cancelUpdates() { update_tg_.cancel(); }
 };
 
 }  // namespace hipo

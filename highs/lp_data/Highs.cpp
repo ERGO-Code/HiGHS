@@ -1426,6 +1426,11 @@ HighsStatus Highs::optimizeModelTryCatch() {
                 "HighsTask interrupt in calledOptimizeModel\n");
     model_status_ = HighsModelStatus::kSolveError;
     handleCatch();
+  } catch (...) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "Unknown exception in calledOptimizeModel\n");
+    model_status_ = HighsModelStatus::kSolveError;
+    handleCatch();
   }
   return status;
 }
