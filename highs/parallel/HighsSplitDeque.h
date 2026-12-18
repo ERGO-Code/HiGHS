@@ -122,7 +122,9 @@ class HighsSplitDeque {
     }
 
     HighsSplitDeque* popSleeper(HighsSplitDeque* localDeque) {
-      uint64_t stackState = sleeperStack.load(std::memory_order_relaxed);
+      // acquire on every load of the state, so that nextSleeper of the head is
+      // the one written before the push that put it there
+      uint64_t stackState = sleeperStack.load(std::memory_order_acquire);
       HighsSplitDeque* head;
       HighsSplitDeque* newHead;
       uint64_t newStackState;
@@ -139,7 +141,7 @@ class HighsSplitDeque {
         newStackState = (newStackState << kAbaTagShift) | uint64_t(newHeadId);
       } while (!sleeperStack.compare_exchange_weak(stackState, newStackState,
                                                    std::memory_order_acquire,
-                                                   std::memory_order_relaxed));
+                                                   std::memory_order_acquire));
 
       head->workerBunkData.nextSleeper.store(nullptr,
                                              std::memory_order_relaxed);
