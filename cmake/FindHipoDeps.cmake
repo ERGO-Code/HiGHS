@@ -312,15 +312,18 @@ int main(int argc, char** argv) {
             "$<BUILD_INTERFACE:${_lib}>"
             "$<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CMAKE_INSTALL_LIBDIR}/openblas.lib>")
 
-        install(FILES "${_lib}"
-            DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            COMPONENT libs)
-        install(TARGETS highs_openblas
-            EXPORT highs-targets
-            COMPONENT libs)
-        if(DEFINED HIGHS_BINARY_DIR)
-            export(TARGETS highs_openblas
-                APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
+        # A shared highs_extras contains OpenBLAS, so only a static one needs it installed
+        if(NOT BUILD_SHARED_EXTRAS_LIB)
+            install(FILES "${_lib}"
+                DESTINATION ${CMAKE_INSTALL_LIBDIR}
+                COMPONENT libs)
+            install(TARGETS highs_openblas
+                EXPORT highs-targets
+                COMPONENT libs)
+            if(DEFINED HIGHS_BINARY_DIR)
+                export(TARGETS highs_openblas
+                    APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
+            endif()
         endif()
     endif()
 
@@ -507,16 +510,16 @@ function(highs_configure_blas)
             endforeach()
         endif()
 
-        if(DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION)
-            set(_highs_blas_ipo_backup "${CMAKE_INTERPROCEDURAL_OPTIMIZATION}")
-        endif()
-        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+        # No LTO for OpenBLAS: with --exclude-libs (below), LTO drops its weak
+        # SME ABI stubs on Linux ARM64 (undefined __arm_tpidr2_save). A normal
+        # variable, since CMakeLists.txt sets one that a cache entry would not
+        # override; function-local, so HiGHS keeps its IPO setting.
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 
-        if(BUILD_DOTNET)
-            # The NuGet package ships only libhighs_extras, so link OpenBLAS
-            # into it (as on Windows). Function-local, so HiGHS stays shared.
-            set(BUILD_SHARED_LIBS OFF)
-        endif()
+        # Always link this CBLAS-only OpenBLAS statically: a shared one has the
+        # soname libopenblas.so.0 of a system OpenBLAS, so the loader may use
+        # either for both (#3983). Function-local, so HiGHS stays shared.
+        set(BUILD_SHARED_LIBS OFF)
 
         message(CHECK_START "Fetching OpenBLAS")
         list(APPEND CMAKE_MESSAGE_INDENT "  ")
@@ -540,12 +543,15 @@ function(highs_configure_blas)
         set_property(DIRECTORY ${openblas_SOURCE_DIR}
                 PROPERTY CTEST_EXCLUDE_FROM_MAIN TRUE)
 
-        if(ALL_TESTS)
-            set(BUILD_TESTING ON CACHE BOOL "" FORCE)
+        if(BUILD_SHARED_EXTRAS_LIB)
+            # A shared highs_extras contains OpenBLAS, so skip OpenBLAS's own
+            # install rules. shortcut: CMake < 3.20 still runs them.
+            set_property(DIRECTORY ${openblas_SOURCE_DIR}
+                    PROPERTY EXCLUDE_FROM_ALL TRUE)
         endif()
 
-        if(DEFINED _highs_blas_ipo_backup)
-            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION "${_highs_blas_ipo_backup}" CACHE BOOL "" FORCE)
+        if(ALL_TESTS)
+            set(BUILD_TESTING ON CACHE BOOL "" FORCE)
         endif()
 
         list(POP_BACK CMAKE_MESSAGE_INDENT)
@@ -770,6 +776,14 @@ function(highs_link_blas target_name)
     # PRIVATE: a shared highs_extras is loaded at run time, so a consumer never
     # links to its BLAS, and a static one still passes BLAS on for linking only
     target_link_libraries(${target_name} PRIVATE ${HIGHS_BLAS_TARGET})
+
+    if(BUILD_OPENBLAS AND UNIX AND NOT APPLE)
+        # Keep the built OpenBLAS private to the shared library it ends up in,
+        # so it neither serves nor binds to another BLAS in the process.
+        # PUBLIC reaches libhighs when highs_extras is static.
+        target_link_options(${target_name} PUBLIC
+            "$<BUILD_INTERFACE:LINKER:--exclude-libs,$<TARGET_FILE_NAME:${HIGHS_BLAS_TARGET}>>")
+    endif()
 
     if(HIGHS_BLAS_INCLUDE_DIRS)
         target_include_directories(${target_name} PRIVATE ${HIGHS_BLAS_INCLUDE_DIRS})
