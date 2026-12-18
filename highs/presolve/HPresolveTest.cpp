@@ -25,6 +25,8 @@ HPresolve::Result HPresolve::presolveRuleTest(
     return presolveRuleTestFourierMotzkin(postsolve_stack);
   } else if (options->presolve_rule_test == kPresolveRuleAggregator) {
     return presolveRuleTestAggregator(postsolve_stack);
+  } else if (options->presolve_rule_test == kPresolveRuleKnapsack) {
+    return presolveRuleTestKnapsack(postsolve_stack);
   } else if (options->presolve_rule_test == kPresolveRuleDualFixing) {
     return presolveRuleTestDualFixing(postsolve_stack);
   }
@@ -92,6 +94,15 @@ HPresolve::Result HPresolve::presolveRuleTestAggregator(
     if (!colDeleted[col]) updateRowDualImpliedBounds(col);
   return aggregator(postsolve_stack);
 }
+
+HPresolve::Result HPresolve::presolveRuleTestKnapsack(
+    HighsPostsolveStack& postsolve_stack) {
+  assert(options->presolve_rule_test == kPresolveRuleKnapsack);
+  highsLogUser(options->log_options, HighsLogType::kInfo,
+               "HPresolve::presolveRuleTestKnapsack\n");
+  return strengthenKnapsacks(postsolve_stack);
+}
+
 HPresolve::Result HPresolve::presolveRuleTestDualFixing(
     HighsPostsolveStack& postsolve_stack) {
   assert(options->presolve_rule_test == kPresolveRuleDualFixing);

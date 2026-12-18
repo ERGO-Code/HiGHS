@@ -679,6 +679,7 @@ class HPresolve {
   Result presolveRuleTestEnumeration(HighsPostsolveStack& postsolve_stack);
   Result presolveRuleTestFourierMotzkin(HighsPostsolveStack& postsolve_stack);
   Result presolveRuleTestAggregator(HighsPostsolveStack& postsolve_stack);
+  Result presolveRuleTestKnapsack(HighsPostsolveStack& postsolve_stack);
   Result presolveRuleTestDualFixing(HighsPostsolveStack& postsolve_stack);
   Result presolveTestTransformColumn(HighsPostsolveStack& postsolve_stack,
                                      HighsInt col, double scale,

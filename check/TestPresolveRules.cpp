@@ -2191,6 +2191,75 @@ void presolveOffOn(const std::string& message, const HighsLp& lp, Highs& h,
   }
 }
 
+TEST_CASE("knapsack-lifting-many-conflicting-items",
+          "[highs_test_presolve_rules]") {
+  // the knapsack has 36 large items that pairwise do not fit together. the
+  // weights of the 32 largest are lifted exactly, and the weights of the
+  // remaining large items are lifted using the rules based on the small
+  // items:
+  // - an item of weight 9 does not fit with the smallest item, so its weight
+  //   is lifted to the capacity, 10
+  // - with the item of weight 8, only one of the small items fits, so its
+  //   weight is lifted to 10 - 1.5 = 8.5
+  // - the item of weight 7 fits with both small items, so its weight is not
+  //   lifted
+  // the capacity is not tightened, since 7 + 1.5 + 1.5 = 10, and the weights
+  // are not integer, so the gcd reductions do not apply. the second row is
+  // redundant and removed, so that presolve reduces the model and the
+  // strengthened knapsack can be inspected in the presolved model
+  //
+  // max sum_i x_i
+  // s.t. 9 (x_0 + ... + x_33) + 8 x_34 + 7 x_35 + 1.5 (x_36 + x_37) <= 10
+  //      3 x_35 + x_36 + 2 x_37 <= 6
+  //      x binary
+  const HighsInt numNines = 34;
+  std::vector<double> weights(numNines, 9.0);
+  weights.insert(weights.end(), {8.0, 7.0, 1.5, 1.5});
+  std::vector<double> liftedWeights(numNines, 10.0);
+  liftedWeights.insert(liftedWeights.end(), {8.5, 7.0, 1.5, 1.5});
+
+  HighsLp lp;
+  lp.num_col_ = static_cast<HighsInt>(weights.size());
+  lp.num_row_ = 2;
+  lp.sense_ = ObjSense::kMaximize;
+  lp.col_cost_.assign(lp.num_col_, 1.0);
+  lp.col_lower_.assign(lp.num_col_, 0.0);
+  lp.col_upper_.assign(lp.num_col_, 1.0);
+  lp.row_lower_ = {-kHighsInf, -kHighsInf};
+  lp.row_upper_ = {10.0, 6.0};
+  lp.a_matrix_.format_ = MatrixFormat::kRowwise;
+  lp.a_matrix_.start_ = {0, lp.num_col_, lp.num_col_ + 3};
+  lp.a_matrix_.index_.resize(lp.num_col_);
+  std::iota(lp.a_matrix_.index_.begin(), lp.a_matrix_.index_.end(), 0);
+  lp.a_matrix_.index_.insert(lp.a_matrix_.index_.end(), {35, 36, 37});
+  lp.a_matrix_.value_ = weights;
+  lp.a_matrix_.value_.insert(lp.a_matrix_.value_.end(), {3.0, 1.0, 2.0});
+  lp.integrality_.assign(lp.num_col_, HighsVarType::kInteger);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  // test knapsack presolve only
+  REQUIRE(h.setOptionValue("presolve_rule_test", kPresolveRuleKnapsack) ==
+          HighsStatus::kOk);
+  REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+
+  REQUIRE(h.presolve() == HighsStatus::kOk);
+  REQUIRE(h.getModelPresolveStatus() == HighsPresolveStatus::kReduced);
+
+  const HighsLp& presolved_lp = h.getPresolvedLp();
+  REQUIRE(presolved_lp.num_col_ == lp.num_col_);
+  REQUIRE(presolved_lp.num_row_ == 1);
+  REQUIRE(presolved_lp.row_upper_[0] == 10.0);
+  HighsSparseMatrix matrix = presolved_lp.a_matrix_;
+  matrix.ensureColwise();
+  REQUIRE(matrix.numNz() == lp.num_col_);
+  for (HighsInt col = 0; col < lp.num_col_; col++) {
+    REQUIRE(matrix.start_[col + 1] - matrix.start_[col] == 1);
+    REQUIRE(matrix.value_[matrix.start_[col]] == liftedWeights[col]);
+  }
+
+  h.resetThreadScheduler(true);
+}
+
 TEST_CASE("dual-fixing-substitution-vub", "[highs_test_presolve_rules]") {
   // x has a single up-lock (c1), and y = 1 makes c1 redundant while y = 0
   // forces x to its lower bound, so x can be substituted by y. then z (w) has

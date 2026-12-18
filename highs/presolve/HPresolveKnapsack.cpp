@@ -36,7 +36,6 @@ struct KnapsackStatistics {
   HighsInt numOnes = 0;
   double secondSmallestUniqueWeight = 0;
   HighsCDouble smallSum = 0;
-  HighsCDouble outsideThirdSum = 0;
 };
 
 void clearKnapSackStatistics(KnapsackStatistics& stats) {
@@ -48,7 +47,6 @@ void clearKnapSackStatistics(KnapsackStatistics& stats) {
   stats.numOnes = 0;
   stats.secondSmallestUniqueWeight = 0;
   stats.smallSum = 0;
-  stats.outsideThirdSum = 0;
 }
 
 void tightenKnapsackCapacity(KnapsackRow& knapsack,
@@ -89,9 +87,6 @@ void computeKnapsackStatistics(KnapsackRow& knapsack,
     }
     stats.numNonZeros++;
     if (weight == 1) stats.numOnes++;
-    if (static_cast<HighsCDouble>(weight) * 3 - knapsack.capacity <= feastol) {
-      stats.outsideThirdSum += weight;
-    }
     if (!isLargeKnapsackTerm(weight, knapsack.capacity, feastol)) {
       stats.numSmall++;
       stats.numLarge--;
@@ -116,48 +111,60 @@ void computeKnapsackStatistics(KnapsackRow& knapsack,
   }
 }
 
+// Upper bound on the activity of the items order[first..last), whose weights
+// are non-increasing, subject to the activity not exceeding capacity. Take a
+// prefix of the m largest of these items. If at most k of them fit together,
+// then the activity is bounded by the k largest items plus all items outside
+// the prefix. Return the smallest such bound over all prefixes.
+HighsCDouble boundKnapsackActivity(const std::vector<HighsCDouble>& prefixSum,
+                                   const HighsInt first, const HighsInt last,
+                                   const HighsCDouble& capacity,
+                                   const double feastol) {
+  HighsCDouble bound = prefixSum[last] - prefixSum[first];
+  // Maximum number of items from the prefix that fit together. It cannot
+  // decrease when the prefix grows, since the added item is the smallest.
+  HighsInt maxItems = 0;
+  for (HighsInt m = first + 1; m <= last; ++m) {
+    // the maxItems + 1 smallest items of the prefix are the last ones
+    while (maxItems < m - first &&
+           prefixSum[m] - prefixSum[m - maxItems - 1] - capacity <= feastol)
+      ++maxItems;
+    const HighsCDouble prefixBound = prefixSum[first + maxItems] -
+                                     prefixSum[first] +
+                                     (prefixSum[last] - prefixSum[m]);
+    if (prefixBound < bound) bound = prefixBound;
+  }
+  return bound;
+}
+
+void computeKnapsackPrefixSums(const KnapsackRow& knapsack,
+                               const std::vector<HighsInt>& order,
+                               const HighsInt numNonZeros,
+                               std::vector<HighsCDouble>& prefixSum) {
+  prefixSum.assign(numNonZeros + 1, 0);
+  for (HighsInt i = 0; i != numNonZeros; ++i)
+    prefixSum[i + 1] = prefixSum[i] + knapsack.terms[order[i]].weight;
+}
+
 void tightenRhs(KnapsackRow& knapsack, const std::vector<HighsInt>& order,
                 const double feastol, KnapsackStatistics& stats,
                 bool& changed) {
-  bool changedRhs = false;
   computeKnapsackStatistics(knapsack, order, feastol, stats);
   if (knapsack.terms[order[0]].weight - knapsack.capacity >= -feastol) {
     // Can't tighten capacity to lower than the largest item's weight
     return;
   }
-  const HighsCDouble capacity = knapsack.capacity;
-  if (isLargeKnapsackTerm(knapsack.terms[order[0]].weight, capacity, feastol)) {
-    // Knapsack capacity is min(capacity, largest_item + small_sum)
-    // Consider the knapsack
-    // 13.5 x_1 + 12 x_2 + 11 x_3 + 3 x_4 + 2 x_5 ≤ 20
-    // The first three weights are all large, i.e., can't fit with one another.
-    // Assuming the worst-case that we can fit all the small items
-    // with the largest large item is then a bound on the capacity.
-    // In this example it is tighter than what's provided:
-    // 13.5 + 3 + 2 = 18.5 < 20
-    tightenKnapsackCapacity(knapsack,
-                            knapsack.terms[order[0]].weight + stats.smallSum,
-                            feastol, changedRhs);
-  }
-  if (stats.numNonZeros >= 2 &&
-      static_cast<HighsCDouble>(knapsack.terms[order[1]].weight) * 3 -
-              capacity >
-          feastol) {
-    // At most two items above one third of the original capacity can fit.
-    // Consider the knapsack
-    // 8.5 x_1 + 8 x_2 + 7.5 x_3 + 7 x_4 + 2 x_5 <= 20
-    // The first four weights are all larger than 20/3, so no three
-    // of them can fit together. Take the largest two and assume that
-    // all the remaining smaller items are taken
-    // 8.5 + 8 + 2 = 18.5 < 20
-    // That lets us tighten the capacity. It's a generalisation of the above
-    // case
-    tightenKnapsackCapacity(knapsack,
-                            stats.outsideThirdSum +
-                                knapsack.terms[order[0]].weight +
-                                knapsack.terms[order[1]].weight,
-                            feastol, changedRhs);
-  }
+  // Consider the knapsack
+  // 8.5 x_1 + 8 x_2 + 7.5 x_3 + 7 x_4 + 2 x_5 <= 20
+  // No three of the first four items fit together, so the activity is at
+  // most 8.5 + 8 + 2 = 18.5 < 20.
+  std::vector<HighsCDouble> prefixSum;
+  computeKnapsackPrefixSums(knapsack, order, stats.numNonZeros, prefixSum);
+  bool changedRhs = false;
+  tightenKnapsackCapacity(knapsack,
+                          boundKnapsackActivity(prefixSum, 0, stats.numNonZeros,
+                                                knapsack.capacity, feastol),
+                          feastol, changedRhs);
   if (changedRhs) {
     changed = true;
     clearKnapSackStatistics(stats);
@@ -165,37 +172,20 @@ void tightenRhs(KnapsackRow& knapsack, const std::vector<HighsInt>& order,
   }
 }
 
-bool liftKnapsackWeights(KnapsackRow& knapsack,
-                         const std::vector<HighsInt>& order, double feastol,
-                         const KnapsackStatistics& stats, bool& changed) {
-  if (stats.numNonZeros < 2) return false;
-  const double minWeight =
-      knapsack.terms[order[stats.numLarge + stats.numSmall - 1]].weight;
+// Lift the weights of the large items order[start..numLarge) using the
+// statistics of the small items. This takes constant time per item.
+void liftLargeKnapsackWeights(KnapsackRow& knapsack,
+                              const std::vector<HighsInt>& order,
+                              const double feastol,
+                              const KnapsackStatistics& stats,
+                              const HighsInt start, bool& changed) {
+  const double minWeight = knapsack.terms[order[stats.numNonZeros - 1]].weight;
   const double secondMinWeight =
-      knapsack.terms[order[stats.numLarge + stats.numSmall - 2]].weight;
-  if (minWeight + secondMinWeight - knapsack.capacity > feastol) {
-    // The row is a clique as no two items can be selected
-    // Consider
-    // 7 x_1 + 6.5 x_2 + 6 x_3 + 4.5 x_4 <= 10
-    // The two smallest items don't fit, i.e., 6 + 4.5 = 10.5 > 10
-    // The knapsack can therefore be
-    // x_1 + x_2 + x_3 + x_4 <= 1
-    double newWeightSum = 0;
-    for (auto& term : knapsack.terms) {
-      if (term.weight == 0) continue;
-      if (term.weight != 1) changed = true;
-      term.weight = 1;
-      newWeightSum += 1;
-    }
-    if (knapsack.capacity != 1) changed = true;
-    knapsack.capacity = 1;
-    knapsack.weightSum = newWeightSum;
-    return true;
-  }
-
-  for (HighsInt i = 0; i != stats.numLarge; i++) {
+      knapsack.terms[order[stats.numNonZeros - 2]].weight;
+  for (HighsInt i = start; i < stats.numLarge; i++) {
     KnapsackTerm& term = knapsack.terms[order[i]];
-    if (term.weight + minWeight - knapsack.capacity > feastol) {
+    if (static_cast<HighsCDouble>(term.weight) + minWeight - knapsack.capacity >
+        feastol) {
       // A large item cannot fit with the smallest item
       // Increase its weight to capacity
       // Consider the knapsack
@@ -206,8 +196,8 @@ bool liftKnapsackWeights(KnapsackRow& knapsack,
       increaseKnapsackWeight(knapsack, term,
                              static_cast<double>(knapsack.capacity), feastol,
                              changed);
-    } else if (term.weight + stats.secondSmallestUniqueWeight -
-                   knapsack.capacity >
+    } else if (static_cast<HighsCDouble>(term.weight) +
+                   stats.secondSmallestUniqueWeight - knapsack.capacity >
                feastol) {
       // A large item cannot fit with the second-smallest unique value
       // Increase its weight to capacity - minWeight
@@ -277,6 +267,77 @@ bool liftKnapsackWeights(KnapsackRow& knapsack,
           changed);
     }
   }
+}
+
+bool liftKnapsackWeights(KnapsackRow& knapsack,
+                         const std::vector<HighsInt>& order, double feastol,
+                         const KnapsackStatistics& stats, bool& changed) {
+  const HighsInt numNonZeros = stats.numNonZeros;
+  if (numNonZeros < 2) return false;
+  const auto weight = [&](const HighsInt i) {
+    return knapsack.terms[order[i]].weight;
+  };
+  if (static_cast<HighsCDouble>(weight(numNonZeros - 1)) +
+          weight(numNonZeros - 2) - knapsack.capacity >
+      feastol) {
+    // The row is a clique as no two items can be selected
+    // Consider
+    // 7 x_1 + 6.5 x_2 + 6 x_3 + 4.5 x_4 <= 10
+    // The two smallest items don't fit, i.e., 6 + 4.5 = 10.5 > 10
+    // The knapsack can therefore be
+    // x_1 + x_2 + x_3 + x_4 <= 1
+    double newWeightSum = 0;
+    for (auto& term : knapsack.terms) {
+      if (term.weight == 0) continue;
+      if (term.weight != 1) changed = true;
+      term.weight = 1;
+      newWeightSum += 1;
+    }
+    if (knapsack.capacity != 1) changed = true;
+    knapsack.capacity = 1;
+    knapsack.weightSum = newWeightSum;
+    return true;
+  }
+  // The largest items that pairwise don't fit together. At most one of them
+  // is selected, so their weights can be lifted independently using the
+  // unchanged weights of the remaining items.
+  HighsInt numConflicting = 1;
+  while (numNonZeros > numConflicting &&
+         static_cast<HighsCDouble>(weight(numConflicting - 1)) +
+                 weight(numConflicting) - knapsack.capacity >
+             feastol)
+    ++numConflicting;
+  // Bounding the activity for a conflicting item takes linear time, so only
+  // do this for the largest conflicting items
+  const HighsInt maxNumExact = 32;
+  const HighsInt numExact = std::min(numConflicting, maxNumExact);
+  std::vector<HighsCDouble> prefixSum;
+  computeKnapsackPrefixSums(knapsack, order, numNonZeros, prefixSum);
+  // First item that fits with the current item. It cannot move right, since
+  // the residual capacity grows as the items get smaller.
+  HighsInt first = numNonZeros;
+  for (HighsInt i = 0; i != numExact; ++i) {
+    const HighsCDouble residual = knapsack.capacity - weight(i);
+    while (first > numConflicting && weight(first - 1) - residual <= feastol)
+      --first;
+    // If item i is selected, the other items contribute at most
+    // maxActivity. Lift its weight to capacity - maxActivity.
+    // Consider the knapsack
+    // 6.5 x_1 + 5.5 x_2 + 2.5 x_3 + 2.5 x_4 + 2 x_5 <= 10
+    // With x_1 = 1 the residual capacity is 3.5, so at most one of the small
+    // items fits and their activity is at most 2.5. Change the knapsack to
+    // 7.5 x_1 + 5.5 x_2 + 2.5 x_3 + 2.5 x_4 + 2 x_5 <= 10
+    const HighsCDouble maxActivity =
+        boundKnapsackActivity(prefixSum, first, numNonZeros, residual, feastol);
+    increaseKnapsackWeight(knapsack, knapsack.terms[order[i]],
+                           static_cast<double>(knapsack.capacity - maxActivity),
+                           feastol, changed);
+  }
+  // Use the cheaper rules for the remaining conflicting items. These only
+  // read the weights of the small items, which have not been changed.
+  if (numConflicting > numExact)
+    liftLargeKnapsackWeights(knapsack, order, feastol, stats, numExact,
+                             changed);
   return false;
 }
 
@@ -633,11 +694,11 @@ bool tryNormaliseKnapsack(KnapsackRow& knapsack,
     }
     changed = true;
     for (HighsInt i = 0; i != numMaxWeightItems; ++i) {
-      knapsack.weightSum -= weight(i) - newWeight;
+      knapsack.weightSum -= static_cast<HighsCDouble>(weight(i)) - newWeight;
       weight(i) = newWeight;
     }
     for (HighsInt i = numMaxWeightItems; i != stats.numNonZeros; ++i) {
-      knapsack.weightSum -= weight(i) - 1;
+      knapsack.weightSum -= static_cast<HighsCDouble>(weight(i)) - 1;
       weight(i) = 1;
     }
     knapsack.capacity = newWeight;
@@ -875,7 +936,7 @@ HPresolve::Result HPresolve::strengthenKnapsacks(
           eligible = false;
           break;
         }
-        knapsack.capacity -= contribution;
+        knapsack.capacity -= static_cast<HighsCDouble>(value) * fixedValue;
       } else {
         if (model->col_lower_[col] != 0 || model->col_upper_[col] != 1) {
           eligible = false;
@@ -958,14 +1019,12 @@ HPresolve::Result HPresolve::strengthenKnapsacks(
         if (allIntCoefficients && knapsack.capacity < kHighsIInf) {
           // Simplify constraint (or strengthen) using GCD arguments
           // Lifted coefficients may have enabled new reductions
-          const bool gcdSimplified =
-              gcdSimplify(knapsack, order, primal_feastol);
+          gcdSimplify(knapsack, order, primal_feastol);
           if (checkRedundantKnapsack(knapsack, row)) continue;
-          if (gcdSimplified) {
-            clearKnapSackStatistics(stats);
-            computeKnapsackStatistics(knapsack, order, primal_feastol, stats);
-          }
         }
+        // Lifting can turn a small item into a large one
+        clearKnapSackStatistics(stats);
+        computeKnapsackStatistics(knapsack, order, primal_feastol, stats);
       }
       if (!tryNormaliseKnapsack(knapsack, order, stats, primal_feastol,
                                 changed) &&
