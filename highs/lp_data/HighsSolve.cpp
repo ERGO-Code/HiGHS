@@ -654,6 +654,13 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     total += timer.read();
     highsLogUser(log_options, HighsLogType::kInfo, "  Timing            %.2f\n",
                  total);
+    // Mirror the end of HighsMipSolver::solvingReport, since downstream
+    // log parsers (e.g. OR-Tools) parse these lines
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "  Max sub-MIP depth 0\n"
+                 "  Nodes             0\n");
+    highsLogUser(log_options, HighsLogType::kInfo, "  Repair LPs        0\n");
+    highsLogUser(log_options, HighsLogType::kInfo, "  LP iterations     0\n");
   }
   return HighsStatus::kOk;
 }
