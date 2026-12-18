@@ -312,15 +312,18 @@ int main(int argc, char** argv) {
             "$<BUILD_INTERFACE:${_lib}>"
             "$<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${CMAKE_INSTALL_LIBDIR}/openblas.lib>")
 
-        install(FILES "${_lib}"
-            DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            COMPONENT libs)
-        install(TARGETS highs_openblas
-            EXPORT highs-targets
-            COMPONENT libs)
-        if(DEFINED HIGHS_BINARY_DIR)
-            export(TARGETS highs_openblas
-                APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
+        # A shared highs_extras contains OpenBLAS, so only a static one needs it installed
+        if(NOT BUILD_SHARED_EXTRAS_LIB)
+            install(FILES "${_lib}"
+                DESTINATION ${CMAKE_INSTALL_LIBDIR}
+                COMPONENT libs)
+            install(TARGETS highs_openblas
+                EXPORT highs-targets
+                COMPONENT libs)
+            if(DEFINED HIGHS_BINARY_DIR)
+                export(TARGETS highs_openblas
+                    APPEND FILE "${HIGHS_BINARY_DIR}/highs-targets.cmake")
+            endif()
         endif()
     endif()
 
@@ -539,6 +542,13 @@ function(highs_configure_blas)
 
         set_property(DIRECTORY ${openblas_SOURCE_DIR}
                 PROPERTY CTEST_EXCLUDE_FROM_MAIN TRUE)
+
+        if(BUILD_SHARED_EXTRAS_LIB)
+            # A shared highs_extras contains OpenBLAS, so skip OpenBLAS's own
+            # install rules. shortcut: CMake < 3.20 still runs them.
+            set_property(DIRECTORY ${openblas_SOURCE_DIR}
+                    PROPERTY EXCLUDE_FROM_ALL TRUE)
+        endif()
 
         if(ALL_TESTS)
             set(BUILD_TESTING ON CACHE BOOL "" FORCE)
