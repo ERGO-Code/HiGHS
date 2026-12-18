@@ -7,6 +7,7 @@
 #include "mip/HighsImplications.h"
 #include "mip/HighsMipSolver.h"
 #include "mip/HighsMipSolverData.h"
+#include "mip/HighsTransformedLp.h"
 
 const bool dev_run = false;
 const double double_equal_tolerance = 1e-5;
@@ -3333,4 +3334,77 @@ TEST_CASE("presolve-scaled-row-activity-infeasible",
     REQUIRE(highs.passModel(lp) == HighsStatus::kOk);
     solve(highs, presolve, HighsModelStatus::kOptimal, 67573.0 / 4096.0);
   }
+}
+
+TEST_CASE("issue-3980", "[highs_test_mip_solver]") {
+  // the transformed lp computes the distances of the lp solution to the
+  // column bounds after the clean-up of the variable bounds, which may tighten
+  // the column bounds. here, the clean-up turns the infinite lower bound of a
+  // free integer column into a finite one.
+  // objective: min x
+  // columns: x (free integer), y (binary)
+  // row: x >= -5
+  HighsLp lp;
+  lp.num_col_ = 2;
+  lp.num_row_ = 1;
+  lp.col_cost_ = {1, 0};
+  lp.col_lower_ = {-kHighsInf, 0};
+  lp.col_upper_ = {kHighsInf, 1};
+  lp.row_lower_ = {-5};
+  lp.row_upper_ = {kHighsInf};
+  lp.a_matrix_.start_ = {0, 1, 1};
+  lp.a_matrix_.index_ = {0};
+  lp.a_matrix_.value_ = {1};
+  lp.integrality_ = {HighsVarType::kInteger, HighsVarType::kInteger};
+
+  Highs highs;
+  highs.setOptionValue("output_flag", dev_run);
+  highs.passModel(lp);
+
+  HighsCallback callback(&highs);
+  const HighsOptions& options = highs.getOptions();
+  HighsSolution solution;
+  HighsMipSolver mipsolver(callback, options, lp, solution);
+  HighsProfiling profiling;
+  profiling.multi_threaded = false;
+  profiling.initialize(mipsolver.timer_, true);
+  mipsolver.setProfiling(&profiling);
+  mipsolver.mipdata_ =
+      std::unique_ptr<HighsMipSolverData>(new HighsMipSolverData(mipsolver));
+  mipsolver.mipdata_->feastol = 1e-6;
+  mipsolver.mipdata_->epsilon = 1e-9;
+  mipsolver.mipdata_->setupDomainPropagation();
+  mipsolver.mipdata_->integral_cols = {0, 1};
+
+  // solve the lp relaxation: x = -5
+  HighsLpRelaxation lprelaxation(mipsolver);
+  lprelaxation.setProfiling(&profiling);
+  lprelaxation.loadModel();
+  REQUIRE(lprelaxation.resolveLp() == HighsLpRelaxation::Status::kOptimal);
+  REQUIRE(lprelaxation.getSolution().col_value[0] == -5.0);
+
+  // variable lower bound x >= 100 y - 150 that implies x >= -150
+  HighsDomain& domain = mipsolver.mipdata_->getDomain();
+  HighsImplications& implications = mipsolver.mipdata_->implications;
+  implications.addVLB(0, 1, 100.0, -150.0);
+  REQUIRE(domain.col_lower_[0] == -kHighsInf);
+
+  HighsTransformedLp transLp(lprelaxation, implications, domain);
+  REQUIRE(domain.col_lower_[0] == -150.0);
+
+  // transform -x <= 5: x is shifted by its lower bound, i.e. x = x' - 150 with
+  // x' >= 0, which gives -x' <= -145 with x' = 145 in the lp solution. with
+  // integersPositive = false, the integer column is complemented with its
+  // closest bound, which picks the infinite upper bound if the distances are
+  // stale.
+  HighsTransformedLp::TransformedRow transformedRow;
+  bool integersPositive = false;
+  REQUIRE(
+      transLp.transform({0}, {-1.0}, 5.0, transformedRow, integersPositive));
+  REQUIRE(transformedRow.vars.size() == 1);
+  REQUIRE(static_cast<double>(transformedRow.rhs) == -145.0);
+  REQUIRE(transformedRow.vars[0].val == -1.0);
+  REQUIRE(transformedRow.vars[0].solval == 145.0);
+
+  highs.resetThreadScheduler(true);
 }

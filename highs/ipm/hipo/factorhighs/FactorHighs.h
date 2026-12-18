@@ -93,9 +93,8 @@ are read from the input.
 namespace hipo {
 
 class FHsolver {
-  // Never nullptr. Not owned by FHsolver.
   const Logger* logger_ = &Logger::silent();
-  DataCollector data_;
+  mutable DataCollector data_;
   Numeric N_;
 
  public:
@@ -177,6 +176,7 @@ class FHsolver {
 
   void setParallel(bool tree, bool node);
   void setParallelSolve(bool forward, bool backward, bool diag);
+  void setParallelMetis(bool parallel);
 
   // Pass the Logger object to be used for logging; it is not owned by FHsolver
   // and must outlive it. If logger is nullptr, print user-level messages to

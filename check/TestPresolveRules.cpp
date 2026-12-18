@@ -2259,3 +2259,49 @@ TEST_CASE("knapsack-lifting-many-conflicting-items",
 
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("dual-fixing-substitution-vub", "[highs_test_presolve_rules]") {
+  // x has a single up-lock (c1), and y = 1 makes c1 redundant while y = 0
+  // forces x to its lower bound, so x can be substituted by y. then z (w) has
+  // a single down-lock d1: y + z >= 1 (d2: y + w >= 1), and y = 1 makes the
+  // row redundant while y = 0 forces z (w) to its upper bound, so z (w) can be
+  // substituted by 1 - y. dual fixing used to try only the binary variable's
+  // lower bound as the value making the row redundant, and missed all three
+  // substitutions
+  //
+  // min -x + 2 y + z + w
+  // s.t. c1: x - y <= 0, d1: x + z >= 1, d2: y + w >= 1, x, y, z, w binary
+  HighsLp lp;
+  lp.num_col_ = 4;
+  lp.num_row_ = 3;
+  lp.col_cost_ = {-1, 2, 1, 1};
+  lp.col_lower_ = {0, 0, 0, 0};
+  lp.col_upper_ = {1, 1, 1, 1};
+  lp.row_lower_ = {-kHighsInf, 1, 1};
+  lp.row_upper_ = {0, kHighsInf, kHighsInf};
+  lp.a_matrix_.format_ = MatrixFormat::kColwise;
+  lp.a_matrix_.start_ = {0, 2, 4, 5, 6};
+  lp.a_matrix_.index_ = {0, 1, 0, 2, 1, 2};
+  lp.a_matrix_.value_ = {1, 1, -1, 1, 1, 1};
+  lp.integrality_.assign(lp.num_col_, HighsVarType::kInteger);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  // test dual fixing only
+  REQUIRE(h.setOptionValue("presolve_rule_test", kPresolveRuleDualFixing) ==
+          HighsStatus::kOk);
+  REQUIRE(h.passModel(lp) == HighsStatus::kOk);
+
+  REQUIRE(h.presolve() == HighsStatus::kOk);
+  REQUIRE(h.getModelPresolveStatus() == HighsPresolveStatus::kReduced);
+
+  // presolved model: min -y + 2, with the (now empty) rows kept, since the
+  // rule test does not remove them
+  const HighsLp& presolved_lp = h.getPresolvedLp();
+  REQUIRE(presolved_lp.num_col_ == 1);
+  REQUIRE(presolved_lp.num_row_ == lp.num_row_);
+  REQUIRE(presolved_lp.a_matrix_.numNz() == 0);
+  REQUIRE(presolved_lp.col_cost_[0] == -1);
+  REQUIRE(presolved_lp.offset_ == 2);
+
+  h.resetThreadScheduler(true);
+}

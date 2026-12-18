@@ -1380,6 +1380,11 @@ void Analyse::computeSolveSchedule() {
 
   childrenLinkedList(solve_schedule_.task_parent, solve_schedule_.first_child,
                      solve_schedule_.next_child);
+
+  // Compute roots of the tree
+  for (Int task = 0; task < solve_schedule_.count(); ++task)
+    if (solve_schedule_.task_parent[task] == -1)
+      solve_schedule_.roots.push_back(task);
 }
 
 void Analyse::computeFactoriseSchedule() {
@@ -1511,6 +1516,10 @@ void Analyse::computeFactoriseSchedule() {
     split.recursion_depth =
         std::max(split.recursion_depth, recursion_depth[sn]);
   }
+
+  // Compute roots of the tree
+  for (Int sn = 0; sn < sn_count_; ++sn)
+    if (sn_parent_[sn] == -1) split.roots.push_back(sn);
 }
 
 void Analyse::computeDepthParity() {
@@ -1530,36 +1539,46 @@ Int Analyse::run(Symbolic& S) {
   if (!ready_) return kRetGeneric;
   if (n_ == 0) return kRetOk;
 
-  HIPO_CLOCK_CREATE;
+  HIPO_TIME_SCOPE(data_, kTimeAnalyseOther);
 
-  HIPO_CLOCK_START(2);
+  HIPO_TIME_BEGIN(data_, kTimeAnalyseTree);
   permute(iperm_);
   eTree();
   postorder();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseTree);
+  HIPO_TIME_END(data_);
 
-  HIPO_CLOCK_START(2);
+  if (FH_opt_.stopRequested()) return kRetGeneric;
+
+  HIPO_TIME_BEGIN(data_, kTimeAnalyseCount);
   colCount();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseCount);
+  HIPO_TIME_END(data_);
 
-  HIPO_CLOCK_START(2);
+  if (FH_opt_.stopRequested()) return kRetGeneric;
+
+  HIPO_TIME_BEGIN(data_, kTimeAnalyseSn);
   fundamentalSupernodes();
   relaxSupernodes();
   afterRelaxSn();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseSn);
+  HIPO_TIME_END(data_);
 
-  HIPO_CLOCK_START(2);
+  if (FH_opt_.stopRequested()) return kRetGeneric;
+
+  HIPO_TIME_BEGIN(data_, kTimeAnalyseReorder);
   reorderChildren();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseReorder);
+  HIPO_TIME_END(data_);
 
-  HIPO_CLOCK_START(2);
+  if (FH_opt_.stopRequested()) return kRetGeneric;
+
+  HIPO_TIME_BEGIN(data_, kTimeAnalysePattern);
   snPattern();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalysePattern);
+  HIPO_TIME_END(data_);
 
-  HIPO_CLOCK_START(2);
+  if (FH_opt_.stopRequested()) return kRetGeneric;
+
+  HIPO_TIME_BEGIN(data_, kTimeAnalyseRelInd);
   relativeIndCols();
   relativeIndClique();
-  HIPO_CLOCK_STOP(2, data_, kTimeAnalyseRelInd);
+  HIPO_TIME_END(data_);
 
   computeCriticalPath();
   computeStackSize();
@@ -1569,7 +1588,8 @@ Int Analyse::run(Symbolic& S) {
   computeCriticalPathSolve();
   computeDepthParity();
 
-  // move relevant stuff into S
+  // move relevant stuff into S; until it is complete, S matches no factor
+  S.id_ = 0;
   S.n_ = n_;
   S.sn_ = sn_count_;
   S.nz_ = nz_factor_;
@@ -1596,6 +1616,9 @@ Int Analyse::run(Symbolic& S) {
       sn_size.empty() ? 0 : *std::max_element(sn_size.begin(), sn_size.end());
 
   // build statistics about supernodes size
+  S.sn_size_1_ = 0;
+  S.sn_size_10_ = 0;
+  S.sn_size_100_ = 0;
   for (Int i : sn_size) {
     if (i == 1) S.sn_size_1_++;
     if (i <= 10) S.sn_size_10_++;
@@ -1631,8 +1654,6 @@ Int Analyse::run(Symbolic& S) {
   reverseLinkedList(S.first_child_reverse_, S.next_child_reverse_);
 
   S.id_ = newSymbolicId();
-
-  HIPO_CLOCK_STOP(1, data_, kTimeAnalyse);
 
   return kRetOk;
 }

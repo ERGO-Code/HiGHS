@@ -13,9 +13,6 @@
 extern "C" {
 #endif
 
-// Version of HiGHS, as "major.minor.patch"
-const char* FactorHighs_version(void);
-
 // Initialise and create/destroy objects
 HighsInt FactorHighs_initialise(HighsInt threads);
 void FactorHighs_terminate(void);
@@ -63,6 +60,9 @@ void FactorHighs_setParallel(void* FH, HighsInt tree, HighsInt node);
 // Parallel forward, backward and diagonal solves.
 void FactorHighs_setParallelSolve(void* FH, HighsInt forward, HighsInt backward,
                                   HighsInt diag);
+// Order the subgraphs of the nested dissection of METIS in parallel, off by
+// default. Set before FactorHighs_reorderMetis.
+void FactorHighs_setParallelMetis(void* FH, HighsInt parallel);
 
 // Extract information
 void FactorHighs_getRegularisation(void* FH, double* reg);

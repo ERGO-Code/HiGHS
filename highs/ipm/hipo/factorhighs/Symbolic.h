@@ -14,6 +14,9 @@ namespace hipo {
 struct SolveSchedule {
   bool valid = false;
 
+  // Roots of the tree to spawn
+  std::vector<Int> roots;
+
   // sn_per_task[i] contains the supernodes to process as part of task i. They
   // are numbered in increasing order and must be processed in the given order,
   // to guarantee that dependencies are satisfied.
@@ -36,6 +39,9 @@ struct SolveSchedule {
 // serial.
 struct FactoriseSchedule {
   enum { kNoTask = -1, kSingleTask = -2 };
+
+  // Roots of the tree to spawn
+  std::vector<Int> roots;
 
   // kSingleTask, g if sn is the first head of group g (the highest index), or
   // kNoTask
@@ -191,6 +197,7 @@ class Symbolic {
   double spops() const { return spops_; }
   double critops() const { return critops_; }
   Int size() const { return n_; }
+  Int blockSize() const { return block_size_; }
   Int sn() const { return sn_; }
   double fillin() const { return fillin_; }
   Int rows(Int64 i) const { return rows_[i]; }

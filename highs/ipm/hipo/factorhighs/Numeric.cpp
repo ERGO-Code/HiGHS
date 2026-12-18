@@ -20,7 +20,7 @@ void Numeric::computeAnySwaps() {
   // one entry per column, of which only the first n_blocks of each supernode
   // are used
   any_swaps_.assign(swaps_.size(), 0);
-  const Int nb = options_->nb;
+  const Int nb = options_.nb;
   for (Int sn = 0; sn < S_->sn(); ++sn) {
     const Int sn_start = S_->snStart(sn);
     const Int sn_size = S_->snStart(sn + 1) - sn_start;
@@ -39,25 +39,28 @@ void Numeric::computeAnySwaps() {
 }
 
 Int Numeric::prepare() {
-  if (!factor_ || !S_ || !data_ || !options_ || !scratch_)
-    return kRetInvalidPointer;
+  if (!factor_ || !S_ || !data_ || !scratch_) return kRetInvalidPointer;
 
   // Rebuild the solve handler only if needed
   const bool reuse = SH_ && SH_symbolic_ == S_ && SH_symbolic_id_ == S_->id() &&
-                     SH_parallel_forward_ == options_->parallel_forward &&
-                     SH_parallel_backward_ == options_->parallel_backward;
+                     SH_parallel_forward_ == options_.parallel_forward &&
+                     SH_parallel_backward_ == options_.parallel_backward;
   if (!reuse) {
     const FactorPivots pivots{swaps_, any_swaps_, pivot_2x2_};
-    SH_.reset(new HybridSolveHandler(*S_, *factor_, pivots, *data_, *options_,
+    SH_.reset(new HybridSolveHandler(*S_, *factor_, pivots, *data_, options_,
                                      *scratch_));
     SH_symbolic_ = S_;
     SH_symbolic_id_ = S_->id();
-    SH_parallel_forward_ = options_->parallel_forward;
-    SH_parallel_backward_ = options_->parallel_backward;
+    SH_parallel_forward_ = options_.parallel_forward;
+    SH_parallel_backward_ = options_.parallel_backward;
   }
 
-  if (options_->pivoting) computeAnySwaps();
+  if (options_.pivoting) computeAnySwaps();
   return kRetOk;
+}
+
+bool Numeric::ready() const {
+  return valid_ && SH_ && S_->id() == SH_symbolic_id_;
 }
 
 // The solves work on a copy of the rhs in scratch memory, permuted, instead of
@@ -68,37 +71,35 @@ Int Numeric::solve(double* x) const {
   // Return the number of solves performed
 
   // scratch_ is set whenever SH_ is; it must have a stack for each thread
-  if (!SH_ || !scratch_->matchesThreads()) return kRetGeneric;
+  if (!ready() || !scratch_->matchesThreads()) return kRetGeneric;
 
-  HIPO_CLOCK_CREATE;
+  HIPO_CLOCK_CREATE_1;
+  HIPO_TIME_SCOPE(*data_, kTimeSolveOther);
 
   const std::vector<Int>& iperm = S_->iperm();
   const Int n = iperm.size();
   ScratchBuffer<double> y(*scratch_, n);
 
   // permute rhs
-  HIPO_CLOCK_START(2);
+  HIPO_TIME_BEGIN(*data_, kTimeSolvePermute);
   for (Int i = 0; i < n; ++i) y[iperm[i]] = x[i];
-  HIPO_CLOCK_STOP(2, *data_, kTimeSolvePrepare);
+  HIPO_TIME_END(*data_);
 
-  // solve
-  HIPO_CLOCK_START(2);
   SH_->forwardSolve(y.data());
   SH_->diagSolve(y.data());
   SH_->backwardSolve(y.data());
-  HIPO_CLOCK_STOP(2, *data_, kTimeSolveSolve);
 
   // unpermute solution
-  HIPO_CLOCK_START(2);
+  HIPO_TIME_BEGIN(*data_, kTimeSolvePermute);
   for (Int i = 0; i < n; ++i) x[i] = y[iperm[i]];
-  HIPO_CLOCK_STOP(2, *data_, kTimeSolvePrepare);
+  HIPO_TIME_END(*data_);
 
-  HIPO_CLOCK_STOP(1, *data_, kTimeSolve);
+  HIPO_CLOCK_STOP(1, *data_, kTimeSolveWall);
   return kRetOk;
 }
 
 Int Numeric::forwardSolve(double* x) const {
-  if (!SH_ || !scratch_->matchesThreads()) return kRetGeneric;
+  if (!ready() || !scratch_->matchesThreads()) return kRetGeneric;
   const std::vector<Int>& iperm = S_->iperm();
   const Int n = iperm.size();
   ScratchBuffer<double> y(*scratch_, n);
@@ -108,12 +109,12 @@ Int Numeric::forwardSolve(double* x) const {
   return kRetOk;
 }
 Int Numeric::diagSolve(double* x) const {
-  if (!SH_) return kRetGeneric;
+  if (!ready()) return kRetGeneric;
   SH_->diagSolve(x);
   return kRetOk;
 }
 Int Numeric::backwardSolve(double* x) const {
-  if (!SH_ || !scratch_->matchesThreads()) return kRetGeneric;
+  if (!ready() || !scratch_->matchesThreads()) return kRetGeneric;
   const std::vector<Int>& iperm = S_->iperm();
   const Int n = iperm.size();
   ScratchBuffer<double> y(*scratch_, n);
@@ -124,13 +125,14 @@ Int Numeric::backwardSolve(double* x) const {
 }
 
 // Serial: the solve handler workspace is shared, so rhs cannot run in parallel
-#define SOLVE_MULTIPLE(f)       \
-  if (k == 1) return f(x);      \
-  const Int n = S_->size();     \
-  for (Int i = 0; i < k; ++i) { \
-    Int status = f(&x[i * n]);  \
-    if (status) return status;  \
-  }                             \
+#define SOLVE_MULTIPLE(f)           \
+  if (!ready()) return kRetGeneric; \
+  if (k == 1) return f(x);          \
+  const Int n = S_->size();         \
+  for (Int i = 0; i < k; ++i) {     \
+    Int status = f(&x[i * n]);      \
+    if (status) return status;      \
+  }                                 \
   return kRetOk;
 
 Int Numeric::solve(double* x, Int k) const { SOLVE_MULTIPLE(solve); }
@@ -165,7 +167,7 @@ Int Numeric::num2x2() const {
 }
 
 void Numeric::inertia(Int& pos, Int& neg, Int& zero, double tol) const {
-  if (!SH_) return;
+  if (!ready()) return;
   SH_->inertia(pos, neg, zero, tol);
 }
 

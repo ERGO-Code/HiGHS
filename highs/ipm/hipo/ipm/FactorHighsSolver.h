@@ -18,6 +18,8 @@ namespace hipo {
 
 class FactorHighsSolver : public LinearSolver {
   FHsolver FH_;
+  FHsolver FH_analyse_NE_;
+
   KktMatrix& kkt_;
   const SolverControls& controls_;
   Info& info_;
@@ -38,12 +40,15 @@ class FactorHighsSolver : public LinearSolver {
   void setParallelBeforeSymbolic();
   void setParallelAfterSymbolic();
   void printParallel() const;
+  void configureAnalyse(FHsolver& FH, FHsolver::StopCallback should_stop);
   Int chooseOrdering(const std::vector<Int>& rows, const std::vector<Int>& ptr,
                      const std::vector<Int>& signs, Symbolic& S,
                      std::string& ordering, const std::string& nla);
   Int analyseAS(Symbolic& S);
   Int analyseNE(Symbolic& S);
   void printAnalyseFailure(const char* message) const;
+  bool NEoverLimit() const;
+  bool orderingStopped(bool NE) const;
   Int factorise(const Int* rows, const Int* ptr, const double* vals);
   Int64 baseBytes() const;
 

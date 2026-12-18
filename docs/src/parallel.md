@@ -46,15 +46,16 @@ The interior point solver HiPO uses multi-threading in various phases:
 
 * To run multiple orderings heuristics on different Newton system approaches, 
   in order to choose the best one.
+* To compute the nested dissection ordering with METIS.
 * To construct the normal equations matrix. 
 * To process the elimination tree during the multifrontal factorisation 
   (_tree level_ parallelism).
 * To perform the dense factorisation of the frontal matrices (_node level_ parallelism).
 * To perform the triangular solves.
 
-Running multiple orderings and building the normal equations in parallel is always 
-advantageous, so is performed regardless of the value of the 
-[parallel](@ref option-parallel) option.
+Running multiple orderings, computing the METIS ordering and building the normal 
+equations in parallel is always advantageous, so is performed regardless of the value 
+of the [parallel](@ref option-parallel) option.
 
 If the [parallel](@ref option-parallel) option is set "on" or "choose", the parallelism 
 during the factorisation and the triangular solves is controlled by a heuristic. 
@@ -80,6 +81,7 @@ controlled by the following values:
 - 128: forward solve with factorisation
 - 256: diagonal solve with factorisation
 - 512: backward solve with factorisation
+- 1024: nested dissection ordering with METIS
 
 Setting `hipo_parallel_force` (resp. `hipo_parallel_forbid`) to one of these values, 
 or a sum of values, forces (resp. forbids) the use of parallelism in the corresponding 

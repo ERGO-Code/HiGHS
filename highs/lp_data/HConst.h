@@ -502,6 +502,7 @@ enum class ParallelTechnique {
   kForwardSolve,
   kDiagonalSolve,
   kBackwardSolve,
+  kMetis,
   kCount,
   kMaxSum = (1 << kCount) - 1
 };

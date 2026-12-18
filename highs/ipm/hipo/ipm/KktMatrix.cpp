@@ -5,10 +5,16 @@
 namespace hipo {
 
 Int64 KktMatrix::heldBytes() const {
+  return NEbytes() + ASbytes() + S.heldBytes();
+}
+
+Int64 KktMatrix::NEbytes() const {
   return vectorBytes(ptrNE) + vectorBytes(rowsNE) + vectorBytes(valNE) +
-         vectorBytes(ptrA_rw) + vectorBytes(idxA_rw) + vectorBytes(corr_A) +
-         vectorBytes(ptrAS) + vectorBytes(rowsAS) + vectorBytes(valAS) +
-         S.heldBytes();
+         vectorBytes(ptrA_rw) + vectorBytes(idxA_rw) + vectorBytes(corr_A);
+}
+
+Int64 KktMatrix::ASbytes() const {
+  return vectorBytes(ptrAS) + vectorBytes(rowsAS) + vectorBytes(valAS);
 }
 
 KktMatrix::KktMatrix(const Model& m, const SolverControls& c, Info& i,
@@ -140,6 +146,7 @@ Int KktMatrix::buildNEstructure() {
 
   std::vector<Int> work(m);
   std::atomic<Int64> current_nz{0};
+  std::atomic<bool> stop{false};
   std::atomic<bool> overflow{false};
 
   auto process_row = [&](Int row, std::vector<char>& is_nz,
@@ -148,7 +155,7 @@ Int KktMatrix::buildNEstructure() {
     // go along the entries of the row, and then down each column.
     // this builds the lower triangular part of the row-th column of AAt.
 
-    if (overflow.load(std::memory_order_relaxed)) return;
+    if (stop.load(std::memory_order_relaxed)) return;
 
     Int nz_in_col = 0;
 
@@ -174,11 +181,13 @@ Int KktMatrix::buildNEstructure() {
     }
     // intersection of row with rows below finished.
 
-    // if the total number of nonzeros exceeds the maximum, return error.
+    // stop if the nonzeros reach the limit set by AS, or the largest Int
     Int64 new_nz =
         current_nz.fetch_add(nz_in_col, std::memory_order_relaxed) + nz_in_col;
-    if (new_nz >= NE_nz_limit.load(std::memory_order_relaxed)) {
-      overflow.store(true, std::memory_order_relaxed);
+    const Int64 limit = NE_nz_limit.load(std::memory_order_relaxed);
+    if (new_nz >= limit) {
+      if (limit >= kHighsIInf) overflow.store(true, std::memory_order_relaxed);
+      stop.store(true, std::memory_order_relaxed);
       return;
     }
 
@@ -211,9 +220,9 @@ Int KktMatrix::buildNEstructure() {
         // that execute the function is roughly kParallelNEStructTasks
         std::ceil((double)m / kParallelNEStructTasks));
 
-    if (overflow) {
+    if (stop) {
       info.times[kMatrixStructureTime_NE] = clock.stop();
-      return kErrorOverflow;
+      return overflow ? kErrorOverflow : kErrorNELimit;
     }
 
     ptrNE.resize(m + 1, 0);
@@ -231,9 +240,9 @@ Int KktMatrix::buildNEstructure() {
       process_row(row, is_nz, temp_index, rowsNE);
     }
 
-    if (overflow) {
+    if (stop) {
       info.times[kMatrixStructureTime_NE] = clock.stop();
-      return kErrorOverflow;
+      return overflow ? kErrorOverflow : kErrorNELimit;
     }
 
     ptrNE.resize(m + 1, 0);
