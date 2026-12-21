@@ -1624,6 +1624,8 @@ void passPresolveGetLp() {
 
   return_status = Highs_presolve(highs);
   assert(return_status == kHighsStatusOk);
+  assertIntValuesEqual("Presolve status", Highs_getModelPresolveStatus(highs),
+                       kHighsPresolveStatusReduced);
   for (HighsInt k = 0; k < 2; k++) {
     // Loop twice: once for col-wise; once for row-wise
     HighsInt presolved_num_col = Highs_getPresolvedNumCol(highs);
