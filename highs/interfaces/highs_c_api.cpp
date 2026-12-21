@@ -9,6 +9,25 @@
 
 #include "Highs.h"
 
+// Check that the kHighsPresolveStatus constants match HighsPresolveStatus 
+// These asserts keep the C constants in sync with the C++ enum.
+static_assert(kHighsPresolveStatusNotSet ==
+                  static_cast<HighsInt>(HighsPresolveStatus::kNotSet),
+              "kHighsPresolveStatusNotSet does not match "
+              "HighsPresolveStatus::kNotSet");
+static_assert(kHighsPresolveStatusOutOfMemory ==
+                  static_cast<HighsInt>(HighsPresolveStatus::kOutOfMemory),
+              "kHighsPresolveStatusOutOfMemory does not match "
+              "HighsPresolveStatus::kOutOfMemory");
+static_assert(kHighsPresolveStatusException ==
+                  static_cast<HighsInt>(HighsPresolveStatus::kException),
+              "kHighsPresolveStatusException does not match "
+              "HighsPresolveStatus::kException");
+static_assert(kHighsPresolveStatusMatrixValueError ==
+                  static_cast<HighsInt>(HighsPresolveStatus::kMatrixValueError),
+              "kHighsPresolveStatusMatrixValueError does not match "
+              "HighsPresolveStatus::kMatrixValueError");
+
 HighsInt Highs_lpCall(const HighsInt num_col, const HighsInt num_row,
                       const HighsInt num_nz, const HighsInt a_format,
                       const HighsInt sense, const double offset,
@@ -588,6 +607,10 @@ HighsInt Highs_getBasis(const void* highs, HighsInt* col_status,
 
 HighsInt Highs_getModelStatus(const void* highs) {
   return (HighsInt)((Highs*)highs)->getModelStatus();
+}
+
+HighsInt Highs_getModelPresolveStatus(const void* highs) {
+  return (HighsInt)((Highs*)highs)->getModelPresolveStatus();
 }
 
 HighsInt Highs_getDualRay(const void* highs, HighsInt* has_dual_ray,
