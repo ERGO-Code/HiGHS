@@ -51,6 +51,8 @@ class HighsPrimalHeuristics {
   void RENS(HighsMipWorker& worker, const std::vector<double>& relaxationsol);
 
   void RINS(HighsMipWorker& worker, const std::vector<double>& relaxationsol);
+  bool rootGraphLns(HighsMipWorker& worker, double freeFrac, HighsInt maxLeaves,
+                    HighsInt maxNodes, HighsInt stallNodes);
 
   void feasibilityPump(HighsMipWorker& worker);
 

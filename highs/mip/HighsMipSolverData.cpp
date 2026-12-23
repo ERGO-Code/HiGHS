@@ -2382,6 +2382,9 @@ restart:
   HighsInt stall = 0;
   double smoothprogress = 0.0;
   HighsInt nseparounds = 0;
+  int64_t root_lns_lp_iters = 0;
+  int root_lns_consec_fail = 0;
+  int root_lns_skip_rem = 0;
   HighsSeparation sepa(worker);
   sepa.setLpRelaxation(&getLp());
 
@@ -2418,6 +2421,34 @@ restart:
     if (root_separation_round_result) {
       profiling->stop(kMipClockRootSeparation);
       return leaveRootNode();
+    }
+    if (!mipsolver.submip && !incumbent.empty() && heuristic_effort > 0.0 &&
+        nseparounds >= 2 && total_lp_iterations >= 2000) {
+      const int64_t lns_budget = static_cast<int64_t>(
+          std::min(0.05, heuristic_effort) * total_lp_iterations);
+      if (root_lns_lp_iters <= lns_budget) {
+        if (root_lns_skip_rem > 0) {
+          --root_lns_skip_rem;
+        } else {
+          const int64_t heur_lp_before = heuristic_lp_iterations;
+          const bool imp = heuristics.rootGraphLns(worker, 0.30, 50, 40, 6);
+          heuristics.flushStatistics(mipsolver, worker);
+          const int64_t delta_lp =
+              std::max<int64_t>(500, heuristic_lp_iterations - heur_lp_before);
+          root_lns_lp_iters += delta_lp;
+          if (imp) {
+            root_lns_consec_fail = 0;
+            root_lns_skip_rem = 0;
+          } else {
+            root_lns_consec_fail = std::min(5, root_lns_consec_fail + 1);
+            root_lns_skip_rem = 1 << root_lns_consec_fail;
+          }
+          if (checkLimits()) {
+            profiling->stop(kMipClockRootSeparation);
+            return leaveRootNode();
+          }
+        }
+      }
     }
     if (nseparounds >= 5 && !mipsolver.submip && !analyticCenterComputed &&
         compute_analytic_centre) {
