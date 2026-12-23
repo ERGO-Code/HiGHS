@@ -632,8 +632,8 @@ retry:
 
   fixingrate = neighbourhood.getFixingRate();
   // printf("fixing rate is %g\n", fixingrate);
-  if (fixingrate < 0.1 ||
-      (mipsolver.submip && mipsolver.mipdata_->numImprovingSols != 0)) {
+  if (fixingrate < 0.1 || (mipsolver.submip && fixingrate < 0.6 &&
+                           mipsolver.mipdata_->numImprovingSols != 0)) {
     // heur.childselrule = ChildSelectionRule::kBestCost;
     heur.setMinReliable(0);
     heur.solveDepthFirst(10, kDepthFirstNodeLimit);
@@ -925,8 +925,8 @@ retry:
 
   // printf("fixing rate is %g\n", fixingrate);
   fixingrate = neighbourhood.getFixingRate();
-  if (fixingrate < 0.1 ||
-      (mipsolver.submip && mipsolver.mipdata_->numImprovingSols != 0)) {
+  if (fixingrate < 0.1 || (mipsolver.submip && fixingrate < 0.6 &&
+                           mipsolver.mipdata_->numImprovingSols != 0)) {
     // heur.childselrule = ChildSelectionRule::kBestCost;
     heur.setMinReliable(0);
     heur.solveDepthFirst(10, kDepthFirstNodeLimit);
