@@ -16,8 +16,7 @@
 #include "lp_data/HighsOptions.h"
 #include "lp_data/HighsSolution.h"
 
-HighsDebugStatus debugHighsLpSolution(const std::string& message,
-                                      const HighsLpSolverObject& solver_object);
+HighsDebugStatus debugHighsLpSolution(const HighsLpSolverObject& solver_object);
 
 HighsDebugStatus debugHighsSolution(const string& message,
                                     const HighsOptions& options,

@@ -131,6 +131,7 @@ struct HighsInfoStruct {
   double max_relative_dual_residual_error;
   HighsInt num_complementarity_violations;
   double max_complementarity_violation;
+  double max_tolerance_relative_violation;
   double primal_dual_objective_error;
   double primal_dual_integral;
   double active_cost_norm;
@@ -176,6 +177,7 @@ class HighsInfo : public HighsInfoStruct {
   void invalidatePrimalKkt();
   void invalidateDualKkt();
 
+  void copyKkt(HighsInfo& info_) const;
   bool equal(const HighsInfo& info_) const;
 
  private:
@@ -387,6 +389,11 @@ class HighsInfo : public HighsInfoStruct {
     record_double = new InfoRecordDouble(
         "max_complementarity_violation", "Max complementarity violation",
         advanced, &max_complementarity_violation, 0);
+    records.push_back(record_double);
+
+    record_double = new InfoRecordDouble(
+        "max_tolerance_relative_violation", "Max tolerance relative violation",
+        advanced, &max_tolerance_relative_violation, 0);
     records.push_back(record_double);
 
     record_double = new InfoRecordDouble(

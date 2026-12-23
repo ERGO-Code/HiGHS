@@ -252,6 +252,7 @@ _srcs = [
     'lp_data/HighsInfo.cpp',
     'lp_data/HighsInfoDebug.cpp',
     'lp_data/HighsInterface.cpp',
+    'lp_data/HighsKktCheck.cpp',
     'lp_data/HighsLp.cpp',
     'lp_data/HighsLpUtils.cpp',
     'lp_data/HighsModelUtils.cpp',

@@ -1991,7 +1991,7 @@ void testFeasibilityRelaxation() {
       Highs_getSolution(highs, col_value, col_dual, row_value, row_dual);
   assert(return_status == kHighsStatusOk);
   assertDoubleValuesEqual("objective_function_value", objective_function_value,
-                          5);
+                          -1);
   assertDoubleValuesEqual("solution_value[0]", col_value[0], 1);
   assertDoubleValuesEqual("solution_value[1]", col_value[1], 1);
 

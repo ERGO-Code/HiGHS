@@ -38,6 +38,7 @@ class HighsMipSolverObject {
   HighsTimer& timer_;
   HighsProfiling* profiling_ = nullptr;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
+  std::string message_ = "";
   void setProfiling(HighsProfiling* profiling) {
     assert(profiling);
     profiling_ = profiling;

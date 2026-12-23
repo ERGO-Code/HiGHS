@@ -1235,6 +1235,8 @@ PYBIND11_MODULE(_core, m, py::mod_gil_not_used()) {
                      &HighsInfo::num_complementarity_violations)
       .def_readwrite("max_complementarity_violation",
                      &HighsInfo::max_complementarity_violation)
+      .def_readwrite("max_tolerance_relative_violation",
+                     &HighsInfo::max_tolerance_relative_violation)
       .def_readwrite("primal_dual_objective_error",
                      &HighsInfo::primal_dual_objective_error)
       .def_readwrite("primal_dual_integral", &HighsInfo::primal_dual_integral)
