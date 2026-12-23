@@ -1,3 +1,4 @@
+#include <deque>
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                       */
 /*    This file is part of the HiGHS linear optimization suite           */
@@ -958,6 +959,98 @@ retry:
   }
 
   worker.getHeurLpIterations() += heur.getLocalLpIterations();
+}
+
+bool HighsPrimalHeuristics::rootGraphLns(HighsMipWorker& worker,
+                                         double freeFrac, HighsInt maxLeaves,
+                                         HighsInt maxNodes,
+                                         HighsInt stallNodes) {
+  if (worker.getGlobalDomain().infeasible()) return false;
+  if (mipsolver.mipdata_->incumbent.empty()) return false;
+  if (freeFrac <= 0.0 || freeFrac >= 1.0) return false;
+
+  const HighsInt numCol = mipsolver.numCol();
+  const HighsInt numRow = mipsolver.numRow();
+  if (numRow <= 0 || numCol <= 0) return false;
+
+  const HighsDomain& globaldom = worker.getGlobalDomain();
+  std::vector<HighsInt> unfixed_int;
+  unfixed_int.reserve(intcols.size());
+  std::vector<uint8_t> is_unfixed_int(numCol, 0);
+  for (HighsInt col : intcols) {
+    if (!globaldom.isFixed(col)) {
+      unfixed_int.push_back(col);
+      is_unfixed_int[col] = 1;
+    }
+  }
+  const HighsInt n_int = static_cast<HighsInt>(unfixed_int.size());
+  if (n_int < 5) return false;
+
+  const HighsInt targetFree = std::max<HighsInt>(
+      2, static_cast<HighsInt>(std::round(freeFrac * n_int)));
+  const auto& ARstart = mipsolver.mipdata_->ARstart_;
+  const auto& ARindex = mipsolver.mipdata_->ARindex_;
+  const auto& Astart = mipsolver.model_->a_matrix_.start_;
+  const auto& Aindex = mipsolver.model_->a_matrix_.index_;
+
+  std::vector<uint8_t> vis_col(numCol, 0);
+  std::vector<uint8_t> vis_row(numRow, 0);
+  HighsInt n_free = 0;
+  const HighsInt denseRowCap =
+      std::max<HighsInt>(32, static_cast<HighsInt>(0.15 * n_int));
+
+  for (HighsInt attempt = 0; attempt < 24 && n_free < targetFree; ++attempt) {
+    HighsInt r0 = randgen.integer(numRow);
+    if (vis_row[r0]) continue;
+    std::deque<HighsInt> q;
+    vis_row[r0] = 1;
+    q.push_back(r0);
+    while (!q.empty() && n_free < targetFree) {
+      HighsInt r = q.front();
+      q.pop_front();
+      HighsInt rlen = ARstart[r + 1] - ARstart[r];
+      if (attempt < 16 && rlen > denseRowCap && n_free > 0) continue;
+      for (HighsInt k = ARstart[r]; k < ARstart[r + 1]; ++k) {
+        HighsInt c = ARindex[k];
+        if (!is_unfixed_int[c] || vis_col[c]) continue;
+        vis_col[c] = 1;
+        ++n_free;
+        if (n_free >= targetFree) break;
+        for (HighsInt j = Astart[c]; j < Astart[c + 1]; ++j) {
+          HighsInt nr = Aindex[j];
+          if (!vis_row[nr]) {
+            vis_row[nr] = 1;
+            q.push_back(nr);
+          }
+        }
+      }
+    }
+  }
+  if (n_free == 0) return false;
+
+  std::vector<double> lower = globaldom.col_lower_;
+  std::vector<double> upper = globaldom.col_upper_;
+  HighsInt n_fixed = 0;
+  for (HighsInt col : unfixed_int) {
+    if (!vis_col[col]) {
+      double val =
+          HighsIntegers::nearestInteger(mipsolver.mipdata_->incumbent[col]);
+      val = std::min(upper[col], std::max(lower[col], val));
+      lower[col] = val;
+      upper[col] = val;
+      ++n_fixed;
+    }
+  }
+  const double fixingrate =
+      static_cast<double>(n_fixed) / static_cast<double>(n_int);
+  if (fixingrate < 0.1) return false;
+
+  const double obj_before = mipsolver.mipdata_->upper_bound;
+  solveSubMip(worker, *mipsolver.model_, mipsolver.mipdata_->firstrootbasis,
+              fixingrate, std::move(lower), std::move(upper), maxLeaves,
+              maxNodes, stallNodes);
+  return mipsolver.mipdata_->upper_bound <
+         obj_before - mipsolver.mipdata_->feastol;
 }
 
 bool HighsPrimalHeuristics::tryRoundedPoint(HighsMipWorker& worker,
