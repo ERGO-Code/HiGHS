@@ -45,8 +45,7 @@ TEST_CASE("run-data-fresh-highs", "[highs_run_data]") {
       highs->getRunDataValue("solve_time", solve_time);
   const HighsStatus write_status = highs->writeRunData("");
   const double run_data_solve_time = highs->getRunData().solve_time;
-  const HighsInt run_data_num_col =
-      highs->getRunData().presolved_model_num_col;
+  const HighsInt run_data_num_col = highs->getRunData().presolved_model_num_col;
   highs->~Highs();
   ::operator delete(buffer);
   REQUIRE(get_status == HighsStatus::kWarning);

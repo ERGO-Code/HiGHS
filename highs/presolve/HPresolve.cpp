@@ -1074,6 +1074,23 @@ HighsInt HPresolve::findNonzero(HighsInt row, HighsInt col) {
   return -1;
 }
 
+bool HPresolve::cliqueTableUpToDate() const {
+  if (!hasPresolveDataStructures()) return true;
+  if (!presolveCliqueTable.isActive()) return true;
+  // The clique table has to be up to date: a column in a clique is a
+  // binary column of the problem, otherwise a reduction that deleted
+  // the column or changed its meaning has not updated the clique
+  // table
+  for (HighsInt col = 0; col != oldNumCol; ++col) {
+    bool ok = !presolveCliqueTable.isColInClique(col) ||
+              (!colDeleted[col] &&
+               model->integrality_[col] != HighsVarType::kContinuous &&
+               model->col_lower_[col] == 0.0 && model->col_upper_[col] == 1.0);
+    if (!ok) return false;
+  }
+  return true;
+}
+
 void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   //  printf("HPresolve::shrinkProblem: numDeletedCols = %d; numDeletedRows =
   //  %d\n",
@@ -1089,18 +1106,13 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   if (!hasPresolveDataStructures()) return;
   assert(colDeleted.size() == static_cast<size_t>(oldNumCol));
   assert(rowDeleted.size() == static_cast<size_t>(oldNumRow));
-#ifndef NDEBUG
-  // the clique table has to be up to date: a column in a clique is a binary
-  // column of the problem, otherwise a reduction that deleted the column or
-  // changed its meaning has not updated the clique table
-  if (presolveCliqueTable.isActive()) {
-    for (HighsInt col = 0; col != oldNumCol; ++col)
-      assert(!presolveCliqueTable.isColInClique(col) ||
-             (!colDeleted[col] &&
-              model->integrality_[col] != HighsVarType::kContinuous &&
-              model->col_lower_[col] == 0.0 && model->col_upper_[col] == 1.0));
-  }
-#endif
+
+  // Before #4030, this was a debug-only assert, presuably because it
+  // used to correspond to a coding error, but can occur if the time
+  // limit is reached in probing, so cliqueTableUpToDate() is now
+  // checked before calling HPresolve::shrinkProblem
+  assert(cliqueTableUpToDate());
+
   model->num_col_ = 0;
   model->num_row_ = 0;
   std::vector<HighsInt> newColIndex(oldNumCol);
@@ -4800,6 +4812,18 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
   // Result::kStopped corresponds to reaching the time or reduction
   // limit, in which case any reductions performed are retained, so
   // complete presolve as if it had run to completion
+  //
+  // If the time limit is reached in probing, the clique table may not
+  // be up-to-date, in which case the presolved problem cannot be
+  // determined, so check for this
+  if (!cliqueTableUpToDate()) {
+    highsLogUser(
+        options->log_options, HighsLogType::kError,
+        "Presolve failure: clique table not up-to-date for result %s\n",
+        result == Result::kOk ? "OK" : "Stopped");
+    return HighsModelStatus::kSolveError;
+  }
+
   reportReductions();
   shrinkProblem(postsolve_stack);
 
