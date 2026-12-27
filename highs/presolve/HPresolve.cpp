@@ -1101,15 +1101,15 @@ void HPresolve::shrinkProblem(HighsPostsolveStack& postsolve_stack) {
   HighsInt oldNumRow = model->num_row_;
   // If HPresolve::shrinkProblem has been called before setting up the
   // full presolve data structures - implying that presolve has
-  // terminated in HPresolveInitialSweep::run, when the model is
-  // up-to-date, so no shrinkage is required
+  // terminated in HPresolveInitialSweep::run, when the model is up to
+  // date, so no shrinkage is required
   if (!hasPresolveDataStructures()) return;
   assert(colDeleted.size() == static_cast<size_t>(oldNumCol));
   assert(rowDeleted.size() == static_cast<size_t>(oldNumRow));
 
-  // Before #4030, this was a debug-only assert, presuably because it
-  // used to correspond to a coding error, but can occur if the time
-  // limit is reached in probing, so cliqueTableUpToDate() is now
+  // Before #4030, this was a debug-only assert, presumably because it
+  // used to correspond to a coding error, but it can occur if the
+  // time limit is reached in probing, so cliqueTableUpToDate() is now
   // checked before calling HPresolve::shrinkProblem
   assert(cliqueTableUpToDate());
 
@@ -4821,6 +4821,7 @@ HighsModelStatus HPresolve::run(HighsPostsolveStack& postsolve_stack) {
         options->log_options, HighsLogType::kError,
         "Presolve failure: clique table not up-to-date for result %s\n",
         result == Result::kOk ? "OK" : "Stopped");
+    assert(result != Result::kOk);
     return HighsModelStatus::kSolveError;
   }
 
