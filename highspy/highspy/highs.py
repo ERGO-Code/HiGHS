@@ -2469,7 +2469,7 @@ class highs_linear_expression:
         groups = np.fromiter(self.idxs, dtype=np.int32, count=n)
 
         # For short rows a dictionary is faster than sorting arrays.
-        if n <= 32:
+        if n <= 16:
             totals = {}
             for col, value in zip(groups.tolist(), self.vals):
                 totals[col] = totals[col] + np.float64(value) if col in totals else float(value)
@@ -2512,9 +2512,9 @@ class highs_linear_expression:
     def __sum_by_group(groups, values):
         # The labels are compact and zero-based. Accumulate each column independently.
         sums = np.bincount(groups, weights=values)
-        if not np.isfinite(sums).all() or not values.all():
-            # Respect NumPy's floating-point error settings and preserve negative zeros.
-            sums.fill(-0.0)
+        if not np.isfinite(sums).all():
+            # Repeat nonfinite sums to honor NumPy's overflow and invalid settings.
+            sums.fill(0.0)
             np.add.at(sums, groups, values)
         return sums
 

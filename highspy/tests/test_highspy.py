@@ -2393,6 +2393,18 @@ class TestHighsLinearExpressionPy(unittest.TestCase):
                 expr += qsum(y - y for _ in range(n))
                 self.assertEqualExpr(expr.simplify(), [x, y, z], [1.0, 0.0, 1e-6])
 
+    def test_simplify_long_sorted_duplicates(self):
+        x, y = self.x[0], self.x[1]
+        # Sorted but not distinct, and long enough to skip the sort.
+        expr = qsum(x for _ in range(1024)) + 1e-6 * y
+        self.assertEqualExpr(expr.simplify(), [x, y], [1024.0, 1e-6])
+
+    def test_simplify_keeps_term_order_when_sorting(self):
+        # An unstable sort reorders the terms of a variable and changes the rounded sum.
+        x = self.x[:10]
+        expr = qsum(a * v for a in (1e16, -1e16, 1.0, 1.0) for v in x)
+        self.assertEqualExpr(expr.simplify(), x, [2.0] * 10)
+
     def test_simplify_obeys_numpy_overflow_setting(self):
         x, y = self.x[:2]
         expr = 1e308 * x + 1e308 * x + qsum(y for _ in range(64))
