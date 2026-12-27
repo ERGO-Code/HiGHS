@@ -23,6 +23,10 @@ print('Reading model file ', filename, ' returns a status of ', status)
 filename = 'model.lp'
 status = h.readModel(filename)
 print('Reading model file ', filename, ' returns a status of ', status)
+# Using any other extension will yield an error return status
+filename = 'model.dat'
+status = h.readModel(filename)
+print('Reading model file ', filename, ' returns a status of ', status)
 ```
 
 ## Build a model
