@@ -155,7 +155,7 @@ HighsStatus formSimplexLpBasisAndFactorReturn(
     const HighsStatus return_status, HighsLpSolverObject& solver_object);
 HighsStatus formSimplexLpBasisAndFactor(
     HighsLpSolverObject& solver_object,
-    const bool only_from_known_basis = false);
+    const bool accommodate_rank_deficiency = true);
 
 void accommodateAlienBasis(HighsLpSolverObject& solver_object);
 

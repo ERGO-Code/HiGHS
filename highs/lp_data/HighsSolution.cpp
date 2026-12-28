@@ -1978,17 +1978,17 @@ HighsStatus formSimplexLpBasisAndFactorReturn(
 }
 
 HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
-                                        const bool only_from_known_basis) {
+                                        const bool accommodate_rank_deficiency) {
   // Ideally, forms a SimplexBasis from the HighsBasis in the
   // HighsLpSolverObject
   //
-  // If only_from_known_basis is true and
+  // If accommodate_rank_deficiency is false and
   // initialiseSimplexLpBasisAndFactor finds that there is no simplex
   // basis, then its error return is passed down
   //
-  // If only_from_known_basis is false, then the basis is completed
-  // with logicals if it is rank deficient (from singularity or being
-  // incomplete)
+  // If accommodate_rank_deficiency is true, then the basis is
+  // completed with logicals if it is rank deficient (from singularity
+  // or being incomplete)
   //
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
@@ -2009,7 +2009,7 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
     // If it's not valid but useful, but not alien,
     // accommodateAlienBasis will assert, so make the basis alien
     basis.alien = true;
-    assert(!only_from_known_basis);
+    assert(accommodate_rank_deficiency);
     accommodateAlienBasis(solver_object);
     basis.alien = false;
     // Unapply any scaling used only for factorization to check and
@@ -2032,7 +2032,7 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
   // Now form the invert
   assert(ekk_status.has_basis);
   call_status =
-      ekk_instance.initialiseSimplexLpBasisAndFactor(only_from_known_basis);
+      ekk_instance.initialiseSimplexLpBasisAndFactor(accommodate_rank_deficiency);
   // If the current basis cannot be inverted, return an error
   if (call_status != HighsStatus::kOk)
     return formSimplexLpBasisAndFactorReturn(HighsStatus::kError,

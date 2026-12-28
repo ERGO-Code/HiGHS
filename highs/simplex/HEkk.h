@@ -136,7 +136,7 @@ class HEkk {
   }
 
   HighsStatus initialiseSimplexLpBasisAndFactor(
-      const bool only_from_known_basis = false);
+      const bool accommodate_rank_deficiency = true);
   void handleRankDeficiency();
   void initialisePartitionedRowwiseMatrix();
   bool lpFactorRowCompatible() const;
