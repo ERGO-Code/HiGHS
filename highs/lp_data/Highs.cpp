@@ -5398,6 +5398,7 @@ HighsStatus Highs::crossover(const HighsSolution& user_solution) {
     clearSolver();
     zeroIterationCounts();
     solution_ = user_solution;
+    lp.ensureColwise();
     // Use IPX crossover to try to form a basic solution
     return_status = callCrossover(options_, model_.lp_, basis_, solution_,
                                   model_status_, info_, callback_);
