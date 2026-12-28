@@ -3206,7 +3206,7 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
                                         ekk_instance_, callback_, options_,
                                         timer_);
       solver_object.setProfiling(this->profiling_);
-      HighsStatus return_status = formSimplexLpBasisAndFactor(solver_object);
+      HighsStatus return_status = formSimplexLpBasis(solver_object);
       if (!already_profiling) this->clearProfiling();
       if (return_status != HighsStatus::kOk) return HighsStatus::kError;
       // Update the HiGHS basis

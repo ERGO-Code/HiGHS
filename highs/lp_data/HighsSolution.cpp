@@ -1977,8 +1977,8 @@ HighsStatus formSimplexLpBasisAndFactorReturn(
   return return_status;
 }
 
-HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
-                                        const bool accommodate_rank_deficiency) {
+HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
+			       const bool accommodate_rank_deficiency) {
   // Ideally, forms a SimplexBasis from the HighsBasis in the
   // HighsLpSolverObject
   //
@@ -1990,6 +1990,53 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
   // completed with logicals if it is rank deficient (from singularity
   // or being incomplete)
   //
+  HighsLp& lp = solver_object.lp_;
+  HighsBasis& basis = solver_object.basis_;
+  HighsOptions& options = solver_object.options_;
+
+  HighsStatus return_status = HighsStatus::kOk;
+
+  lp.ensureColwise();
+  const bool passed_scaled = lp.is_scaled_;
+
+  auto formSimplexLpBasisReturn = [&] () {
+    // Unapply any scaling used only for factorization to check and
+    // complete the basis
+    if (!passed_scaled) lp.unapplyScale();
+    // Check that any scaling the LP arrived with has not been removed
+    assert(lp.is_scaled_ == passed_scaled);
+    return return_status;
+  };
+
+  // Consider scaling the LP
+  if (!passed_scaled) considerScaling(options, lp);
+  const bool check_basis = basis.alien || (!basis.valid && basis.useful);
+  assert(check_basis);
+  // If it's not valid but useful, but not alien,
+  // accommodateAlienBasisOk will assert, so make the basis alien
+  basis.alien = true;
+  if (!accommodateAlienBasisOk(solver_object, accommodate_rank_deficiency)) {
+    // If called from getBasicVariablesInterface after successful IPX
+    // crossover, accommodate_rank_deficiency is false and, in the
+    // very unlikely event that the basis is rank deficient, log and
+    // return an error
+    assert(!accommodate_rank_deficiency);
+    highsLogUser(options.log_options, HighsLogType::kError, "Basis has illegal rank deficiency\n");
+    return_status = HighsStatus::kError;
+    return formSimplexLpBasisReturn();
+  }
+  basis.alien = false;
+  // If non-alien, basis.valid and basis.useful aren't looked at, but
+  // set them to the implied values
+  basis.valid = true;
+  basis.useful = true;
+  return formSimplexLpBasisReturn();
+}
+
+HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
+                                        const bool accommodate_rank_deficiency) {
+  // Ideally, forms a SimplexBasis from the HighsBasis in the
+  // HighsLpSolverObject and sets up its INVERT
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
   HighsLp& lp = solver_object.lp_;
@@ -1997,36 +2044,23 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
   HighsOptions& options = solver_object.options_;
   HEkk& ekk_instance = solver_object.ekk_instance_;
   HighsSimplexStatus& ekk_status = ekk_instance.status_;
+
+  const bool check_basis = basis.alien || (!basis.valid && basis.useful);
+  if (check_basis) {
+    // Form the simplex basis, possibly accommodating rank deficiency
+    call_status = formSimplexLpBasis(solver_object, accommodate_rank_deficiency);
+    assert(call_status == HighsStatus::kOk);
+    if (call_status == HighsStatus::kError) return HighsStatus::kError;
+  }
+  
+  assert(!basis.alien);
+  const bool alt_check_basis = !basis.valid && basis.useful;
+  assert(!alt_check_basis);
+
   lp.ensureColwise();
   const bool passed_scaled = lp.is_scaled_;
   // Consider scaling the LP
   if (!passed_scaled) considerScaling(options, lp);
-  const bool check_basis = basis.alien || (!basis.valid && basis.useful);
-  if (check_basis) {
-    // The basis needs to be checked for rank deficiency, and possibly
-    // completed if it is rectangular
-    //
-    // If it's not valid but useful, but not alien,
-    // accommodateAlienBasis will assert, so make the basis alien
-    //
-    // If called from getBasicVariablesInterface after successful IPX
-    // crossover, accommodate_rank_deficiency is false and, in the
-    // very unlikely event that the basis is rank deficient, log and
-    // return an error
-    basis.alien = true;
-    if (!accommodateAlienBasisOk(solver_object, accommodate_rank_deficiency)) {
-      assert(!accommodate_rank_deficiency);
-      highsLogUser(options.log_options, HighsLogType::kError, "Basis has illegal rank deficiency\n");
-      return HighsStatus::kError;
-    }
-    basis.alien = false;
-    // Unapply any scaling used only for factorization to check and
-    // complete the basis
-    if (!passed_scaled) lp.unapplyScale();
-    // Check that any scaling the LP arrived with has not been removed
-    assert(lp.is_scaled_ == passed_scaled);
-    return HighsStatus::kOk;
-  }
   // Move the HighsLpSolverObject's LP to EKK
   ekk_instance.moveLp(solver_object);
   if (!ekk_status.has_basis) {
