@@ -1081,7 +1081,7 @@ bool HPresolve::cliqueTableUpToDate() const {
   // binary column of the problem, otherwise a reduction that deleted
   // the column or changed its meaning has not updated the clique
   // table
-  for (HighsInt col = 0; col != oldNumCol; ++col) {
+  for (HighsInt col = 0; col != model->num_col_; ++col) {
     bool ok = !presolveCliqueTable.isColInClique(col) ||
               (!colDeleted[col] &&
                model->integrality_[col] != HighsVarType::kContinuous &&
