@@ -600,7 +600,7 @@ else()
 endif()
 
 # In your CMakeLists.txt
-set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli;libs")
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "libs")
 
 
 if(NOT FAST_BUILD)
