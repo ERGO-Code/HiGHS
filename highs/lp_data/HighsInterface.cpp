@@ -1450,12 +1450,12 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
   }
   if (!ekk_status.has_invert) {
     // The LP has no invert to use, so have to set one up, but only
-    // for the current basis, so return_value is the rank deficiency.
+    // for the current basis
     HighsLpSolverObject solver_object = this->getLpSolverObject(lp, basis_);
-    const bool only_from_known_basis = true;
     return_status = interpretCallStatus(
         options_.log_options,
-        formSimplexLpBasisAndFactor(solver_object, only_from_known_basis),
+        formSimplexLpBasisAndFactor(solver_object,
+                                    false /*accommodate_rank_deficiency*/),
         return_status, "formSimplexLpBasisAndFactor");
     if (return_status != HighsStatus::kOk) return return_status;
   }

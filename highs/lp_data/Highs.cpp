@@ -1425,6 +1425,11 @@ HighsStatus Highs::optimizeModelTryCatch() {
                 "HighsTask interrupt in calledOptimizeModel\n");
     model_status_ = HighsModelStatus::kSolveError;
     handleCatch();
+  } catch (...) {
+    highsLogUser(options_.log_options, HighsLogType::kError,
+                 "Unknown exception in calledOptimizeModel\n");
+    model_status_ = HighsModelStatus::kSolveError;
+    handleCatch();
   }
   return status;
 }
@@ -3219,7 +3224,7 @@ HighsStatus Highs::setBasis(const HighsBasis& basis,
         this->initializeSingleThreadedProfiling(&profiling);
       HighsLpSolverObject solver_object =
           this->getLpSolverObject(lp, modifiable_basis);
-      HighsStatus return_status = formSimplexLpBasisAndFactor(solver_object);
+      HighsStatus return_status = formSimplexLpBasis(solver_object);
       if (!already_profiling) this->clearProfiling();
       if (return_status != HighsStatus::kOk) return HighsStatus::kError;
       // Update the HiGHS basis
@@ -5371,6 +5376,7 @@ HighsStatus Highs::crossover(const HighsSolution& user_solution) {
     return_status = HighsStatus::kError;
   } else {
     clearSolver();
+    zeroIterationCounts();
     solution_ = user_solution;
     // Use IPX crossover to try to form a basic solution
     return_status = callCrossover(options_, model_.lp_, basis_, solution_,

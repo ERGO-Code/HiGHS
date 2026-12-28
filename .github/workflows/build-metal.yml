@@ -1,0 +1,72 @@
+name: build-metal
+
+# CI for the Apple GPU (Metal) backend of HiPDLP (-DHIPDLP_METAL=ON).
+#
+# It compiles and links the backend on an Apple silicon runner. The Metal
+# kernels are compiled at run time, so a build alone does not check them: when
+# the runner exposes a Metal device, the HiPDLP unit tests (which include a
+# check of the GPU arithmetic against double) and the HiPDLP example run too.
+
+on:
+  push:
+    paths:
+      - 'highs/pdlp/hipdlp/**'
+      - 'highs/HConfig.h.in'
+      - 'check/TestHiPdlp.cpp'
+      - 'CMakeLists.txt'
+      - 'highs/CMakeLists.txt'
+      - '.github/workflows/build-metal.yml'
+  pull_request:
+    paths:
+      - 'highs/pdlp/hipdlp/**'
+      - 'highs/HConfig.h.in'
+      - 'check/TestHiPdlp.cpp'
+      - 'CMakeLists.txt'
+      - 'highs/CMakeLists.txt'
+      - '.github/workflows/build-metal.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  metal:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Configure CMake (Metal backend)
+        run: |
+          cmake -S . -B build_metal \
+            -DHIPDLP_METAL=ON \
+            -DALL_TESTS=ON \
+            -DBUILD_EXAMPLES=ON \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: |
+          cmake --build build_metal \
+            --target highs-bin unit_tests call_highs_hipdlp --parallel
+
+      - name: Look for a Metal device
+        id: device
+        run: |
+          # The backend accepts only Apple silicon GPUs, and logs this line once it has one
+          # Write the log to a file: piping into grep -q fails under pipefail
+          ./build_metal/bin/highs --solver hipdlp check/instances/afiro.mps > probe.log 2>&1 || true
+          if grep -q "Metal device:" probe.log; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No usable Metal device on this runner: skipping the GPU runs"
+            cat probe.log
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run the HiPDLP unit tests on the GPU
+        if: steps.device.outputs.available == 'true'
+        run: ./build_metal/bin/unit_tests "[hipdlp]"
+
+      - name: Run the HiPDLP example on the GPU
+        if: steps.device.outputs.available == 'true'
+        run: ./build_metal/bin/call_highs_hipdlp

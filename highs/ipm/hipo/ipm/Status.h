@@ -20,6 +20,7 @@ enum Error {
   kErrorNegativeComponent,
   kErrorInvalidPointer,
   kErrorScheduler,
+  kErrorNELimit,
 };
 
 enum Status {
@@ -72,6 +73,7 @@ inline std::string errorString(Error error) {
       {kErrorNegativeComponent, "Negative component detected"},
       {kErrorInvalidPointer, "Invalid pointer"},
       {kErrorScheduler, "Task scheduler not initialised"},
+      {kErrorNELimit, "Normal equations above the limit set by AS"},
   };
 
   auto found = status_map.find(error);

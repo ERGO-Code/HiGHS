@@ -37,6 +37,10 @@ HighsStatus solveCatchCall(const HighsLogOptions& log_options,
     highsLogDev(log_options, HighsLogType::kError,
                 "HighsTask interrupt when solving with %s\n", solve_string);
     model_status = HighsModelStatus::kSolveError;
+  } catch (...) {
+    highsLogUser(log_options, HighsLogType::kError, "Unknown exception in %s\n",
+                 solve_string);
+    model_status = HighsModelStatus::kSolveError;
   }
   return HighsStatus::kError;
 }
@@ -643,6 +647,13 @@ HighsStatus solveUnconstrainedHighsLp(const HighsOptions& options,
     total += timer.read();
     highsLogUser(log_options, HighsLogType::kInfo, "  Timing            %.2f\n",
                  total);
+    // Mirror the end of HighsMipSolver::solvingReport, since downstream
+    // log parsers (e.g. OR-Tools) parse these lines
+    highsLogUser(log_options, HighsLogType::kInfo,
+                 "  Max sub-MIP depth 0\n"
+                 "  Nodes             0\n");
+    highsLogUser(log_options, HighsLogType::kInfo, "  Repair LPs        0\n");
+    highsLogUser(log_options, HighsLogType::kInfo, "  LP iterations     0\n");
   }
   return HighsStatus::kOk;
 }

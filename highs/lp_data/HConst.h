@@ -314,7 +314,8 @@ enum PresolveRuleType : int {
   kPresolveRuleInitialSweep,
   kPresolveRuleFourierMotzkin,
   kPresolveRuleWeaklyDominatedCol,
-  kPresolveRuleMax = kPresolveRuleWeaklyDominatedCol,
+  kPresolveRuleKnapsack,
+  kPresolveRuleMax = kPresolveRuleKnapsack,
   kPresolveRuleLastAllowOff = kPresolveRuleMax,
   kPresolveRuleCount
 };
@@ -501,6 +502,7 @@ enum class ParallelTechnique {
   kForwardSolve,
   kDiagonalSolve,
   kBackwardSolve,
+  kMetis,
   kCount,
   kMaxSum = (1 << kCount) - 1
 };

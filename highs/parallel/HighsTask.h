@@ -26,7 +26,9 @@ class HighsTask {
  private:
   static constexpr uint64_t kFinishedFlag = 1;
   static constexpr uint64_t kCancelFlag = 2;
-  static constexpr uint64_t kPtrMask = ~(kFinishedFlag | kCancelFlag);
+  static constexpr uint64_t kExceptionFlag = 4;
+  static constexpr uint64_t kPtrMask =
+      ~(kFinishedFlag | kCancelFlag | kExceptionFlag);
   struct Metadata {
     std::atomic<uintptr_t> stealer;
   };
@@ -62,9 +64,10 @@ class HighsTask {
     return *u.callablePtr;
   }
 
-  HighsSplitDeque* markAsFinished(HighsSplitDeque* stealer) {
+  HighsSplitDeque* markAsFinished(HighsSplitDeque* stealer, bool threw) {
+    uintptr_t flag = threw ? kFinishedFlag | kExceptionFlag : kFinishedFlag;
     uintptr_t state =
-        metadata.stealer.exchange(kFinishedFlag, std::memory_order_release);
+        metadata.stealer.exchange(flag, std::memory_order_release);
     HighsSplitDeque* waitingOwner =
         reinterpret_cast<HighsSplitDeque*>(state & kPtrMask);
     if (waitingOwner != stealer) return waitingOwner;
@@ -72,14 +75,11 @@ class HighsTask {
     return nullptr;
   }
 
-  /// run task as stealer and return the owner's split deque if the owner is
-  /// waiting and needs to be signaled
-  HighsSplitDeque* run(HighsSplitDeque* stealer) {
+  /// run task as stealer; the stealer marks it as finished afterwards
+  void run(HighsSplitDeque* stealer) {
     uintptr_t state = metadata.stealer.fetch_or(
         reinterpret_cast<uintptr_t>(stealer), std::memory_order_acquire);
     if (state == 0) getCallable()();
-
-    return markAsFinished(stealer);
   }
 
  public:
@@ -129,6 +129,12 @@ class HighsTask {
   bool isFinished() const {
     uintptr_t state = metadata.stealer.load(std::memory_order_acquire);
     return state & kFinishedFlag;
+  }
+
+  /// check if a finished stolen task threw; call only once it is seen finished
+  bool hasException() const {
+    uintptr_t state = metadata.stealer.load(std::memory_order_relaxed);
+    return state & kExceptionFlag;
   }
 
   /// check if task is cancelled

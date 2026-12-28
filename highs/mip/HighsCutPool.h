@@ -155,7 +155,7 @@ class HighsCutPool {
   void separate(const std::vector<double>& sol, const HighsDomain& domprop,
                 HighsCutSet& cutset, double feastol,
                 const std::deque<HighsCutPool>& cutpools,
-                bool thread_safe = false);
+                const HighsLpRelaxation* worker_lp = nullptr);
 
   void separateLpCutsAfterRestart(HighsCutSet& cutset);
 

@@ -185,7 +185,15 @@ HighsStatus HighsCallbackInput::setSolution(HighsInt num_entries,
   const auto& lp = highs->getLp();
   const auto& options = highs->getOptions();
 
-  assert(user_solution.size() == static_cast<size_t>(lp.num_col_));
+  // user_solution is sized for the model only when the callback is
+  // set and before each MIP user solution callback, so check its size
+  if (user_solution.size() != static_cast<size_t>(lp.num_col_)) {
+    highsLogUser(options.log_options, HighsLogType::kError,
+                 "setSolution: User solution size %d does not match model "
+                 "number of columns %d\n",
+                 int(user_solution.size()), int(lp.num_col_));
+    return HighsStatus::kError;
+  }
 
   // Warnings (duplicate indices, values infeasible for bounds) don't
   // prevent the values being used: feasibility is checked when the

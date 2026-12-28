@@ -39,9 +39,9 @@ be supplied and extracted using either files or method calls.
 
 ### Extracting model data
 
-The numbers of column, rows and nonzeros in the model are returned by the
-methods [`getNumCols`](@ref Get-model-data), [`getNumRows`](@ref Get-model-data),
-and [`getNumEntries`](@ref Get-model-data) respectively.
+The methods [`getNumCol`](@ref Get-model-data),
+[`getNumRow`](@ref Get-model-data) and [`getNumNz`](@ref Get-model-data) return
+the numbers of columns, rows and nonzeros in the constraint matrix, respectively.
 
 Model data can be extracted for a single column or row by specifying the index
 of the column or row and calling the methods [`getCol`](@ref Get-model-data) and

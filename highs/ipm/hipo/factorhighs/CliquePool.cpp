@@ -50,9 +50,7 @@ CliquePool::Handle CliquePool::take(Int64 size) {
     // factorisation or now, by releasing free blocks of other classes. The
     // memory in use changes little between factorisations, so the free blocks
     // that will be needed again are kept, and the others do not pile up.
-    const Int64 new_bytes =
-        allocateAlignedSize<double>(sizeOfClass(c), kCacheAlignBytes) *
-        sizeof(double);
+    const Int64 new_bytes = AlignedBuffer<double>::bytesFor(sizeOfClass(c));
     const Int64 in_use = live_bytes_ + new_bytes;
     const Int64 max_held =
         (Int64)(kCliquePoolMaxHeldRatio * std::max(last_peak_bytes_, in_use));
@@ -60,8 +58,8 @@ CliquePool::Handle CliquePool::take(Int64 size) {
 
     // allocate before taking a slot, so that the pool stays consistent if the
     // allocation fails
-    std::unique_ptr<double[]> alloc;
-    double* data = allocateAligned(alloc, sizeOfClass(c), kCacheAlignBytes);
+    AlignedBuffer<double> buffer;
+    buffer.reset(sizeOfClass(c));
 
     if (!released_.empty()) {
       id = released_.back();
@@ -71,23 +69,21 @@ CliquePool::Handle CliquePool::take(Int64 size) {
       id = blocks_.size() - 1;
     }
     Block& block = blocks_[id];
-    block.alloc = std::move(alloc);
-    block.data = data;
-    block.bytes = new_bytes;
+    block.buffer = std::move(buffer);
     block.size_class = c;
-    held_bytes_ += block.bytes;
+    held_bytes_ += new_bytes;
   }
 
   Block& block = blocks_[id];
   assert(!block.in_use);
   block.in_use = true;
-  live_bytes_ += block.bytes;
+  live_bytes_ += block.buffer.heldBytes();
   peak_bytes_ = std::max(peak_bytes_, live_bytes_);
 
   Handle handle;
   handle.id = id;
-  handle.data = block.data;
-  handle.bytes = block.bytes;
+  handle.data = block.buffer.data();
+  handle.bytes = block.buffer.heldBytes();
   return handle;
 }
 
@@ -96,7 +92,7 @@ void CliquePool::give(Int id) {
   Block& block = blocks_[id];
   assert(block.in_use);
   block.in_use = false;
-  live_bytes_ -= block.bytes;
+  live_bytes_ -= block.buffer.heldBytes();
   free_[block.size_class].push_back(id);
 }
 
@@ -106,10 +102,8 @@ void CliquePool::releaseFreeAbove(Int64 keep_bytes) {
     std::vector<Int>& ids = free_[c];
     while (!ids.empty() && held_bytes_ - live_bytes_ > keep_bytes) {
       Block& block = blocks_[ids.back()];
-      held_bytes_ -= block.bytes;
-      block.alloc.reset();
-      block.data = nullptr;
-      block.bytes = 0;
+      held_bytes_ -= block.buffer.heldBytes();
+      block.buffer.release();
       block.size_class = -1;
       released_.push_back(ids.back());
       ids.pop_back();

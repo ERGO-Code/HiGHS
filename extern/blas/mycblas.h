@@ -39,17 +39,6 @@ extern "C" {
 
 typedef int32_t blasint;
 
-// level 1
-
-void cblas_daxpy(const blasint n, const double alpha, const double* x,
-                 const blasint incx, double* y, const blasint incy);
-void cblas_dcopy(const blasint n, const double* x, const blasint incx,
-                 double* y, const blasint incy);
-void cblas_dscal(const blasint n, const double alpha, double* x,
-                 const blasint incx);
-void cblas_dswap(const blasint n, double* x, const blasint incx, double* y,
-                 const blasint incy);
-
 // level 2
 
 void cblas_dgemv(const enum CBLAS_ORDER order,
@@ -58,20 +47,10 @@ void cblas_dgemv(const enum CBLAS_ORDER order,
                  const blasint lda, const double* x, const blasint incx,
                  const double beta, double* y, const blasint incy);
 
-void cblas_dtpsv(const enum CBLAS_ORDER order, const enum CBLAS_UPLO uplo,
-                 const enum CBLAS_TRANSPOSE transa, const enum CBLAS_DIAG diag,
-                 const blasint n, const double* ap, double* x,
-                 const blasint incx);
-
 void cblas_dtrsv(const enum CBLAS_ORDER order, const enum CBLAS_UPLO uplo,
                  const enum CBLAS_TRANSPOSE transa, const enum CBLAS_DIAG diag,
                  const blasint n, const double* a, const blasint lda, double* x,
                  const blasint incx);
-
-void cblas_dger(const enum CBLAS_ORDER order, const blasint m, const blasint n,
-                const double alpha, const double* x, const blasint incx,
-                const double* y, const blasint incy, double* A,
-                const blasint lda);
 
 // level 3
 
@@ -81,12 +60,6 @@ void cblas_dgemm(const enum CBLAS_ORDER order,
                  const blasint n, const blasint k, const double alpha,
                  const double* A, const blasint lda, const double* B,
                  const blasint ldb, const double beta, double* C,
-                 const blasint ldc);
-
-void cblas_dsyrk(const enum CBLAS_ORDER order, const enum CBLAS_UPLO uplo,
-                 const enum CBLAS_TRANSPOSE trans, const blasint n,
-                 const blasint k, const double alpha, const double* a,
-                 const blasint lda, const double beta, double* C,
                  const blasint ldc);
 
 void cblas_dtrsm(const enum CBLAS_ORDER order, const enum CBLAS_SIDE side,

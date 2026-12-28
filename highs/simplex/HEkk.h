@@ -56,7 +56,9 @@ class HEkk {
         debug_iteration_report_(false),
         debug_basis_report_(false),
         debug_dual_feasible(false),
-        debug_max_relative_dual_steepest_edge_weight_error(0) {}
+        debug_max_relative_dual_steepest_edge_weight_error(0) {
+    simplex_stats_.initialise();
+  }
   /**
    * @brief Interface to simplex solvers
    */
@@ -134,7 +136,7 @@ class HEkk {
   }
 
   HighsStatus initialiseSimplexLpBasisAndFactor(
-      const bool only_from_known_basis = false);
+      const bool accommodate_rank_deficiency = true);
   void handleRankDeficiency();
   void initialisePartitionedRowwiseMatrix();
   bool lpFactorRowCompatible() const;

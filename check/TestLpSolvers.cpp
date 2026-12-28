@@ -1,4 +1,6 @@
+#include <cstring>
 #include <fstream>
+#include <new>
 
 #include "HCheckConfig.h"
 #include "Highs.h"
@@ -382,6 +384,22 @@ TEST_CASE("standard-form-empty-lp", "[highs_lp_solver]") {
   REQUIRE(num_col == 0);
   REQUIRE(num_row == 0);
   REQUIRE(num_nz == 0);
+}
+
+TEST_CASE("simplex-stats-fresh-highs", "[highs_lp_solver]") {
+  // Construct Highs in memory whose bytes are all 1, so that an
+  // uninitialized simplex stats validity flag would typically read as true
+  void* buffer = ::operator new(sizeof(Highs));
+  std::memset(buffer, 1, sizeof(Highs));
+  Highs* highs = new (buffer) Highs();
+  // Simplex stats not valid before run()
+  const HighsSimplexStats simplex_stats = highs->getSimplexStats();
+  highs->~Highs();
+  ::operator delete(buffer);
+  REQUIRE(!simplex_stats.valid);
+  REQUIRE(simplex_stats.iteration_count == 0);
+  REQUIRE(simplex_stats.num_invert == 0);
+  REQUIRE(simplex_stats.row_DSE_density == 0);
 }
 
 TEST_CASE("simplex-stats", "[highs_lp_solver]") {

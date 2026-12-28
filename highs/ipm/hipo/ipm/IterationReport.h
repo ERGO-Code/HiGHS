@@ -27,7 +27,7 @@ enum class IssueType {
   // numerical trouble in the linear solver
   kInaccurateSolve,      // componentwise backward error after refinement large
   kVeryInaccurateSolve,  // ... so large that the direction is unreliable
-  kWrongInertia,         // pivots with the wrong sign
+  kWrongInertia,         // inertia different from the expected one
   kAbsorbed,             // rows or columns whose residual is absorbed by the
                          // regularisation
   kManyNearFree,         // more nearly free columns than rows
@@ -99,10 +99,15 @@ struct IterationReport {
     return s;
   }
 
+  // I or W: the linear solver is in trouble
+  bool numericalTrouble() const {
+    return has(IssueType::kVeryInaccurateSolve) ||
+           has(IssueType::kWrongInertia);
+  }
+
   bool clean() const {
     // no stagnation, I or W
-    return !stagnation() && !has(IssueType::kWrongInertia) &&
-           !has(IssueType::kVeryInaccurateSolve);
+    return !stagnation() && !numericalTrouble();
   }
 };
 

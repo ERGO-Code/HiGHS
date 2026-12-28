@@ -13,13 +13,17 @@ h = highspy.Highs()
 
 ## Read a model
 
-To read a model into HiGHS from a MPS files and (CPLEX) LP files pass the file name to `readModel`. 
+To read an MPS (`.mps`) or CPLEX LP (`.lp`) file, pass its name to `readModel`.
 
 ```python
 # Read a model from MPS file model.mps
 filename = 'model.mps'
 status = h.readModel(filename)
 print('Reading model file ', filename, ' returns a status of ', status)
+filename = 'model.lp'
+status = h.readModel(filename)
+print('Reading model file ', filename, ' returns a status of ', status)
+# Using any other extension will yield an error return status
 filename = 'model.dat'
 status = h.readModel(filename)
 print('Reading model file ', filename, ' returns a status of ', status)

@@ -8,13 +8,18 @@
 #ifndef HIGHS_SPLIT_DEQUE_H_
 #define HIGHS_SPLIT_DEQUE_H_
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cassert>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <exception>
 #include <mutex>
+#include <new>
 #include <thread>
 
 #include "parallel/HighsBinarySemaphore.h"
@@ -122,7 +127,9 @@ class HighsSplitDeque {
     }
 
     HighsSplitDeque* popSleeper(HighsSplitDeque* localDeque) {
-      uint64_t stackState = sleeperStack.load(std::memory_order_relaxed);
+      // acquire on every load of the state, so that nextSleeper of the head is
+      // the one written before the push that put it there
+      uint64_t stackState = sleeperStack.load(std::memory_order_acquire);
       HighsSplitDeque* head;
       HighsSplitDeque* newHead;
       uint64_t newStackState;
@@ -139,7 +146,7 @@ class HighsSplitDeque {
         newStackState = (newStackState << kAbaTagShift) | uint64_t(newHeadId);
       } while (!sleeperStack.compare_exchange_weak(stackState, newStackState,
                                                    std::memory_order_acquire,
-                                                   std::memory_order_relaxed));
+                                                   std::memory_order_acquire));
 
       head->workerBunkData.nextSleeper.store(nullptr,
                                              std::memory_order_relaxed);
@@ -205,6 +212,10 @@ class HighsSplitDeque {
       WorkerBunkData workerBunkData;
   alignas(HighsSchedulerConstants::kCacheLineSize)
       std::array<HighsTask, HighsSchedulerConstants::kTaskArraySize> taskArray;
+
+  // no alignas, as it is used only when a stolen task throws
+  std::array<std::exception_ptr, HighsSchedulerConstants::kTaskArraySize>
+      stolenTaskException;
 
   void growShared() {
     int haveJobs =
@@ -303,16 +314,11 @@ class HighsSplitDeque {
     }
   }
 
-  void cancelTask(HighsInt taskIndex) {
-    assert(taskIndex < (HighsInt)ownerData.head);
-    assert(taskIndex >= 0);
-    taskArray[taskIndex].cancel();
-  }
-
-  HighsTask* setRootTask(HighsTask* newRoot) {
-    HighsTask* prevRoot = ownerData.rootTask;
-    ownerData.rootTask = newRoot;
-    return prevRoot;
+  // cancel the tasks above head; overflown ones have run already
+  void cancelFrom(uint32_t head) {
+    uint32_t end = std::min(ownerData.head,
+                            uint32_t(HighsSchedulerConstants::kTaskArraySize));
+    for (uint32_t i = head; i < end; ++i) taskArray[i].cancel();
   }
 
   template <typename F>
@@ -393,6 +399,60 @@ class HighsSplitDeque {
       stealerData.allStolen.store(true, std::memory_order_relaxed);
       ownerData.workerBunk->haveJobs.fetch_add(-1, std::memory_order_release);
     }
+  }
+
+  // exception of the stolen task just popped, which threw
+  std::exception_ptr takeStolenException(const HighsTask* task) {
+    assert(task == &taskArray[ownerData.head]);
+    (void)task;
+    std::exception_ptr exception;
+    std::swap(exception, stolenTaskException[ownerData.head]);
+    return exception;
+  }
+
+  // call only after the stolen task is seen as finished
+  void popStolenAndRethrow(const HighsTask* task) {
+    popStolen();
+    if (task->hasException()) std::rethrow_exception(takeStolenException(task));
+  }
+
+  static bool isBadAlloc(const std::exception_ptr& exception) noexcept {
+    try {
+      std::rethrow_exception(exception);
+    } catch (const std::bad_alloc&) {
+      return true;
+    } catch (...) {
+    }
+    return false;
+  }
+
+  static bool replacesException(const std::exception_ptr& first,
+                                const std::exception_ptr& later) noexcept {
+    return isBadAlloc(later) && !isBadAlloc(first);
+  }
+
+  static void reportDroppedException(
+      const std::exception_ptr& exception) noexcept {
+#ifndef NDEBUG
+    try {
+      std::rethrow_exception(exception);
+    } catch (const std::exception& e) {
+      printf("HighsSplitDeque: dropped task exception: %s\n", e.what());
+    } catch (...) {
+      printf("HighsSplitDeque: dropped task exception: unknown\n");
+    }
+#else
+    (void)exception;
+#endif
+  }
+
+  // exception of a drained task: it replaces *kept or is dropped
+  static void keepException(std::exception_ptr* kept,
+                            std::exception_ptr exception) noexcept {
+    if (!exception) return;
+    if (kept && replacesException(*kept, exception))
+      std::swap(*kept, exception);
+    reportDroppedException(exception);
   }
 
   HighsTask* steal() {
@@ -489,87 +549,119 @@ class HighsSplitDeque {
   /// wait until notified
   void wait() { stealerData.semaphore.acquire(); }
 
+  // the deque whose task array holds task, which is the task's owner
+  HighsSplitDeque* ownerOf(const HighsTask* task) const {
+    uintptr_t address = reinterpret_cast<uintptr_t>(task);
+    for (int i = 0; i < ownerData.numWorkers; ++i) {
+      HighsSplitDeque* deque = ownerData.workers[i].get();
+      uintptr_t first = reinterpret_cast<uintptr_t>(deque->taskArray.data());
+      if (address >= first && address < first + sizeof(deque->taskArray))
+        return deque;
+    }
+    assert(false);
+    return nullptr;
+  }
+
   void runStolenTask(HighsTask* task) {
     HighsTask* prevRootTask = ownerData.rootTask;
     ownerData.rootTask = task;
     uint32_t currentHead = ownerData.head;
+    bool threw = false;
     try {
-      HighsSplitDeque* owner = task->run(this);
-      if (owner) owner->notify();
+      task->run(this);
     } catch (const HighsTask::Interrupt&) {
       // in case the task was interrupted we unwind and cancel all subtasks of
-      // the stolen task
-
-      // first cancel all tasks
-      for (uint32_t i = currentHead; i < ownerData.head; ++i)
-        taskArray[i].cancel();
-
-      // now remove them from our deque so that we arrive at the original state
-      // before the stolen task was executed
-      while (ownerData.head != currentHead) {
-        std::pair<Status, HighsTask*> popResult = pop();
-        assert(popResult.first != Status::kEmpty);
-        // if the task was not stolen it would be up to this worker to execute
-        // it now and we simply skip its execution as it is cancelled
-        if (popResult.first != Status::kStolen) continue;
-
-        // The task was stolen. Check if the stealer is already finished with
-        // its execution in which case we just remove it from the deque.
-        HighsSplitDeque* stealer = popResult.second->getStealerIfUnfinished();
-        if (stealer == nullptr) {
-          popStolen();
-          continue;
-        }
-
-        // The task was stolen and the stealer is still executing the task.
-        // We now wait in a spin loop until the task is marked as finished for
-        // some time. We do not proceed with stealing other tasks as when there
-        // is a cancelled task the likelihood of that task being cancelled too
-        // might be high and our priority is to finish unwinding the chain of
-        // cancelled tasks as fast as possible.
-        // When the spinning proceeds for too long we request a notification
-        // from the stealer when it is finished and yield control to the
-        // operating system until then.
-        int numTries = HighsSchedulerConstants::kNumTryFac;
-        auto tStart = std::chrono::steady_clock::now();
-
-        bool isFinished = popResult.second->isFinished();
-
-        while (!isFinished) {
-          for (int i = 0; i < numTries; ++i) {
-            HighsSpinMutex::yieldProcessor();
-            isFinished = popResult.second->isFinished();
-            if (isFinished) break;
-          }
-
-          if (!isFinished) {
-            auto numMicroSecs =
-                std::chrono::duration_cast<std::chrono::microseconds>(
-                    std::chrono::steady_clock::now() - tStart)
-                    .count();
-
-            if (numMicroSecs < HighsSchedulerConstants::kMicroSecsBeforeSleep)
-              numTries *= 2;
-            else {
-              waitForTaskToFinish(popResult.second, stealer);
-              break;
-            }
-          }
-        }
-
-        // the task is finished and we can safely proceed to unwind to the next
-        // task
-        popStolen();
-      }
-
-      // unwinding is finished for all subtasks and we can mark the task as
-      // finished and then notify the owner if it is waiting for a signal
-      HighsSplitDeque* owner = task->markAsFinished(this);
-      if (owner) owner->notify();
+      // the stolen task; their exceptions are dropped
+      cancelAndDrain(currentHead, nullptr);
+    } catch (...) {
+      // the exception goes to the owner, which rethrows it when it syncs the
+      // task
+      std::exception_ptr exception = std::current_exception();
+      cancelAndDrain(currentHead, &exception);
+      HighsSplitDeque* taskOwner = ownerOf(task);
+      std::exception_ptr& slot =
+          taskOwner->stolenTaskException[task - taskOwner->taskArray.data()];
+      assert(!slot);
+      slot = exception;
+      threw = true;
     }
+
+    // mark the task as finished and then notify the owner if it is waiting
+    // for a signal
+    HighsSplitDeque* owner = task->markAsFinished(this, threw);
+    if (owner) owner->notify();
 
     ownerData.rootTask = prevRootTask;
     checkInterrupt();
+  }
+
+  // Cancel all tasks above head and remove them without running them, waiting
+  // for the stolen ones. Their exceptions are dropped, unless one replaces
+  // *kept, the exception that propagates (see replacesException).
+  void cancelAndDrain(uint32_t head, std::exception_ptr* kept) noexcept {
+    // first cancel all tasks
+    cancelFrom(head);
+
+    // now remove them from our deque so that we arrive at the original state
+    while (ownerData.head != head) {
+      std::pair<Status, HighsTask*> popResult = pop();
+      assert(popResult.first != Status::kEmpty);
+      // if the task was not stolen it would be up to this worker to execute
+      // it now and we simply skip its execution as it is cancelled
+      if (popResult.first != Status::kStolen) continue;
+
+      // The task was stolen. Check if the stealer is already finished with
+      // its execution in which case we just remove it from the deque.
+      HighsSplitDeque* stealer = popResult.second->getStealerIfUnfinished();
+      if (stealer == nullptr) {
+        popStolen();
+        if (popResult.second->hasException())
+          keepException(kept, takeStolenException(popResult.second));
+        continue;
+      }
+
+      // The task was stolen and the stealer is still executing the task.
+      // We now wait in a spin loop until the task is marked as finished for
+      // some time. We do not proceed with stealing other tasks as when there
+      // is a cancelled task the likelihood of that task being cancelled too
+      // might be high and our priority is to finish unwinding the chain of
+      // cancelled tasks as fast as possible.
+      // When the spinning proceeds for too long we request a notification
+      // from the stealer when it is finished and yield control to the
+      // operating system until then.
+      int numTries = HighsSchedulerConstants::kNumTryFac;
+      auto tStart = std::chrono::steady_clock::now();
+
+      bool isFinished = popResult.second->isFinished();
+
+      while (!isFinished) {
+        for (int i = 0; i < numTries; ++i) {
+          HighsSpinMutex::yieldProcessor();
+          isFinished = popResult.second->isFinished();
+          if (isFinished) break;
+        }
+
+        if (!isFinished) {
+          auto numMicroSecs =
+              std::chrono::duration_cast<std::chrono::microseconds>(
+                  std::chrono::steady_clock::now() - tStart)
+                  .count();
+
+          if (numMicroSecs < HighsSchedulerConstants::kMicroSecsBeforeSleep)
+            numTries *= 2;
+          else {
+            waitForTaskToFinish(popResult.second, stealer);
+            break;
+          }
+        }
+      }
+
+      // the task is finished and we can safely proceed to unwind to the next
+      // task
+      popStolen();
+      if (popResult.second->hasException())
+        keepException(kept, takeStolenException(popResult.second));
+    }
   }
 
   // steal from the stealer until this task is finished or no more work can be
@@ -621,5 +713,8 @@ class HighsSplitDeque {
     return ownerData.workers[id].get();
   }
 };
+
+static_assert(alignof(HighsSplitDeque) >= 8,
+              "HighsTask packs a deque address and three flags into one word");
 
 #endif

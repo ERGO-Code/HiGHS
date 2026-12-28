@@ -33,22 +33,18 @@ class ScratchArena;
 */
 
 // dense factorisation kernel
-Int denseFactK(char uplo, Int n, double* A, Int lda, Int* pivot_sign,
+Int denseFactK(Int n, double* A, Int lda, Int* pivot_sign,
                double* static_reg, double thresh, double* totalreg,
                double* unreg_pivots, Int* swaps, double* pivot_2x2,
                ScratchArena& scratch, DataCollector& data,
                const FHoptions& options);
 
 // dense partial factorisation, in "hybrid formats"
-Int denseFactFH(char format, Int n, Int k, double* A, double* B,
-                const Int* pivot_sign, const double* static_reg, double thresh,
-                double* totalreg, double* unreg_pivots, Int* swaps,
-                double* pivot_2x2, ScratchArena& scratch, DataCollector& data,
-                const FHoptions& options);
-
-// function to convert A from lower packed, to lower-blocked-hybrid format
-Int denseFactFP2FH(double* A, Int nrow, Int ncol, Int nb, ScratchArena& scratch,
-                   DataCollector& data);
+Int denseFactFH(Int n, Int k, double* A, double* B, const Int* pivot_sign,
+                const double* static_reg, double thresh, double* totalreg,
+                double* unreg_pivots, Int* swaps, double* pivot_2x2,
+                ScratchArena& scratch, DataCollector& data,
+                const FHoptions& options, bool parallel_node);
 
 }  // namespace hipo
 

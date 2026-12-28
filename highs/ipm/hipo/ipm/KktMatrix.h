@@ -47,6 +47,8 @@ struct KktMatrix {
 
   // memory held, including the symbolic factorisation, in bytes
   Int64 heldBytes() const;
+  Int64 NEbytes() const;
+  Int64 ASbytes() const;
 
   Int n() const;
   Int nz() const;

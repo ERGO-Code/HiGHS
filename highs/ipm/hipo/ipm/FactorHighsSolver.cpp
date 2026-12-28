@@ -1,5 +1,7 @@
 #include "FactorHighsSolver.h"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <new>
 
@@ -14,33 +16,50 @@
 
 namespace hipo {
 
+// Estimated cost of a factorisation, used to choose the system and ordering
+double estimatedCost(const Symbolic& S) {
+  return S.flops() + S.spops() * kCostSpopsWeight + S.sn() * kCostPerSn;
+}
+
 FactorHighsSolver::FactorHighsSolver(KktMatrix& kkt, Options& options,
                                      const Model& model,
                                      const SolverControls& controls, Info& info,
-                                     IterationHistory& history,
-                                     const Logger& logger,
+                                     Iterate& it, const Logger& logger,
                                      const Control& control)
     : FH_{},
+      FH_analyse_NE_{},
       kkt_{kkt},
       controls_{controls},
       info_{info},
-      history_{history},
+      history_{it.history},
+      it_{it},
       logger_{logger},
       model_{model},
       options_{options},
       control_{control} {
-  FH_.setBlockSize(options.block_size);
-  FH_.setMemoryLimit(options.memory_limit);
-  FH_.setLogger(&logger);
+  const bool parallel_metis_default = true;
+  options_.chooseParallel(ParallelTechnique::kMetis, parallel_metis_default);
+
   // Stop the ordering and factorisation if the time limit is reached. Only the
   // time limit is checked, since the callback may run on a worker thread and
   // must not throw.
-  FH_.setStopCallback(
-      [](void* data) -> int {
-        return static_cast<FactorHighsSolver*>(data)
-            ->control_.timeLimitReached();
-      },
-      this);
+  configureAnalyse(FH_, [](void* data) -> int {
+    return static_cast<FactorHighsSolver*>(data)->control_.timeLimitReached();
+  });
+
+  // This is used only to analyse NE, because it needs a different callback to
+  // stop the orderings
+  configureAnalyse(FH_analyse_NE_, [](void* data) -> int {
+    return static_cast<FactorHighsSolver*>(data)->orderingStopped(true);
+  });
+}
+
+void FactorHighsSolver::configureAnalyse(FHsolver& FH,
+                                         FHsolver::StopCallback should_stop) {
+  FH.setBlockSize(options_.block_size);
+  FH.setLogger(&logger_);
+  FH.setStopCallback(should_stop, this);
+  FH.setParallelMetis(options_.getParallel(ParallelTechnique::kMetis));
 }
 
 void FactorHighsSolver::printAnalyseFailure(const char* message) const {
@@ -48,6 +67,18 @@ void FactorHighsSolver::printAnalyseFailure(const char* message) const {
     logger_.printw("%s", message);
   else
     logger_.printe("%s", message);
+}
+
+bool FactorHighsSolver::NEoverLimit() const {
+  // NE cannot be chosen if its matrix has at least as many nonzeros as the
+  // limit set by AS. Only the analyse of NE calls this, after the NE structure
+  // is built.
+  return kkt_.NE_ready &&
+         kkt_.ptrNE.back() >= kkt_.NE_nz_limit.load(std::memory_order_relaxed);
+}
+
+bool FactorHighsSolver::orderingStopped(bool NE) const {
+  return control_.timeLimitReached() || (NE && NEoverLimit());
 }
 
 void FactorHighsSolver::clear() { valid_ = false; }
@@ -103,6 +134,9 @@ Int FactorHighsSolver::analyseNE(Symbolic& S) {
 
 Int FactorHighsSolver::factorise(const Int* rows, const Int* ptr,
                                  const double* vals) {
+  // the factorisation may use what the rest of HiPO leaves of the limit
+  FH_.setMemoryLimit(options_.memory_limit - baseBytes());
+
   Int status = FH_.factorise(kkt_.S, kkt_.n(), kkt_.nz(), rows, ptr, vals);
 
   // If the factorisation ran out of memory with parallel tree, retry with
@@ -248,11 +282,6 @@ Int FactorHighsSolver::setup() {
 
     kkt_.S.print(logger_, logger_.debug(1));
 
-    if (kkt_.S.memoryEstimate() >
-        kParallelLargeStorageGB * 1024 * 1024 * 1024) {
-      logger_.printw("Large amount of memory required\n");
-    }
-
     logger_.print("\n");
   }
 
@@ -266,7 +295,7 @@ void FactorHighsSolver::checkMemory() {
   // use, so stop now if even that, with the rest of the memory of HiPO, is
   // above the limit set by the user
   const double estimate = kkt_.S.memoryEstimate();
-  const double base = base_memory_;
+  const double base = baseBytes();
   if (base + estimate > options_.memory_limit) {
     logger_.printw(
         "HiPO requires an estimated %.1f GB, above the memory limit of %.1f "
@@ -300,7 +329,6 @@ void FactorHighsSolver::checkMemory() {
   // to make the limit cover all of HiPO, as the one set by the user. It is
   // stored in the options, so that a later multifrontal solver uses it too.
   options_.memory_limit = std::min(options_.memory_limit, base + available);
-  FH_.setMemoryLimit(options_.memory_limit);
 }
 
 Int FactorHighsSolver::chooseNla() {
@@ -310,6 +338,9 @@ Int FactorHighsSolver::chooseNla() {
   bool failure_AS = false;
   bool overflow_NE = false;
   bool overflow_AS = false;
+  bool interrupted_NE = false;
+  bool skipped_NE = false;
+  bool skipped_AS = false;
 
   const bool AS_possible = true;
   const bool NE_possible = !model_.nonSeparableQp();
@@ -319,39 +350,65 @@ Int FactorHighsSolver::chooseNla() {
   const bool expect_NE_much_cheaper =
       model_.nzAS() > model_.nzNEub() * kSkipSystemNzBoundsRatio;
 
-  const bool skip_AS = NE_possible && expect_NE_much_cheaper;
+  // Skip AS if NE is cheap even when fully dense (m^3/3 flops), AS is large and
+  // A has no dense columns. A dense column makes NE dense on its own but adds
+  // little to AS. Without dense columns, NE can still be dense if there are
+  // many more columns than rows, but then AS fills in the same way, since its
+  // ordering eliminates the sparse columns first, which forms NE. If NE is
+  // tiny, AS is skipped even with dense columns.
+  const double m = model_.m();
+  const HighsSparseMatrix& A = model_.A();
+  Int max_col_nz = 0;
+  for (Int col = 0; col < A.num_col_; ++col)
+    max_col_nz = std::max(max_col_nz, A.start_[col + 1] - A.start_[col]);
+  const bool no_dense_cols = max_col_nz <= kSkipASDenseColRatio * std::sqrt(m);
+  const double dense_NE_flops = m * m * m / 3;
+  const bool expect_NE_cheap =
+      model_.nzAS() >= kSkipASMinNzAS &&
+      (dense_NE_flops <= kSkipASTinyNEFlops ||
+       (dense_NE_flops <= kSkipASSmallNEFlops && no_dense_cols));
+
+  const bool skip_AS =
+      NE_possible && (expect_NE_much_cheaper || expect_NE_cheap);
   const bool skip_NE = AS_possible && expect_AS_much_cheaper;
 
   bool allow_skip_AS = true;
   bool allow_skip_NE = true;
 
-  auto run_structure_NE = [&]() {
+  auto run_analyse_NE = [&]() {
     if (!NE_possible || (skip_NE && allow_skip_NE)) {
       failure_NE = true;
+      skipped_NE = true;
       logger_.printInfo("NE skipped\n");
-    } else {
-      Int status = kkt_.buildNEstructure();
-      if (status) {
-        failure_NE = true;
-        if (status == kErrorOverflow) {
-          logger_.printInfo("Integer overflow forming NE matrix\n");
-          overflow_NE = true;
-        }
-        return;
-      }
+      return;
     }
-  };
 
-  auto run_analyse_NE = [&]() {
-    if (failure_NE) return;
-    Int NE_status = analyseNE(symb_NE);
-    if (NE_status) failure_NE = true;
-    if (NE_status == kErrorOverflow) overflow_NE = true;
+    Int status = kkt_.buildNEstructure();
+    if (status) {
+      failure_NE = true;
+      if (status == kErrorNELimit) {
+        interrupted_NE = true;
+      } else if (status == kErrorOverflow) {
+        logger_.printInfo("Integer overflow forming NE matrix\n");
+        overflow_NE = true;
+      }
+      return;
+    }
+
+    status = analyseNE(symb_NE);
+    if (status) {
+      failure_NE = true;
+      if (NEoverLimit())
+        interrupted_NE = true;
+      else if (status == kErrorOverflow)
+        overflow_NE = true;
+    }
   };
 
   auto run_analyse_AS = [&]() {
     if (!AS_possible || (skip_AS && allow_skip_AS)) {
       failure_AS = true;
+      skipped_AS = true;
       logger_.printInfo("AS skipped\n");
     } else {
       Int AS_status = kkt_.buildASstructure();
@@ -363,39 +420,49 @@ Int FactorHighsSolver::chooseNla() {
       }
 
       // If NE has more nonzeros than the factor of AS, then it's likely that AS
-      // will be preferred, so stop computation of NE.
+      // will be preferred, so NE is stopped and not used.
       Int64 NE_nz_limit = symb_AS.nz() * kSystemSymbNzMult;
       if (failure_AS || NE_nz_limit > kHighsIInf) NE_nz_limit = kHighsIInf;
       kkt_.NE_nz_limit.store(NE_nz_limit, std::memory_order_relaxed);
     }
   };
 
-  // In parallel, run AS analyse and build NE structure. NE analyse runs only
-  // after AS analyse is finished, so that it can be skipped based on the number
-  // of nz of NE matrix and AS factor.
+  // In parallel, run the analyse of AS and of NE. When AS finishes, it sets a
+  // limit on the nonzeros of the NE matrix, which stops the NE structure and
+  // orderings if NE is above it.
   if (options_.getParallel(ParallelTechnique::kAnalyse)) {
     highs::parallel::TaskGroup tg;
     tg.spawn([&]() { run_analyse_AS(); });
-    tg.spawn([&]() { run_structure_NE(); });
+    tg.spawn([&]() { run_analyse_NE(); });
     tg.taskWait();
   } else {
     run_analyse_AS();
-    run_structure_NE();
+    run_analyse_NE();
   }
 
   // if NE was skipped but AS failed, use NE
   if (skip_NE && failure_AS) {
     allow_skip_NE = false;
-    run_structure_NE();
+    failure_NE = false;
+    skipped_NE = false;
+    run_analyse_NE();
   }
-
-  run_analyse_NE();
 
   // if AS was skipped but NE failed, use AS
   if (skip_AS && failure_NE) {
     allow_skip_AS = false;
+    failure_AS = false;
+    skipped_AS = false;
     run_analyse_AS();
   }
+
+  // NE may finish before AS sets the limit; it is not used if it is above the
+  // limit anyway, so that the choice does not depend on timing
+  if (!failure_NE && NEoverLimit()) {
+    failure_NE = true;
+    interrupted_NE = true;
+  }
+  if (interrupted_NE) logger_.printInfo("NE interrupted\n");
 
   Int status = kOk;
 
@@ -403,10 +470,12 @@ Int FactorHighsSolver::chooseNla() {
 
   if (failure_NE && !failure_AS) {
     options_.nla = kHipoAugmentedString;
-    log_stream << textline("Newton system:") << "AS preferred (NE failed)\n";
+    log_stream << textline("Newton system:") << "AS preferred (NE "
+               << (skipped_NE ? "skipped" : "failed") << ")\n";
   } else if (failure_AS && !failure_NE) {
     options_.nla = kHipoNormalEqString;
-    log_stream << textline("Newton system:") << "NE preferred (AS failed)\n";
+    log_stream << textline("Newton system:") << "NE preferred (AS "
+               << (skipped_AS ? "skipped" : "failed") << ")\n";
   } else if (failure_AS && failure_NE) {
     if (overflow_AS && overflow_NE)
       status = kErrorOverflow;
@@ -415,29 +484,24 @@ Int FactorHighsSolver::chooseNla() {
 
     printAnalyseFailure("Both NE and AS failed analyse phase\n");
   } else {
-    // Total number of operations, given by dense flops and sparse indexing
-    // operations, weighted with an empirical factor
-    double ops_NE = symb_NE.flops() + symb_NE.spops() * kSystemSpopsWeight;
-    double ops_AS = symb_AS.flops() + symb_AS.spops() * kSystemSpopsWeight;
+    bool choose_AS = estimatedCost(symb_AS) < estimatedCost(symb_NE);
 
-    double sn_size_NE = (double)symb_NE.size() / symb_NE.sn();
-    double sn_size_AS = (double)symb_AS.size() / symb_AS.sn();
+    // Use the other system if only that one fits in the memory limit
+    const double base = baseBytes();
+    const bool NE_fits = base - kkt_.ASbytes() + symb_NE.heldBytes() +
+                             symb_NE.memoryEstimate() <=
+                         options_.memory_limit;
+    const bool AS_fits = base - kkt_.NEbytes() + symb_AS.heldBytes() +
+                             symb_AS.memoryEstimate() <=
+                         options_.memory_limit;
+    const bool memory_switch =
+        choose_AS ? (!AS_fits && NE_fits) : (!NE_fits && AS_fits);
+    if (memory_switch) choose_AS = !choose_AS;
 
-    double ratio_ops = ops_NE / ops_AS;
-    double ratio_sn = sn_size_AS / sn_size_NE;
-
-    bool NE_much_more_expensive = ratio_ops > kSystemRatioOpsThresh;
-    bool AS_not_too_expensive = ratio_ops > 1.0 / kSystemRatioOpsThresh;
-    bool sn_AS_larger_than_NE = ratio_sn > kSystemRatioSnThresh;
-
-    if (NE_much_more_expensive ||
-        (sn_AS_larger_than_NE && AS_not_too_expensive)) {
-      options_.nla = kHipoAugmentedString;
-      log_stream << textline("Newton system:") << "AS preferred\n";
-    } else {
-      options_.nla = kHipoNormalEqString;
-      log_stream << textline("Newton system:") << "NE preferred\n";
-    }
+    options_.nla = choose_AS ? kHipoAugmentedString : kHipoNormalEqString;
+    log_stream << textline("Newton system:")
+               << (choose_AS ? "AS preferred" : "NE preferred")
+               << (memory_switch ? " (memory)" : "") << '\n';
   }
 
   logger_.print(log_stream.str().c_str());
@@ -478,12 +542,12 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
 
   std::vector<HighsBool> failure(k, false);
 
-  if (nla == "NE") {
-    if (ptr.back() >= kkt_.NE_nz_limit.load(std::memory_order_relaxed)) {
-      logger_.printInfo("NE interrupted\n");
-      return kErrorAnalyse;
-    }
-  }
+  // NE is analysed by its own solver, with its own stop callback
+  const bool NE = nla == "NE";
+  FHsolver& FH = NE ? FH_analyse_NE_ : FH_;
+
+  // already above the limit set by AS
+  if (NE && NEoverLimit()) return kErrorAnalyse;
 
   // compute full-format matrix without diagonal entries
   std::vector<Int> full_ptr, full_rows;
@@ -505,21 +569,21 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
 
     if (n > 0) {
       if (orderings_to_try[i] == kHipoMetisString) {
-        Int status = FH_.reorderMetis(n, rows.size(), full_rows.data(),
-                                      full_ptr.data(), permutations[i].data(),
-                                      true, options_.random_seed);
+        Int status =
+            FH.reorderMetis(n, rows.size(), full_rows.data(), full_ptr.data(),
+                            permutations[i].data(), true, options_.random_seed);
         if (status) failure[i] = true;
 
       } else if (orderings_to_try[i] == kHipoAmdString) {
         Int status =
-            FH_.reorderAmd(n, rows.size(), full_rows.data(), full_ptr.data(),
-                           permutations[i].data(), true);
+            FH.reorderAmd(n, rows.size(), full_rows.data(), full_ptr.data(),
+                          permutations[i].data(), true);
         if (status) failure[i] = true;
 
       } else if (orderings_to_try[i] == kHipoRcmString) {
         Int status =
-            FH_.reorderRcm(n, rows.size(), full_rows.data(), full_ptr.data(),
-                           permutations[i].data(), true);
+            FH.reorderRcm(n, rows.size(), full_rows.data(), full_ptr.data(),
+                          permutations[i].data(), true);
         if (status) failure[i] = true;
 
       } else {
@@ -527,18 +591,23 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
       }
     }
 
-    logger_.printInfo("Finished %s for %s\n", orderings_to_try[i].c_str(),
-                      nla.c_str());
+    // NE may have gone over the limit set by AS while the ordering ran
+    if (NE && NEoverLimit()) failure[i] = true;
 
     if (failure[i]) {
-      logger_.printInfo("Error with %s for %s\n", orderings_to_try[i].c_str(),
-                        nla.c_str());
+      // stopped by the time limit or, for NE, by the limit set by AS
+      logger_.printInfo("%s %s for %s\n",
+                        orderingStopped(NE) ? "Stopped" : "Error with",
+                        orderings_to_try[i].c_str(), nla.c_str());
       return;
     }
 
+    logger_.printInfo("Finished %s for %s\n", orderings_to_try[i].c_str(),
+                      nla.c_str());
+
     failure[i] =
-        FH_.analyse(symbolics[i], ptr.size() - 1, rows.size(), rows.data(),
-                    ptr.data(), signs.data(), permutations[i].data());
+        FH.analyse(symbolics[i], ptr.size() - 1, rows.size(), rows.data(),
+                   ptr.data(), signs.data(), permutations[i].data());
 
     if (failure[i] && logger_.debug(2)) {
       logger_.print("Failed symbolic:");
@@ -571,43 +640,28 @@ Int FactorHighsSolver::chooseOrdering(const std::vector<Int>& rows,
             static_cast<double>(symbolics[i].size()) / symbolics[i].sn());
     }
 
-    // find the ordering with best flops
-    double best_flops = kHighsInf;
+    // Discard the orderings whose memory estimate is above the memory limit
+    auto fits = [&](Int i) {
+      return symbolics[i].memoryEstimate() <= options_.memory_limit;
+    };
+    bool any_fits = false;
     for (Int i = 0; i < k; ++i) {
-      if (!failure[i] && symbolics[i].flops() < best_flops) {
-        best_flops = symbolics[i].flops();
-      }
+      if (failure[i]) continue;
+      if (fits(i))
+        any_fits = true;
+      else
+        logger_.printInfo("%20s for %s: above memory limit\n",
+                          orderings_to_try[i].c_str(), nla.c_str());
     }
+    auto usable = [&](Int i) { return !failure[i] && (!any_fits || fits(i)); };
 
-    // find orderings with flops within kOrderingFlopsThresh of the best
-    std::vector<Int> consider;
-    for (Int i = 0; i < k; ++i) {
-      if (!failure[i] &&
-          symbolics[i].flops() <= kOrderingFlopsThresh * best_flops) {
-        consider.push_back(i);
-      }
-    }
-
-    // among them, find the one with largest supernodes
-    double best_sn_size = 0.0;
+    // find the ordering with the lowest estimated cost
+    double best_cost = kHighsInf;
     Int chosen = -1;
-    for (Int i : consider) {
-      double sn_avg_size =
-          static_cast<double>(symbolics[i].size()) / symbolics[i].sn();
-      if (sn_avg_size > best_sn_size) {
-        best_sn_size = sn_avg_size;
-        chosen = i;
-      }
-    }
-
-    // fix selection if one or more require too much memory
-    const double bytes_thresh = kParallelLargeStorageGB * 1024 * 1024 * 1024;
-    double best_memory = kHighsInf;
-    Int ind_best_memory = -1;
     for (Int i = 0; i < k; ++i) {
-      if (symbolics[i].memoryEstimate() < best_memory) {
-        best_memory = symbolics[i].memoryEstimate();
-        ind_best_memory = i;
+      if (usable(i) && estimatedCost(symbolics[i]) < best_cost) {
+        best_cost = estimatedCost(symbolics[i]);
+        chosen = i;
       }
     }
 
@@ -680,7 +734,7 @@ void FactorHighsSolver::setParallelBeforeSymbolic() {
                           parallel_order_NE_default);
 
   const bool parallel_order_AS_default = true;
-  options_.chooseParallel(ParallelTechnique::kOrderNE,
+  options_.chooseParallel(ParallelTechnique::kOrderAS,
                           parallel_order_AS_default);
 
   const double A_nz_per_col = (double)model_.A().numNz() / model_.A().num_col_;
@@ -700,49 +754,16 @@ void FactorHighsSolver::setParallelBeforeSymbolic() {
 }
 
 void FactorHighsSolver::setParallelAfterSymbolic() {
-  bool parallel_tree = false;
-  bool parallel_node = false;
+  // Blas on Apple do not work well with parallel_node. Otherwise, it is
+  // active, because it is triggered only if the frontal matrix is large enough
+  // anyway.
+  const bool parallel_node =
+      !is_substring_case(HighsExtras::blas::getInfo()->provider, "apple");
 
-  if (is_substring_case(HighsExtras::blas::getInfo()->provider, "apple")) {
-    // Blas on Apple do not work well with parallel_node, but parallel_tree
-    // seems to always be beneficial.
-    parallel_node = false;
-    parallel_tree = true;
-  } else {
-    // Otherwise, parallel_node is active because it is triggered only if the
-    // frontal matrix is large enough anyway.
-    parallel_node = true;
-
-    // parallel_tree instead is chosen with a heuristic
-
-    double tree_speedup = kkt_.S.flops() / kkt_.S.critops();
-    double sn_size = (double)kkt_.S.size() / kkt_.S.sn();
-
-    bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
-    bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
-    bool speedup_is_large = tree_speedup > kParallelLargeSpeedupThresh;
-    bool sn_are_large = sn_size > kParallelLargeSnThresh;
-    bool sn_are_not_small = sn_size > kParallelSmallSnThresh;
-
-    // parallel_tree is active if the supernodes are large, or if there is a
-    // large expected speedup and the supernodes are not too small, provided
-    // that the number of flops and supernodes is not too small.
-    if (enough_sn && enough_flops &&
-        (sn_are_large || (speedup_is_large && sn_are_not_small))) {
-      parallel_tree = true;
-    }
-  }
-
-  // If serial memory is too large, switch off tree parallelism to avoid
-  // running out of memory. With a memory limit, the factorisation instead
-  // switches to serial tree if it reaches the limit.
-  double num_GB = kkt_.S.memoryEstimate() / 1024 / 1024 / 1024;
-  if (options_.memory_limit >= kHighsInf && num_GB > kParallelLargeStorageGB) {
-    parallel_tree = false;
-  }
-
-  // switch off tree parallelism if depth of recursion is too large
-  if (kkt_.S.depth() > kParallelMaxTreeDepth) parallel_tree = false;
+  // parallel_tree is active unless the factorisation is small
+  const bool enough_sn = kkt_.S.sn() > kParallelMinNumberSn;
+  const bool enough_flops = kkt_.S.flops() > kParallelLargeFlopsThresh;
+  const bool parallel_tree = enough_sn && enough_flops;
 
   options_.chooseParallel(ParallelTechnique::kTree, parallel_tree);
   options_.chooseParallel(ParallelTechnique::kNode, parallel_node);
@@ -783,7 +804,8 @@ void FactorHighsSolver::printParallel() const {
       << textline("Parallelism:")
       << (options_.getParallel(ParallelTechnique::kAnalyse) ? "A" : "_")
       << (options_.getParallel(ParallelTechnique::kOrderNE) ? "O" : "_")
-      << (options_.getParallel(ParallelTechnique::kOrderAS) ? "O" : "_") << "|"
+      << (options_.getParallel(ParallelTechnique::kOrderAS) ? "O" : "_")
+      << (options_.getParallel(ParallelTechnique::kMetis) ? "M" : "_") << "|"
       << (options_.getParallel(ParallelTechnique::kNEStruct) ? "S" : "_")
       << (options_.getParallel(ParallelTechnique::kNEValues) ? "V" : "_") << "|"
       << (options_.getParallel(ParallelTechnique::kTree) ? "T" : "_")
@@ -827,10 +849,8 @@ void FactorHighsSolver::getReg(std::vector<double>& Rp,
   }
 }
 
-void FactorHighsSolver::setBaseMemory(Int64 bytes) {
-  // the rest of HiPO, and as_buffer_
-  base_memory_ = bytes + vectorBytes(as_buffer_);
-  FH_.setBaseMemory(base_memory_);
+Int64 FactorHighsSolver::baseBytes() const {
+  return baseMemoryBytes(model_, &it_, &kkt_) + vectorBytes(as_buffer_);
 }
 
 Int64 FactorHighsSolver::heldBytes() const {

@@ -29,6 +29,7 @@ void Solver::chooseAllowedParallelism(const HighsOptions& Hoptions) {
   options_.setParallel(ParallelTechnique::kAnalyse, ParallelType::kOn);
   options_.setParallel(ParallelTechnique::kOrderNE, ParallelType::kOn);
   options_.setParallel(ParallelTechnique::kOrderAS, ParallelType::kOn);
+  options_.setParallel(ParallelTechnique::kMetis, ParallelType::kOn);
   if (Hoptions.parallel == kHighsOffString) {
     options_.setParallel(ParallelTechnique::kTree, ParallelType::kOff);
     options_.setParallel(ParallelTechnique::kNode, ParallelType::kOff);
@@ -531,7 +532,6 @@ void Solver::solve2x2(NewtonDir& delta, const Residuals& rhs) {
     std::vector<double> res8 = it_->residual8(rhs, res7);
 
     if (!LS_->valid_) {
-      setBaseMemory();
       info_.error = LS_->factorNE(theta_inv);
       if (info_.error) {
         logger_.printInfo("Error while factorising normal equations\n");
@@ -565,7 +565,6 @@ void Solver::solve2x2(NewtonDir& delta, const Residuals& rhs) {
   // AUGMENTED SYSTEM
   else {
     if (!LS_->valid_) {
-      setBaseMemory();
       info_.error = LS_->factorAS(theta_inv);
       if (info_.error) {
         logger_.printInfo("Error while factorising augmented system\n");
@@ -904,7 +903,6 @@ isFailure Solver::startingPoint() {
     // temp_m
 
     // factorise A*A^T
-    setBaseMemory();
     info_.error = LS_->factorNE(empty_scaling);
     if (info_.error) {
       logger_.printInfo("Error while factorising normal equations\n");
@@ -922,7 +920,6 @@ isFailure Solver::startingPoint() {
     // [ -I  A^T] [...] = [ -x]
     // [  A   0 ] [ dx] = [ b ]
 
-    setBaseMemory();
     info_.error = LS_->factorAS(empty_scaling);
     if (info_.error) {
       logger_.printInfo("Error while factorising augmented system\n");
@@ -1378,6 +1375,7 @@ void Solver::runDiagnostics() {
                             options_.factor == kHighsChooseString;
   capabilities.can_drop_pivots =
       LS_ && LS_->canDropPivots() && options_.nla == kHipoNormalEqString;
+  capabilities.can_decrease_reg = controls_.reg_p_scale > 1.0;
   const Recovery::ProposedAction proposed =
       recovery_.proposeAction(record.report, capabilities);
   record.action = proposed.action;
@@ -1406,8 +1404,8 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
       break;
 
     case RecoveryAction::kIncreaseReg:
-      controls_.reg_p_scale *= kRegScaleFactor;
-      controls_.reg_d_scale *= kRegScaleFactor;
+      controls_.reg_p_scale *= kRegPrimalIncreaseFactor;
+      controls_.reg_d_scale *= kRegDualIncreaseFactor;
       log_stream << "Applied " << name << ", regularisation scales "
                  << sci(controls_.reg_p_scale, 0, 1) << " "
                  << sci(controls_.reg_d_scale, 0, 1) << "\n";
@@ -1422,7 +1420,7 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
         for (Int k : indices) {
           double& factor = factors[k];
           const double new_factor =
-              std::max(factor / kRegScaleFactor, kMinRegFactor);
+              std::max(factor / kLocalRegDecreaseFactor, kMinRegFactor);
           if (new_factor < factor) {
             factor = new_factor;
             ++changed;
@@ -1444,13 +1442,13 @@ shouldTerminate Solver::applyAction(IterationRecord& record) {
 
     case RecoveryAction::kDecreaseReg:
       controls_.reg_p_scale =
-          std::max(1.0, controls_.reg_p_scale / kRegScaleFactor);
+          std::max(1.0, controls_.reg_p_scale / kRegDecreaseFactor);
       log_stream << "Applied " << name << ", primal regularisation scale "
                  << sci(controls_.reg_p_scale, 0, 1) << "\n";
       break;
 
     case RecoveryAction::kUndoDecreaseReg:
-      controls_.reg_p_scale *= kRegScaleFactor;
+      controls_.reg_p_scale *= kRegDecreaseFactor;
       log_stream << "Applied " << name << ", primal regularisation scale "
                  << sci(controls_.reg_p_scale, 0, 1) << "\n";
       break;
@@ -1747,14 +1745,31 @@ void Solver::terminateStagnation() {
     setStatus2(kStatusNoProgress);
     resetToBestIter(iter_);
   } else {
-    if (checkTerminationKkt(true)) {
+    // The last iterate may be frozen or degraded, so the best one is checked
+    // first, and the last one only if the best one fails. If neither passes,
+    // the best one is kept.
+    bool at_best = it_->best_iter != iter_ && it_->swapBest();
+    bool accept = checkTerminationKkt(true);
+    if (!accept && at_best) {
+      it_->swapBest();
+      accept = checkTerminationKkt(true);
+      if (accept)
+        at_best = false;
+      else
+        it_->swapBest();
+    }
+    if (at_best) {
+      prev_point_valid_ = false;
+      printOutput(true);
+    }
+
+    if (accept) {
       logger_.printw(
           "HiPO stagnated but HiGHS considers the solution acceptable\n");
       logger_.print("=== Primal-dual feasible point found\n");
       setStatus1(kStatusOptimal);
     } else {
       setStatus1(kStatusNoProgress);
-      resetToBestIter(iter_);
     }
   }
 }
@@ -1901,7 +1916,7 @@ void Solver::resetToBestIter(Int iter, bool print) {
 
 isFailure Solver::initialiseLinearSolver() {
   LS_.reset(new FactorHighsSolver(*kkt_, options_, model_, controls_, info_,
-                                  it_->history, logger_, control_));
+                                  *it_, logger_, control_));
   info_.error = LS_->setup();
   if (info_.error) return true;
 
@@ -1927,7 +1942,6 @@ isFailure Solver::initialiseLinearSolver() {
     do_switch = should_switch_to_uplooking;
 
   // Up-looking may later switch to multifrontal, so check for that too
-  setBaseMemory();
   LS_->checkMemory();
 
   if (do_switch) {
@@ -1945,28 +1959,25 @@ isSuccess Solver::switchToMultifrontal() {
     return false;
 
   LS_.reset(new FactorHighsSolver(*kkt_, options_, model_, controls_, info_,
-                                  it_->history, logger_, control_));
+                                  *it_, logger_, control_));
   LS_->clear();
   it_->diagnostics.clear(iter_);
   info_.error = kOk;
   return true;
 }
 
-Int64 Solver::baseMemoryBytes() const {
-  Int64 bytes = model_.heldBytes();
-  if (it_) bytes += it_->heldBytes();
-  if (kkt_) bytes += kkt_->heldBytes();
+Int64 baseMemoryBytes(const Model& model, const Iterate* it,
+                      const KktMatrix* kkt) {
+  Int64 bytes = model.heldBytes();
+  if (it) bytes += it->heldBytes();
+  if (kkt) bytes += kkt->heldBytes();
   return bytes;
 }
 
 Int64 Solver::heldBytes() const {
-  Int64 bytes = baseMemoryBytes();
+  Int64 bytes = baseMemoryBytes(model_, it_.get(), kkt_.get());
   if (LS_) bytes += LS_->heldBytes();
   return bytes;
-}
-
-void Solver::setBaseMemory() {
-  if (LS_) LS_->setBaseMemory(baseMemoryBytes());
 }
 
 void Solver::updatePeakMemory() {
@@ -1991,7 +2002,7 @@ void Solver::printHeader() const {
   }
 }
 
-// issue codes, followed by the action of the dry run, e.g. "RG >reg+"
+// issue codes, followed by the recovery action taken, e.g. "RN >reg+"
 static std::string issuesAndAction(const IterationRecord& record) {
   std::string s = record.report.codes();
   if (record.action != RecoveryAction::kNone)

@@ -182,6 +182,7 @@ struct Iterate {
 
   void saveBest(double feas_tol, double opt_tol, Int iter);
   bool resetBest(Int iter);
+  bool swapBest();
 
   // ===================================================================================
   // Compute infeas_drop, the infeasibility after dropping to complementarity.

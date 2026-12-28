@@ -115,6 +115,7 @@ void mmdupd(idx_t, idx_t, idx_t *, idx_t *, idx_t, idx_t *, idx_t *, idx_t *, id
 
 
 /* ometis.c */
+int CheckStop(ctrl_t *ctrl);
 void MlevelNestedDissection(ctrl_t *ctrl, graph_t *graph, idx_t *order,
          idx_t lastvtx);
 void MlevelNestedDissectionCC(ctrl_t *ctrl, graph_t *graph, idx_t *order,

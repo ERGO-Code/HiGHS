@@ -320,6 +320,16 @@ class HighsLpRelaxation {
 
   void addCuts(HighsCutSet& cutset);
 
+  void markCutsInLp(const HighsInt pool,
+                    std::vector<HighsBool>& cuts_already_in_lp) const {
+    const HighsInt n = numRows();
+    for (HighsInt i = getNumModelRows(); i < n; i++) {
+      const LpRow& row = lprows[i];
+      if (row.cutpoolindex != pool) continue;
+      cuts_already_in_lp[row.index] = true;
+    }
+  }
+
   void performAging(bool deleteRows = false);
 
   void resetAges();

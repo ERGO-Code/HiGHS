@@ -1632,6 +1632,7 @@ class Highs {
    * data. Advanced method: for HiGHS MIP solver
    */
   HighsStatus setHotStart(const HotStart& hot_start) {
+    (void)hot_start;
     this->deprecationMessage("setHotStart", "None");
     return HighsStatus::kError;
   }
@@ -1643,6 +1644,7 @@ class Highs {
    * solver
    */
   HighsStatus freezeBasis(HighsInt& frozen_basis_id) {
+    (void)frozen_basis_id;
     this->deprecationMessage("freezeBasis", "None");
     return HighsStatus::kError;
   }
@@ -1652,6 +1654,7 @@ class Highs {
    * possible). Advanced method: for HiGHS MIP solver
    */
   HighsStatus unfreezeBasis(const HighsInt frozen_basis_id) {
+    (void)frozen_basis_id;
     this->deprecationMessage("unfreezeBasis", "None");
     return HighsStatus::kError;
   }

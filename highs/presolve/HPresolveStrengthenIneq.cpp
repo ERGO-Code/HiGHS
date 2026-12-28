@@ -198,6 +198,10 @@ HPresolve::Result HPresolve::strengthenInequalities(
       }
       assert(slackupper >= 0.0);
       step = min(step, maxviolation / coverrhs);
+      // step is positive in exact arithmetic, but may be zero numerically,
+      // e.g., due to inexact HighsCDouble arithmetic. then this pass would make
+      // no progress and the loop would repeat the same cover.
+      if (step <= 0.0) break;
       maxviolation -= step * coverrhs;
 
       // only the cover members' reduced costs change, so only they can become
