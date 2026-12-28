@@ -38,13 +38,12 @@ addVariable(lb = 0, ub = kHighsInf, obj = 0, type=HighsVarType.kContinuous, name
 
 ## addConstr
 
-Adds a constraint to the model. It must be defined in terms of a
-linear function, with `*` used when there are non-unit
-coefficients. By default it has a lower bound of -infinity, an upper
-bound of +infinity, and no name associated with it.
+Adds a constraint to the model. Use `<=`, `==` or `>=` to set the bounds
+on a linear expression, as in `h.addConstr(x1 + 2*x2 <= 80)`. Passing
+an expression without bounds raises `HighsError`.
 
 ```
-addConstr(cons, name = None)
+addConstr(expr, name = None)
 ```
 
 ## maximize
@@ -80,7 +79,7 @@ val(var)
 Extracts the current values of a particular set of variables
 
 ```
-vals(vars)
+vals(idxs)
 ```
 
 ## MIP Example
