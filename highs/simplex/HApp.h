@@ -179,16 +179,16 @@ inline HighsStatus solveLpSimplex(HighsLpSolverObject& solver_object) {
            static_cast<size_t>(incumbent_lp.num_col_));
     assert(basis.row_status.size() ==
            static_cast<size_t>(incumbent_lp.num_row_));
-    HighsStatus return_status = formSimplexLpBasisAndFactor(solver_object);
+    HighsStatus return_status = formSimplexLpBasis(solver_object);
     if (return_status != HighsStatus::kOk)
       return returnFromSolveLpSimplex(solver_object, HighsStatus::kError);
-    // formSimplexLpBasisAndFactor may introduce variables with
+    // formSimplexLpBasis may introduce variables with
     // HighsBasisStatus::kNonbasic, so refine it
     refineBasis(incumbent_lp, solution, basis);
     basis.valid = true;
+    // Check that scaling has not been removed
+    assert(incumbent_lp.is_scaled_ == was_scaled);
   }
-  // Check that scaling has not been removed
-  assert(incumbent_lp.is_scaled_ == was_scaled);
   // Move the LP to EKK, updating other EKK pointers and any simplex
   // NLA pointers, since they may have moved if the LP has been
   // modified

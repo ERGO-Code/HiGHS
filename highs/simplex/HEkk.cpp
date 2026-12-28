@@ -1461,35 +1461,35 @@ HighsBasis HEkk::getHighsBasis(HighsLp& use_lp) const {
 }
 
 HighsStatus HEkk::initialiseSimplexLpBasisAndFactor(
-    const bool only_from_known_basis) {
+    const bool accommodate_rank_deficiency) {
   // This is normally called only from HEkk::initialiseForSolve, with
-  // only_from_known_basis = false.
+  // accommodate_rank_deficiency = true.
   //
   // In this case, if there is no existing simplex basis then a
   // logical basis is set up. Otherwise the existing simplex basis is
   // factorized, with logicals introduced to handle rank deficiency.
   //
   // It is also called from HighsSolution's
-  // formSimplexLpBasisAndFactor, with only_from_known_basis = true or
-  // false. In both cases a simplex basis is known.
+  // formSimplexLpBasisAndFactor, with accommodate_rank_deficiency =
+  // true or false. In both cases a simplex basis is known.
   //
-  // Calls with only_from_known_basis = true originate from
+  // Calls with accommodate_rank_deficiency = false originate from
   // Highs::getBasicVariablesInterface, and are made when
   // Highs::getBasicVariables has been called and there is no
   // factorization of the current basis matrix. No rank deficiency
   // handling is permitted so, if it occurs, an error must be
   // returned.
   //
-  // Calls with only_from_known_basis = false originate from
+  // Calls with accommodate_rank_deficiency = true originate from
   // Highs::setBasis. The simplex basis should be non-singular since
   // it's come from a HighsBasis that is either non-alien, or from an
   // alien HighsBasis that's been checked/completed. However, it's
   // conceivable that a singularity could occur, and it's fine to
   // accommodate it.
   //
-  // If only_from_known_basis is true, then there should be a simplex
+  // If accommodate_rank_deficiency is false, then there should be a simplex
   // basis to use
-  if (only_from_known_basis) assert(status_.has_basis);
+  if (!accommodate_rank_deficiency) assert(status_.has_basis);
   // If there is no simplex basis, set up a logical basis
   if (!status_.has_basis) setBasis();
   // The simplex NLA operates in the scaled space if the LP has
@@ -1537,8 +1537,9 @@ HighsStatus HEkk::initialiseSimplexLpBasisAndFactor(
           "%d; UpdateCount = %d\n",
           basis_.debug_origin_name.c_str(), (int)rank_deficiency,
           (int)basis_.debug_id, (int)basis_.debug_update_count);
-      if (only_from_known_basis) {
-        // If only this basis should be used, then return error
+      if (!accommodate_rank_deficiency) {
+        // If rank deficiency cannot be accommodated, then return
+        // error
         highsLogDev(options_->log_options, HighsLogType::kError,
                     "Supposed to be a full-rank basis, but incorrect\n");
         return HighsStatus::kError;
