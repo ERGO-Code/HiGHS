@@ -157,7 +157,8 @@ HighsStatus formSimplexLpBasisAndFactor(
     HighsLpSolverObject& solver_object,
     const bool accommodate_rank_deficiency = true);
 
-void accommodateAlienBasis(HighsLpSolverObject& solver_object);
+bool accommodateAlienBasisOk(HighsLpSolverObject& solver_object,
+			     const bool accommodate_rank_deficiency = true);
 
 void resetModelStatusAndHighsInfo(HighsLpSolverObject& solver_object);
 void resetModelStatusAndHighsInfo(HighsModelStatus& model_status,

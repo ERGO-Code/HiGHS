@@ -97,7 +97,6 @@ TEST_CASE("test-ipx", "[highs_ipx]") {
   h.resetThreadScheduler(true);
 }
 
-/*
 TEST_CASE("ipx-basic-variables", "[highs_ipx]") {
   Highs h;
   //  h.setOptionValue("output_flag", dev_run);
@@ -118,4 +117,3 @@ TEST_CASE("ipx-basic-variables", "[highs_ipx]") {
   h.resetThreadScheduler(true);
 }
 
-*/

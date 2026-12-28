@@ -2008,9 +2008,17 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
     //
     // If it's not valid but useful, but not alien,
     // accommodateAlienBasis will assert, so make the basis alien
+    //
+    // If called from getBasicVariablesInterface after successful IPX
+    // crossover, accommodate_rank_deficiency is false and, in the
+    // very unlikely event that the basis is rank deficient, log and
+    // return an error
     basis.alien = true;
-    assert(accommodate_rank_deficiency);
-    accommodateAlienBasis(solver_object);
+    if (!accommodateAlienBasisOk(solver_object, accommodate_rank_deficiency)) {
+      assert(!accommodate_rank_deficiency);
+      highsLogUser(options.log_options, HighsLogType::kError, "Basis has illegal rank deficiency\n");
+      return HighsStatus::kError;
+    }
     basis.alien = false;
     // Unapply any scaling used only for factorization to check and
     // complete the basis
@@ -2041,7 +2049,11 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
   return formSimplexLpBasisAndFactorReturn(HighsStatus::kOk, solver_object);
 }
 
-void accommodateAlienBasis(HighsLpSolverObject& solver_object) {
+bool accommodateAlienBasisOk(HighsLpSolverObject& solver_object,
+			     const bool accommodate_rank_deficiency) {
+  // Determine a simplex basis from an alien basis, possibly
+  // accommodating rank deficiency, and returning false if this is
+  // required but cannot be accommodated
   HighsLp& lp = solver_object.lp_;
   HighsBasis& basis = solver_object.basis_;
   HighsOptions& options = solver_object.options_;
@@ -2067,6 +2079,8 @@ void accommodateAlienBasis(HighsLpSolverObject& solver_object) {
   HighsInt rank_deficiency = factor.build();
   // Must not have timed out
   assert(rank_deficiency >= 0);
+  if (rank_deficiency > 0 &&
+      !accommodate_rank_deficiency) return false;
   // Deduce the basis from basic_index
   //
   // Set all basic variables to nonbasic
@@ -2100,6 +2114,7 @@ void accommodateAlienBasis(HighsLpSolverObject& solver_object) {
     num_basic_variables++;
   }
   assert(num_basic_variables == num_row);
+  return true;
 }
 
 void resetModelStatusAndHighsInfo(HighsLpSolverObject& solver_object) {
