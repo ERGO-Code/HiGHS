@@ -154,16 +154,15 @@ HighsStatus ipxBasicSolutionToHighsBasicSolution(
 HighsStatus formSimplexLpBasisAndFactorReturn(
     const HighsStatus return_status, HighsLpSolverObject& solver_object);
 
-HighsStatus formSimplexLpBasis(
-    HighsLpSolverObject& solver_object,
-    const bool accommodate_rank_deficiency = true);
+HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
+                               const bool accommodate_rank_deficiency = true);
 
 HighsStatus formSimplexLpBasisAndFactor(
     HighsLpSolverObject& solver_object,
     const bool accommodate_rank_deficiency = true);
 
 bool accommodateAlienBasisOk(HighsLpSolverObject& solver_object,
-			     const bool accommodate_rank_deficiency = true);
+                             const bool accommodate_rank_deficiency = true);
 
 void resetModelStatusAndHighsInfo(HighsLpSolverObject& solver_object);
 void resetModelStatusAndHighsInfo(HighsModelStatus& model_status,

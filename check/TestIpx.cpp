@@ -99,7 +99,7 @@ TEST_CASE("test-ipx", "[highs_ipx]") {
 
 TEST_CASE("ipx-basic-variables", "[highs_ipx]") {
   Highs h;
-  //  h.setOptionValue("output_flag", dev_run);
+  h.setOptionValue("output_flag", dev_run);
   h.setOptionValue("solver", kIpxString);
   h.setOptionValue("presolve", kHighsOffString);
   REQUIRE(h.readModel(std::string(HIGHS_DIR) + "/check/instances/afiro.mps") ==
@@ -116,4 +116,3 @@ TEST_CASE("ipx-basic-variables", "[highs_ipx]") {
             HighsBasisStatus::kBasic);
   h.resetThreadScheduler(true);
 }
-

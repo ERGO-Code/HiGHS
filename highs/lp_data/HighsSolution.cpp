@@ -1978,7 +1978,7 @@ HighsStatus formSimplexLpBasisAndFactorReturn(
 }
 
 HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
-			       const bool accommodate_rank_deficiency) {
+                               const bool accommodate_rank_deficiency) {
   // Ideally, forms a SimplexBasis from the HighsBasis in the
   // HighsLpSolverObject
   //
@@ -1999,7 +1999,7 @@ HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
   lp.ensureColwise();
   const bool passed_scaled = lp.is_scaled_;
 
-  auto formSimplexLpBasisReturn = [&] () {
+  auto formSimplexLpBasisReturn = [&]() {
     // Unapply any scaling used only for factorization to check and
     // complete the basis
     if (!passed_scaled) lp.unapplyScale();
@@ -2021,7 +2021,8 @@ HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
     // very unlikely event that the basis is rank deficient, log and
     // return an error
     assert(!accommodate_rank_deficiency);
-    highsLogUser(options.log_options, HighsLogType::kError, "Basis has illegal rank deficiency\n");
+    highsLogUser(options.log_options, HighsLogType::kError,
+                 "Basis has illegal rank deficiency\n");
     return_status = HighsStatus::kError;
     return formSimplexLpBasisReturn();
   }
@@ -2033,8 +2034,9 @@ HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
   return formSimplexLpBasisReturn();
 }
 
-HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
-                                        const bool accommodate_rank_deficiency) {
+HighsStatus formSimplexLpBasisAndFactor(
+    HighsLpSolverObject& solver_object,
+    const bool accommodate_rank_deficiency) {
   // Ideally, forms a SimplexBasis from the HighsBasis in the
   // HighsLpSolverObject and sets up its INVERT
   HighsStatus return_status = HighsStatus::kOk;
@@ -2048,11 +2050,12 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
   const bool check_basis = basis.alien || (!basis.valid && basis.useful);
   if (check_basis) {
     // Form the simplex basis, possibly accommodating rank deficiency
-    call_status = formSimplexLpBasis(solver_object, accommodate_rank_deficiency);
+    call_status =
+        formSimplexLpBasis(solver_object, accommodate_rank_deficiency);
     assert(call_status == HighsStatus::kOk);
     if (call_status == HighsStatus::kError) return HighsStatus::kError;
   }
-  
+
   assert(!basis.alien);
   const bool alt_check_basis = !basis.valid && basis.useful;
   assert(!alt_check_basis);
@@ -2073,8 +2076,8 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
   }
   // Now form the invert
   assert(ekk_status.has_basis);
-  call_status =
-      ekk_instance.initialiseSimplexLpBasisAndFactor(accommodate_rank_deficiency);
+  call_status = ekk_instance.initialiseSimplexLpBasisAndFactor(
+      accommodate_rank_deficiency);
   // If the current basis cannot be inverted, return an error
   if (call_status != HighsStatus::kOk)
     return formSimplexLpBasisAndFactorReturn(HighsStatus::kError,
@@ -2084,7 +2087,7 @@ HighsStatus formSimplexLpBasisAndFactor(HighsLpSolverObject& solver_object,
 }
 
 bool accommodateAlienBasisOk(HighsLpSolverObject& solver_object,
-			     const bool accommodate_rank_deficiency) {
+                             const bool accommodate_rank_deficiency) {
   // Determine a simplex basis from an alien basis, possibly
   // accommodating rank deficiency, and returning false if this is
   // required but cannot be accommodated
@@ -2113,8 +2116,7 @@ bool accommodateAlienBasisOk(HighsLpSolverObject& solver_object,
   HighsInt rank_deficiency = factor.build();
   // Must not have timed out
   assert(rank_deficiency >= 0);
-  if (rank_deficiency > 0 &&
-      !accommodate_rank_deficiency) return false;
+  if (rank_deficiency > 0 && !accommodate_rank_deficiency) return false;
   // Deduce the basis from basic_index
   //
   // Set all basic variables to nonbasic

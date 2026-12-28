@@ -1457,7 +1457,8 @@ HighsStatus Highs::getBasicVariablesInterface(HighsInt* basic_variables) {
     solver_object.setProfiling(this->profiling_);
     return_status = interpretCallStatus(
         options_.log_options,
-        formSimplexLpBasisAndFactor(solver_object, false /*accommodate_rank_deficiency*/),
+        formSimplexLpBasisAndFactor(solver_object,
+                                    false /*accommodate_rank_deficiency*/),
         return_status, "formSimplexLpBasisAndFactor");
     if (return_status != HighsStatus::kOk) return return_status;
   }
