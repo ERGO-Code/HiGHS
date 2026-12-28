@@ -56,7 +56,7 @@ For debugging library packaging issues, you can also query the ABI version repor
 import highspy_extras
 
 print(highspy_extras.__version__)
-print(highspy_extras.get_library_version())
+print(highspy_extras.library.version)
 ```
 
 ## Local installation requirements
