@@ -208,8 +208,8 @@ print('Basis validity = ', h.basisValidityToString(info.basis_validity))
 
 ## Modify model data
 
- * `EnsureColwise`
- * `EnsureRowwise`
+ * `ensureColwise`
+ * `ensureRowwise`
  * `changeObjectiveSense`
  * `changeColCost`
  * `changeColBounds`
