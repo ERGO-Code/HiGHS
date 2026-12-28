@@ -83,3 +83,22 @@ vals(idxs)
 ```
 
 ## MIP Example
+
+Use `addIntegral()` for an integer variable and `addVariable()` for a
+continuous variable. Both are non-negative by default.
+
+```python
+import highspy
+
+h = highspy.Highs()
+x = h.addIntegral()
+y = h.addVariable()
+h.addConstr(2*x + 3*y <= 10.6)
+h.maximize(x + y)
+
+if h.getModelStatus() == highspy.HighsModelStatus.kOptimal:
+    print(h.vals([x, y]))
+```
+
+The optimal solution is `x = 5`, `y = 0.2`. If both variables were
+continuous, the optimum would be `x = 5.3`, `y = 0`.
