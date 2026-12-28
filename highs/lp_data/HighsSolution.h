@@ -151,9 +151,6 @@ HighsStatus ipxBasicSolutionToHighsBasicSolution(
     const IpxSolution& ipx_solution, HighsBasis& highs_basis,
     HighsSolution& highs_solution);
 
-HighsStatus formSimplexLpBasisAndFactorReturn(
-    const HighsStatus return_status, HighsLpSolverObject& solver_object);
-
 HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
                                const bool accommodate_rank_deficiency = true);
 

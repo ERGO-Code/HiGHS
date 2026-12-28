@@ -1969,14 +1969,6 @@ HighsStatus ipxBasicSolutionToHighsBasicSolution(
   return HighsStatus::kOk;
 }
 
-HighsStatus formSimplexLpBasisAndFactorReturn(
-    const HighsStatus return_status, HighsLpSolverObject& solver_object) {
-  HighsLp& lp = solver_object.lp_;
-  HighsLp& ekk_lp = solver_object.ekk_instance_.lp_;
-  if (lp.is_moved_) lp.moveBackLpAndUnapplyScaling(ekk_lp);
-  return return_status;
-}
-
 HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
                                const bool accommodate_rank_deficiency) {
   // Ideally, forms a SimplexBasis from the HighsBasis in the
@@ -2027,10 +2019,7 @@ HighsStatus formSimplexLpBasis(HighsLpSolverObject& solver_object,
     return formSimplexLpBasisReturn();
   }
   basis.alien = false;
-  // If non-alien, basis.valid and basis.useful aren't looked at, but
-  // set them to the implied values
   basis.valid = true;
-  basis.useful = true;
   return formSimplexLpBasisReturn();
 }
 
@@ -2046,6 +2035,13 @@ HighsStatus formSimplexLpBasisAndFactor(
   HighsOptions& options = solver_object.options_;
   HEkk& ekk_instance = solver_object.ekk_instance_;
   HighsSimplexStatus& ekk_status = ekk_instance.status_;
+
+  auto formSimplexLpBasisAndFactorReturn =
+      [&](const HighsStatus return_status) {
+        HighsLp& ekk_lp = ekk_instance.lp_;
+        if (lp.is_moved_) lp.moveBackLpAndUnapplyScaling(ekk_lp);
+        return return_status;
+      };
 
   const bool check_basis = basis.alien || (!basis.valid && basis.useful);
   if (check_basis) {
@@ -2072,7 +2068,7 @@ HighsStatus formSimplexLpBasisAndFactor(
     return_status = interpretCallStatus(options.log_options, call_status,
                                         return_status, "setBasis");
     if (return_status == HighsStatus::kError)
-      return formSimplexLpBasisAndFactorReturn(return_status, solver_object);
+      return formSimplexLpBasisAndFactorReturn(return_status);
   }
   // Now form the invert
   assert(ekk_status.has_basis);
@@ -2080,10 +2076,9 @@ HighsStatus formSimplexLpBasisAndFactor(
       accommodate_rank_deficiency);
   // If the current basis cannot be inverted, return an error
   if (call_status != HighsStatus::kOk)
-    return formSimplexLpBasisAndFactorReturn(HighsStatus::kError,
-                                             solver_object);
+    return formSimplexLpBasisAndFactorReturn(HighsStatus::kError);
   // Once the invert is formed, move back the LP and remove any scaling.
-  return formSimplexLpBasisAndFactorReturn(HighsStatus::kOk, solver_object);
+  return formSimplexLpBasisAndFactorReturn(HighsStatus::kOk);
 }
 
 bool accommodateAlienBasisOk(HighsLpSolverObject& solver_object,
