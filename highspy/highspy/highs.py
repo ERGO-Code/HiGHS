@@ -1274,14 +1274,15 @@ class Highs(_Highs):
         Adds multiple constraints to the model.
 
         Args:
-            *args: A sequence of highs_linear_expression to be added.
+            *args: Constraints passed separately, as an iterable, or as a mapping.
 
             **kwargs: Optional keyword arguments.
                 name_prefix: Prefix for the constraint names.  Constructed name will be name_prefix + index.
-                name: A collection of names for the constraints (list or mapping).
+                name: A sequence of names in the order the constraints are added.
 
         Returns:
-            A highs_con collection array representing the added constraints.
+            A list of highs_cons objects. If a single mapping is passed, the
+            result is a dictionary of highs_cons objects with the same keys.
         """
         name_prefix = kwargs.get("name_prefix", None)
         name = kwargs.get("name", None)
