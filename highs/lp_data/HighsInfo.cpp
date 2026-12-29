@@ -25,6 +25,7 @@ void HighsInfo::invalidate() {
   basis_validity = kBasisValidityInvalid;
   centring_status = kCentringStatusNone;
   objective_function_value = 0;
+  min_sum_primal_infeasibilities = kHighsIllegalInfeasibilityMeasure;
   mip_dual_bound = 0;
   mip_gap = kHighsInf;
   max_integrality_violation = kHighsIllegalInfeasibilityMeasure;
@@ -146,6 +147,9 @@ bool HighsInfo::equal(const HighsInfo& info_) const {
     return false;
   if (!doubleEqual("objective_function_value", info_.objective_function_value,
                    this->objective_function_value))
+    return false;
+  if (!doubleEqual("min_sum_primal_infeasibilities", info_.min_sum_primal_infeasibilities,
+                   this->min_sum_primal_infeasibilities))
     return false;
   if (!doubleEqual("mip_dual_bound", info_.mip_dual_bound,
                    this->mip_dual_bound))

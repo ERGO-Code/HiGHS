@@ -37,7 +37,7 @@ void testMps(std::string& model, const HighsInt iis_strategy,
 void testFeasibilityRelaxation(
     std::string& model, const double lower_penalty, const double upper_penalty,
     const double rhs_penalty,
-    const double require_feasibility_objective_function_value);
+    const double require_min_sum_primal_infeasibilities);
 
 TEST_CASE("lp-incompatible-bounds", "[iis]") {
   // LP has row0 and col2 with inconsistent bounds.
@@ -839,9 +839,9 @@ TEST_CASE("lp-feasibility-relaxation", "[iis]") {
     REQUIRE(solution.row_value[2] == lp.row_upper_[2] + 1);
   }
   std::string model = "galenet";
-  testFeasibilityRelaxation(model, 1, 1, 1, 0);
+  testFeasibilityRelaxation(model, 1, 1, 1, 28.0);
   model = "woodinfe";
-  testFeasibilityRelaxation(model, 1, 1, 1, 34080);
+  testFeasibilityRelaxation(model, 1, 1, 1, 15.0);
   model = "avgas";
   testFeasibilityRelaxation(model, 1, 1, 1, 0);
 
@@ -897,7 +897,7 @@ void testMps(std::string& model, const HighsInt iis_strategy,
 void testFeasibilityRelaxation(
     std::string& model, const double lower_penalty, const double upper_penalty,
     const double rhs_penalty,
-    const double require_feasibility_objective_function_value) {
+    const double require_min_sum_primal_infeasibilities) {
   std::string model_file =
       std::string(HIGHS_DIR) + "/check/instances/" + model + ".mps";
   Highs h;
@@ -905,8 +905,8 @@ void testFeasibilityRelaxation(
   h.readModel(model_file);
   REQUIRE(h.feasibilityRelaxation(lower_penalty, upper_penalty, rhs_penalty) ==
           HighsStatus::kOk);
-  REQUIRE(h.getInfo().objective_function_value ==
-          require_feasibility_objective_function_value);
+  REQUIRE(h.getInfo().min_sum_primal_infeasibilities ==
+          require_min_sum_primal_infeasibilities);
 }
 
 TEST_CASE("feasible-lp-iis", "[iis]") {
@@ -1087,7 +1087,7 @@ TEST_CASE("issue-3368", "[highs-callback]") {
   for (auto& sense : senses) {
     h.changeObjectiveSense(sense);
     h.feasibilityRelaxation(1.0, 1.0, 1.0);
-    REQUIRE(h.getObjectiveValue() == 2.0);
+    REQUIRE(h.getInfo().min_sum_primal_infeasibilities == 1.0);
     REQUIRE(h.getSolution().col_value[x] == 2.0);
     REQUIRE(h.getSolution().col_value[y] == 2.0);
   }

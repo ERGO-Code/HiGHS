@@ -105,6 +105,7 @@ struct HighsInfoStruct {
   HighsInt basis_validity;
   HighsInt centring_status;
   double objective_function_value;
+  double min_sum_primal_infeasibilities;
   double mip_dual_bound;
   double mip_gap;
   double max_integrality_violation;
@@ -245,6 +246,11 @@ class HighsInfo : public HighsInfoStruct {
     record_double = new InfoRecordDouble("objective_function_value",
                                          "Objective function value", advanced,
                                          &objective_function_value, 0);
+    records.push_back(record_double);
+
+    record_double = new InfoRecordDouble("min_sum_primal_infeasibilities",
+                                         "Minimum sum of primal infeasibilities", advanced,
+                                         &min_sum_primal_infeasibilities, kHighsIllegalInfeasibilityMeasure);
     records.push_back(record_double);
 
     record_int64 =

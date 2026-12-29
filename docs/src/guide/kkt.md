@@ -217,3 +217,32 @@ any value of `primal_feasibility_tolerance` (or
 `dual_feasibility_tolerance`) set by the user has no effect of the MIP
 solver.
 
+## Infeasible problems
+
+When the bounds and constraints of a problem cannot be satisfied it is
+said to be infeasible. Knowing why a model is infeasible is of great
+value to users. In HiGHS this can be studied in two ways.
+
+### Feasibility relaxation solution
+
+By calling the method `feasibilityRelaxation`, the feasibility
+relaxation problem can be solved. This is an LP in which, by default,
+all variable and constraint bounds can be violated, with the objective
+being the sum of these violations. The "solution" available to the
+user is a point that minimizes the sum of violations. Note that the
+value of `objective\_function\_value` in [HighsInfo](@ref) is the
+value of the model's objective function at this point. The minimum sum
+of violations is available as `min_sum\_primal\_infeasibilities\` in
+[HighsInfo](@ref).
+
+By setting parameters of the method `feasibilityRelaxation` it is
+possible to limit the violations so that variable and constraint
+bounds are respected (corresponding parameters are set to negative
+values). Relative penalties for violation are defined by setting
+parameters to positive non-unit values. It is also possible to set
+values for each variable and constraint bound so that they are either
+respected or have particular penalties for violation.
+
+### [Irreducible infeasibility system (IIS) detection](@ref highs-iis)
+
+

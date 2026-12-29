@@ -31,7 +31,7 @@ HiGHS can return the number and indices of the nonzeros in the result.
 
 ## [Irreducible infeasibility system (IIS) detection](@id highs-iis)
 
-An Irreducible infeasibility system (IIS) consists of a set of
+An irreducible infeasibility system (IIS) consists of a set of
 variables and a set of constraints in a model, together with
 variable/constraint bound information, that cannot be satisfied (so is
 infeasible). It is irreducible in that if any constraint or variable

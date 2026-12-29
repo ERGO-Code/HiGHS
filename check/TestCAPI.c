@@ -1980,9 +1980,9 @@ void testFeasibilityRelaxation() {
                 col_cost, col_lower, col_upper, row_lower, row_upper, a_start,
                 a_index, a_value, integrality);
   Highs_feasibilityRelaxation(highs, 1, 1, 1, NULL, NULL, NULL);
-  double objective_function_value;
-  Highs_getDoubleInfoValue(highs, "objective_function_value",
-                           &objective_function_value);
+  double min_sum_primal_infeasibilities;
+  Highs_getDoubleInfoValue(highs, "min_sum_primal_infeasibilities",
+                           &min_sum_primal_infeasibilities);
   double* col_value = (double*)malloc(sizeof(double) * num_col);
   double* col_dual = (double*)malloc(sizeof(double) * num_col);
   double* row_value = (double*)malloc(sizeof(double) * num_row);
@@ -1990,8 +1990,8 @@ void testFeasibilityRelaxation() {
   return_status =
       Highs_getSolution(highs, col_value, col_dual, row_value, row_dual);
   assert(return_status == kHighsStatusOk);
-  assertDoubleValuesEqual("objective_function_value", objective_function_value,
-                          -1);
+  assertDoubleValuesEqual("min_sum_primal_infeasibilities", min_sum_primal_infeasibilities,
+                          5);
   assertDoubleValuesEqual("solution_value[0]", col_value[0], 1);
   assertDoubleValuesEqual("solution_value[1]", col_value[1], 1);
 

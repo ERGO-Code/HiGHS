@@ -649,9 +649,9 @@ class Highs {
   /**
    * @brief Solve the feasibility relaxation problem
    */
-  HighsStatus feasibilityRelaxation(const double global_lower_penalty,
-                                    const double global_upper_penalty,
-                                    const double global_rhs_penalty,
+  HighsStatus feasibilityRelaxation(const double global_lower_penalty = 1,
+                                    const double global_upper_penalty = 1,
+                                    const double global_rhs_penalty = 1,
                                     const double* local_lower_penalty = nullptr,
                                     const double* local_upper_penalty = nullptr,
                                     const double* local_rhs_penalty = nullptr);

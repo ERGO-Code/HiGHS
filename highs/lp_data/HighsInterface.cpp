@@ -2156,7 +2156,7 @@ HighsStatus Highs::elasticityFilterReturn(
   const HighsLp& lp = this->model_.lp_;
   // The IIS is cleared by restoring the original LP, so save it
   HighsIis iis = this->iis_;
-  double objective_function_value = info_.objective_function_value;
+  double min_sum_primal_infeasibilities = info_.objective_function_value;
   // Delete any additional rows and columns, and restore the original
   // column costs and bounds
   HighsStatus run_status;
@@ -2205,18 +2205,10 @@ HighsStatus Highs::elasticityFilterReturn(
     this->model_.lp_.a_matrix_.productQuad(this->solution_.row_value,
                                            this->solution_.col_value);
     this->solution_.value_valid = true;
-    // The feasibility objective is not the LP objective value and,
-    // prior to creating the HighsKktCheck class, the feasibility
-    // objective was returned by setting
-    //
-    // info_.objective_function_value = objective_function_value;
-    //
-    // here
     getKktFailures(options_, model_, solution_, basis_, info_);
     // Since getKktFailures records the LP objective value in
-    // info_.objective_function_value, if there's a desire to revert
-    // to recording the feasibility objective, set
-    // info_.objective_function_value = objective_function_value here
+    // info_.objective_function_value, if users want the minimum sum of primal infeasibilities, make it available
+    info_.min_sum_primal_infeasibilities = min_sum_primal_infeasibilities;
     info_.valid = true;
   }
 
