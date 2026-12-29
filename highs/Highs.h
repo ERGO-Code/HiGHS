@@ -1498,28 +1498,6 @@ class Highs {
   HighsStatus getColOrRowName(const HighsLp& lp, const bool is_col,
                               const HighsInt index, std::string& name) const;
 
-  /**
-   * @brief Development methods
-   */
-  HighsInt defineClock(const char* name) {
-    return this->timer_.clock_def(name);
-  }
-  void writeAllClocks() { this->timer_.writeAllClocks(); }
-  HighsStatus clearModelNames() {
-    this->model_.lp_.col_names_.clear();
-    this->model_.lp_.row_names_.clear();
-    return HighsStatus::kOk;
-  }
-
-  HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
-                                        const std::string& message = "",
-                                        HighsKktCheck* kkt_check = nullptr);
-  HighsQpSolverObject getQpSolverObject(HighsModel& model,
-                                        const std::string& message = "",
-                                        HighsKktCheck* kkt_check = nullptr);
-  HighsMipSolverObject getMipSolverObject(HighsLp& lp,
-                                          const std::string& message = "");
-
   // Start of deprecated methods
 
   std::string compilationDate() const { return "deprecated"; }
@@ -2019,6 +1997,27 @@ class Highs {
 
   bool tryPdlpCleanup(HighsInt& pdlp_cleanup_iteration_limit,
                       const HighsInt presolved_lp_pdlp_iteration_count) const;
+
+  HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
+                                        const std::string& message = "",
+                                        HighsKktCheck* kkt_check = nullptr);
+  HighsQpSolverObject getQpSolverObject(HighsModel& model,
+                                        const std::string& message = "",
+                                        HighsKktCheck* kkt_check = nullptr);
+  HighsMipSolverObject getMipSolverObject(HighsLp& lp,
+                                          const std::string& message = "");
+  /**
+   * @brief Development methods
+   */
+  HighsInt defineClock(const char* name) {
+    return this->timer_.clock_def(name);
+  }
+  void writeAllClocks() { this->timer_.writeAllClocks(); }
+  HighsStatus clearModelNames() {
+    this->model_.lp_.col_names_.clear();
+    this->model_.lp_.row_names_.clear();
+    return HighsStatus::kOk;
+  }
 };
 
 // Start of deprecated methods not in the Highs class

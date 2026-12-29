@@ -4757,8 +4757,6 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
                                     const HighsBasis& basis) {
   HighsStatus return_status = HighsStatus::kOk;
   HighsStatus call_status;
-  invalidateInfo();
-  invalidateRunData();
   const HighsLp& presolved_lp = presolve_.getReducedProblem();
   // Lambda to clear what is invalid when postsolve fails.
   // Highs::postsolve() calls returnFromHighs()
@@ -4789,6 +4787,8 @@ HighsStatus Highs::callRunPostsolve(const HighsSolution& solution,
       return HighsStatus::kError;
     }
   }
+  invalidateInfo();
+  invalidateRunData();
   // Copy in the solution provided
   presolve_.data_.recovered_solution_ = solution;
   // Ignore any row values

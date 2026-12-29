@@ -1990,8 +1990,8 @@ void testFeasibilityRelaxation() {
   return_status =
       Highs_getSolution(highs, col_value, col_dual, row_value, row_dual);
   assert(return_status == kHighsStatusOk);
-  assertDoubleValuesEqual("min_sum_primal_infeasibilities", min_sum_primal_infeasibilities,
-                          5);
+  assertDoubleValuesEqual("min_sum_primal_infeasibilities",
+                          min_sum_primal_infeasibilities, 5);
   assertDoubleValuesEqual("solution_value[0]", col_value[0], 1);
   assertDoubleValuesEqual("solution_value[1]", col_value[1], 1);
 

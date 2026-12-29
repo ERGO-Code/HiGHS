@@ -13,6 +13,12 @@
 #include "lp_data/HighsSolution.h"
 #include "lp_data/HighsSolve.h"
 
+const uint8_t kHighsSolutionLo = -1;
+const uint8_t kHighsSolutionNo = 0;
+const uint8_t kHighsSolutionUp = 1;
+
+const bool kKktPrintf = false;  // true;  //
+
 // Public methods
 
 // KKT check for LP primal-dual solution (where the dual solution may
@@ -215,8 +221,9 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
     // returned
     if (this->setPrimalDualPostsolveWarning(control) ==
         HighsKktCheckStatus::kPostsolveFailure) {
-      if (allow_logging) highsLogUser(options.log_options, HighsLogType::kError, "%s\n",
-				      this->postsolve_statement_);				      
+      if (allow_logging)
+        highsLogUser(options.log_options, HighsLogType::kError, "%s\n",
+                     this->postsolve_statement_);
       return statusReturn(HighsKktCheckStatus::kPostsolveFailure);
     }
     // If a warning of postsolve error has been issued, then
@@ -224,7 +231,7 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
     // original_model_kkt_status to be returned
     if (this->postsolve_warning_ && allow_logging)
       highsLogUser(options.log_options, HighsLogType::kWarning, "%s\n",
-		   this->postsolve_statement_);
+                   this->postsolve_statement_);
   }
   assert(!basis.valid);
   this->info_ = this->original_model_info_;
@@ -450,8 +457,7 @@ HighsKktCheckStatus HighsKktCheck::kktCheck(
                        "   num/max %6d / %8.3g            dual infeasibilities "
                        "(tolerance = %4.0e)\n",
                        int(info.num_dual_infeasibilities),
-                       info.max_dual_infeasibility,
-                       dual_feasibility_tolerance);
+                       info.max_dual_infeasibility, dual_feasibility_tolerance);
       }
     }
     if (info.num_relative_primal_residual_errors > 0) {

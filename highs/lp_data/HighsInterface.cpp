@@ -2207,7 +2207,8 @@ HighsStatus Highs::elasticityFilterReturn(
     this->solution_.value_valid = true;
     getKktFailures(options_, model_, solution_, basis_, info_);
     // Since getKktFailures records the LP objective value in
-    // info_.objective_function_value, if users want the minimum sum of primal infeasibilities, make it available
+    // info_.objective_function_value, if users want the minimum sum of primal
+    // infeasibilities, make it available
     info_.min_sum_primal_infeasibilities = min_sum_primal_infeasibilities;
     info_.valid = true;
   }

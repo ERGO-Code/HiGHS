@@ -45,12 +45,6 @@ enum class HighsKktCheckStatus {
   kPostsolveWarning
 };
 
-const uint8_t kHighsSolutionLo = -1;
-const uint8_t kHighsSolutionNo = 0;
-const uint8_t kHighsSolutionUp = 1;
-
-const bool kKktPrintf = false;  // true;  //
-
 class HighsKktCheck {
  public:
   HighsKktCheck(HighsInfo& info, const HighsOptions& options,

@@ -1176,69 +1176,45 @@ PYBIND11_MODULE(_core, m, py::mod_gil_not_used()) {
   py::class_<HighsInfo>(m, "HighsInfo", py::module_local())
       .def(py::init<>())
       .def_readwrite("valid", &HighsInfo::valid)
-      .def_readwrite("mip_node_count", &HighsInfo::mip_node_count)
-      .def_readwrite("simplex_iteration_count",
-                     &HighsInfo::simplex_iteration_count)
+      .def_readwrite("simplex_iteration_count", &HighsInfo::simplex_iteration_count)
       .def_readwrite("ipm_iteration_count", &HighsInfo::ipm_iteration_count)
-      .def_readwrite("qp_iteration_count", &HighsInfo::qp_iteration_count)
-      .def_readwrite("crossover_iteration_count",
-                     &HighsInfo::crossover_iteration_count)
+      .def_readwrite("crossover_iteration_count", &HighsInfo::crossover_iteration_count)
       .def_readwrite("pdlp_iteration_count", &HighsInfo::pdlp_iteration_count)
-      .def_readwrite("primal_solution_status",
-                     &HighsInfo::primal_solution_status)
+      .def_readwrite("qp_iteration_count", &HighsInfo::qp_iteration_count)
+      .def_readwrite("primal_solution_status", &HighsInfo::primal_solution_status)
       .def_readwrite("dual_solution_status", &HighsInfo::dual_solution_status)
       .def_readwrite("basis_validity", &HighsInfo::basis_validity)
       .def_readwrite("centring_status", &HighsInfo::centring_status)
-      .def_readwrite("objective_function_value",
-                     &HighsInfo::objective_function_value)
+      .def_readwrite("objective_function_value", &HighsInfo::objective_function_value)
+      .def_readwrite("min_sum_primal_infeasibilities", &HighsInfo::min_sum_primal_infeasibilities)
       .def_readwrite("mip_dual_bound", &HighsInfo::mip_dual_bound)
       .def_readwrite("mip_gap", &HighsInfo::mip_gap)
-      .def_readwrite("max_integrality_violation",
-                     &HighsInfo::max_integrality_violation)
-      .def_readwrite("num_primal_infeasibilities",
-                     &HighsInfo::num_primal_infeasibilities)
-      .def_readwrite("max_primal_infeasibility",
-                     &HighsInfo::max_primal_infeasibility)
-      .def_readwrite("sum_primal_infeasibilities",
-                     &HighsInfo::sum_primal_infeasibilities)
-      .def_readwrite("num_dual_infeasibilities",
-                     &HighsInfo::num_dual_infeasibilities)
-      .def_readwrite("max_dual_infeasibility",
-                     &HighsInfo::max_dual_infeasibility)
-      .def_readwrite("sum_dual_infeasibilities",
-                     &HighsInfo::sum_dual_infeasibilities)
-      .def_readwrite("num_relative_primal_infeasibilities",
-                     &HighsInfo::num_relative_primal_infeasibilities)
-      .def_readwrite("max_relative_primal_infeasibility",
-                     &HighsInfo::max_relative_primal_infeasibility)
-      .def_readwrite("num_relative_dual_infeasibilities",
-                     &HighsInfo::num_relative_dual_infeasibilities)
-      .def_readwrite("max_relative_dual_infeasibility",
-                     &HighsInfo::max_relative_dual_infeasibility)
-      .def_readwrite("num_primal_residual_errors",
-                     &HighsInfo::num_primal_residual_errors)
-      .def_readwrite("max_primal_residual_error",
-                     &HighsInfo::max_primal_residual_error)
-      .def_readwrite("num_dual_residual_errors",
-                     &HighsInfo::num_dual_residual_errors)
-      .def_readwrite("max_dual_residual_error",
-                     &HighsInfo::max_dual_residual_error)
-      .def_readwrite("num_relative_primal_residual_errors",
-                     &HighsInfo::num_relative_primal_residual_errors)
-      .def_readwrite("max_relative_primal_residual_error",
-                     &HighsInfo::max_relative_primal_residual_error)
-      .def_readwrite("num_relative_dual_residual_errors",
-                     &HighsInfo::num_relative_dual_residual_errors)
-      .def_readwrite("max_relative_dual_residual_error",
-                     &HighsInfo::max_relative_dual_residual_error)
-      .def_readwrite("num_complementarity_violations",
-                     &HighsInfo::num_complementarity_violations)
-      .def_readwrite("max_complementarity_violation",
-                     &HighsInfo::max_complementarity_violation)
-      .def_readwrite("max_tolerance_relative_violation",
-                     &HighsInfo::max_tolerance_relative_violation)
-      .def_readwrite("primal_dual_objective_error",
-                     &HighsInfo::primal_dual_objective_error)
+      .def_readwrite("max_integrality_violation", &HighsInfo::max_integrality_violation)
+      .def_readwrite("num_primal_infeasibilities", &HighsInfo::num_primal_infeasibilities)
+      .def_readwrite("max_primal_infeasibility", &HighsInfo::max_primal_infeasibility)
+      .def_readwrite("sum_primal_infeasibilities", &HighsInfo::sum_primal_infeasibilities)
+      .def_readwrite("num_dual_infeasibilities", &HighsInfo::num_dual_infeasibilities)
+      .def_readwrite("max_dual_infeasibility", &HighsInfo::max_dual_infeasibility)
+      .def_readwrite("sum_dual_infeasibilities", &HighsInfo::sum_dual_infeasibilities)
+      .def_readwrite("num_semi_infeasibilities", &HighsInfo::num_semi_infeasibilities)
+      .def_readwrite("max_semi_infeasibility", &HighsInfo::max_semi_infeasibility)
+      .def_readwrite("sum_semi_infeasibilities", &HighsInfo::sum_semi_infeasibilities)
+      .def_readwrite("num_relative_primal_infeasibilities", &HighsInfo::num_relative_primal_infeasibilities)
+      .def_readwrite("max_relative_primal_infeasibility", &HighsInfo::max_relative_primal_infeasibility)
+      .def_readwrite("num_relative_dual_infeasibilities", &HighsInfo::num_relative_dual_infeasibilities)
+      .def_readwrite("max_relative_dual_infeasibility", &HighsInfo::max_relative_dual_infeasibility)
+      .def_readwrite("num_primal_residual_errors", &HighsInfo::num_primal_residual_errors)
+      .def_readwrite("max_primal_residual_error", &HighsInfo::max_primal_residual_error)
+      .def_readwrite("num_dual_residual_errors", &HighsInfo::num_dual_residual_errors)
+      .def_readwrite("max_dual_residual_error", &HighsInfo::max_dual_residual_error)
+      .def_readwrite("num_relative_primal_residual_errors", &HighsInfo::num_relative_primal_residual_errors)
+      .def_readwrite("max_relative_primal_residual_error", &HighsInfo::max_relative_primal_residual_error)
+      .def_readwrite("num_relative_dual_residual_errors", &HighsInfo::num_relative_dual_residual_errors)
+      .def_readwrite("max_relative_dual_residual_error", &HighsInfo::max_relative_dual_residual_error)
+      .def_readwrite("num_complementarity_violations", &HighsInfo::num_complementarity_violations)
+      .def_readwrite("max_complementarity_violation", &HighsInfo::max_complementarity_violation)
+      .def_readwrite("max_tolerance_relative_violation", &HighsInfo::max_tolerance_relative_violation)
+      .def_readwrite("primal_dual_objective_error", &HighsInfo::primal_dual_objective_error)
       .def_readwrite("primal_dual_integral", &HighsInfo::primal_dual_integral)
       .def_readwrite("active_cost_norm", &HighsInfo::active_cost_norm)
       .def_readwrite("active_bound_norm", &HighsInfo::active_bound_norm);
