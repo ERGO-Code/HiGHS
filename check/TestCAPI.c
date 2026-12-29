@@ -440,7 +440,7 @@ void test4003() {
   Highs_addCol(highs, 1.0, 0.0, 1.0, 0, NULL, NULL);
   Highs_addRow(highs, 0.0, 1.0, 0, NULL, NULL);
 
-  int long_name_size = 520;
+  const int long_name_size = 520;
   char long_name[long_name_size];
   memset(long_name, 'a', sizeof(long_name) - 1);
   long_name[sizeof(long_name) - 1] = '\0';
