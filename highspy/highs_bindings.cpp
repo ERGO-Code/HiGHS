@@ -1421,6 +1421,7 @@ PYBIND11_MODULE(_core, m, py::mod_gil_not_used()) {
           py::arg("local_upper_penalty") = py::none(),
           py::arg("local_rhs_penalty") = py::none())
       .def("getIis", &highs_getIis)
+      .def("zeroAllClocks", &Highs::zeroAllClocks)
       .def("presolve", &Highs::presolve,
            py::call_guard<py::gil_scoped_release>())
       .def("writeSolution", &highs_writeSolution)
