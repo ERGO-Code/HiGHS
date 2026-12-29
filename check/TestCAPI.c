@@ -441,7 +441,9 @@ void test4003() {
   Highs_addRow(highs, 0.0, 1.0, 0, NULL, NULL);
 
   const int long_name_size = 520;
-  char long_name[long_name_size];
+  // Cannot use long_name_size to dimension long_name
+  char long_name[520];
+  assert(sizeof(long_name) == long_name_size);
   memset(long_name, 'a', sizeof(long_name) - 1);
   long_name[sizeof(long_name) - 1] = '\0';
 
