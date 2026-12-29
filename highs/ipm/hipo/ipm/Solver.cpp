@@ -1820,7 +1820,7 @@ isSuccess Solver::checkTerminationKkt(bool stagnation) {
                            model_status, highs_solution);
 
   HighsKktCheckControl kkt_check_control;
-  kkt_check_control.allow_logging = logger_.debug(2);
+  kkt_check_control.allow_logging = true;//logger_.debug(2);
   // By passing the user's values for the cost and bound norms, a
   // comparison with the "active" values used for the KKT check (with
   // the presolved model) will be made, and the internal values will
