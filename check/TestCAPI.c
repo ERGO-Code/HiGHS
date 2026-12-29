@@ -453,10 +453,12 @@ void test4003() {
   HighsInt pass_status = Highs_passColName(highs, 0, long_name);
   pass_status = Highs_passRowName(highs, 0, long_name);
 
+  // Cannot use long_name_size to dimension buf
   struct {
-    char buf[kHighsMaximumStringLength];
+    char buf[512];
     char canary[16];
   } out;
+  assert(sizeof(out.buf) == kHighsMaximumStringLength);
   memset(out.buf, 0, sizeof(out.buf));
   memset(out.canary, 'X', sizeof(out.canary));
 
