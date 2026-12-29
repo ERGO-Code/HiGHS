@@ -434,6 +434,52 @@ void versionApi() {
   }
 }
 
+void test4003() {
+  void* highs = Highs_create();
+  Highs_setBoolOptionValue(highs, "output_flag", 0);
+  Highs_addCol(highs, 1.0, 0.0, 1.0, 0, NULL, NULL);
+  Highs_addRow(highs, 0.0, 1.0, 0, NULL, NULL);
+
+  int long_name_size = 520;
+  char long_name[long_name_size];
+  memset(long_name, 'a', sizeof(long_name) - 1);
+  long_name[sizeof(long_name) - 1] = '\0';
+
+  // long_name exceeds kHighsMaximumStringLength of 512...
+  assert(long_name_size >= kHighsMaximumStringLength);
+
+  HighsInt pass_status = Highs_passColName(highs, 0, long_name);
+  pass_status = Highs_passRowName(highs, 0, long_name);
+
+  struct {
+    char buf[kHighsMaximumStringLength];
+    char canary[16];
+  } out;
+  memset(out.buf, 0, sizeof(out.buf));
+  memset(out.canary, 'X', sizeof(out.canary));
+
+  // ... so strcpy(name, name_v.c_str()) in
+  // Highs_getHighsLpColOrRowName (used by both Highs_getColName and
+  // Highs_getRowName, as well as Highs_getPresolvedColName and
+  // Highs_getPresolvedRowName) would overflow out.buf, but for fix in
+  // #fix-4003
+  for (int k = 0; k < 2; k++) {
+    HighsInt get_status = k == 0 ? Highs_getColName(highs, 0, out.buf)
+                                 : Highs_getRowName(highs, 0, out.buf);
+
+    assert(get_status == kHighsStatusError);
+
+    if (get_status != kHighsStatusError) {
+      int corrupted = 0;
+      for (size_t i = 0; i < sizeof(out.canary); ++i)
+        if (out.canary[i] != 'X') ++corrupted;
+      assert(!corrupted);
+    }
+  }
+
+  Highs_destroy(highs);
+}
+
 void minimalApiLp() {
   // This illustrates the use of Highs_call, the simple C interface to
   // HiGHS. It's designed to solve the general LP problem
@@ -2772,6 +2818,7 @@ void testThreadScheduler() {
 }
 
 int main() {
+  test4003();
   minimalApiIllegalLp();
   testCallback();
   testCallbackUserSolution();

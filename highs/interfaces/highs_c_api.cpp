@@ -1083,6 +1083,12 @@ static HighsInt Highs_getHighsLpColOrRowName(const void* highs,
   HighsStatus status =
       ((Highs*)highs)->getColOrRowName(lp, is_col, index, name_v);
   if (status == HighsStatus::kError) return kHighsStatusError;
+  if (name_v.size() >= kHighsMaximumStringLength) {
+    highsLogUser(((Highs*)highs)->getOptions().log_options,
+                 HighsLogType::kError, "Highs_get%sName: name %s size >= %d\n",
+                 is_col ? "Col" : "Row", name, int(kHighsMaximumStringLength));
+    return kHighsStatusError;
+  }
   strcpy(name, name_v.c_str());
   return kHighsStatusOk;
 }
