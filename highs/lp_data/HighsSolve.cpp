@@ -1346,6 +1346,13 @@ HighsStatus solveMip(HighsMipSolverObject& solver_object) {
   // Get any KKT failures, noting that getKktFailures sets the primal
   // and dual solution status
   getLpKktFailures(options, lp, solution, basis, info);
+  // getLpKktFailures computes the objective from the solution in quad
+  // precision, and sets info.objective_function_value. Since MIP
+  // solver objectives in the original space are computed using quad
+  // precision, solver.solution_objective_ should be identical (and
+  // has been tested as such for the MIPs in ctest), but use the
+  // latter for transparency
+  info.objective_function_value = solver.solution_objective_;
   // Set the MIP-specific values of info
   info.mip_node_count = solver.node_count_;
   info.mip_dual_bound = solver.dual_bound_;
