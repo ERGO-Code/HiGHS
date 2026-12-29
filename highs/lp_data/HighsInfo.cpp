@@ -481,6 +481,8 @@ HighsStatus writeInfoToFile(FILE* file, const bool valid,
 
 void reportInfo(FILE* file, const std::vector<InfoRecord*>& info_records,
                 const HighsFileType file_type) {
+  if (file_type == HighsFileType::kMd) 
+    fprintf(file, "# HighsInfo\n\nScalar information about a solved model is communicated via an instance of the HighsInfo structure\n\n## valid\n- Indicates whether the values in a HighsInfo instance are valid\n- Type: bool\n\n");
   HighsInt num_info = info_records.size();
   for (HighsInt index = 0; index < num_info; index++) {
     HighsInfoType type = info_records[index]->type;
