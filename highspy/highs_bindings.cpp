@@ -1176,6 +1176,7 @@ PYBIND11_MODULE(_core, m, py::mod_gil_not_used()) {
   py::class_<HighsInfo>(m, "HighsInfo", py::module_local())
       .def(py::init<>())
       .def_readwrite("valid", &HighsInfo::valid)
+      .def_readwrite("mip_node_count", &HighsInfo::mip_node_count)
       .def_readwrite("simplex_iteration_count", &HighsInfo::simplex_iteration_count)
       .def_readwrite("ipm_iteration_count", &HighsInfo::ipm_iteration_count)
       .def_readwrite("crossover_iteration_count", &HighsInfo::crossover_iteration_count)
