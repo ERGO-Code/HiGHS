@@ -223,7 +223,7 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
         HighsKktCheckStatus::kPostsolveFailure) {
       if (allow_logging)
         highsLogUser(options.log_options, HighsLogType::kError, "%s\n",
-                     this->postsolve_statement_);
+                     this->postsolve_statement_.c_str());
       return statusReturn(HighsKktCheckStatus::kPostsolveFailure);
     }
     // If a warning of postsolve error has been issued, then
@@ -231,7 +231,7 @@ HighsKktCheckStatus HighsKktCheck::status(HighsModelStatus& model_status,
     // original_model_kkt_status to be returned
     if (this->postsolve_warning_ && allow_logging)
       highsLogUser(options.log_options, HighsLogType::kWarning, "%s\n",
-                   this->postsolve_statement_);
+                   this->postsolve_statement_.c_str());
   }
   assert(!basis.valid);
   this->info_ = this->original_model_info_;
