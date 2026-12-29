@@ -26,6 +26,18 @@ enum class OptionStatus { kOk = 0, kUnknownOption, kIllegalValue };
 
 const bool kAdvancedInDocumentation = false;
 
+struct HighsKktTolerances {
+  double mip_feasibility;
+  double primal_feasibility;
+  double dual_feasibility;
+  double primal_residual;
+  double dual_residual;
+  double optimality;
+  double ipm_feasibility;
+  double ipm_optimality;
+  double start_crossover;
+};
+
 class OptionRecord {
  public:
   HighsOptionType type;
@@ -1866,6 +1878,7 @@ class HighsOptions : public HighsOptionsStruct {
   bool diagnostics() const {
     return this->highs_debug_level >= kHighsDebugLevelCheap;
   }
+  HighsKktTolerances getKktTolerances(const bool solved_as_mip = false) const;
 };
 
 void warnSolverInvalid(const HighsOptions& options,

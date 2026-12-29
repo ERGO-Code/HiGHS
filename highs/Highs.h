@@ -15,7 +15,10 @@
 
 #include "lp_data/HighsCallback.h"
 #include "lp_data/HighsIis.h"
+#include "lp_data/HighsKktCheck.h"
 #include "lp_data/HighsLpUtils.h"
+#include "lp_data/HighsMipSolverObject.h"
+#include "lp_data/HighsQpSolverObject.h"
 #include "lp_data/HighsRanging.h"
 #include "lp_data/HighsRunData.h"
 #include "lp_data/HighsSolutionDebug.h"
@@ -646,9 +649,9 @@ class Highs {
   /**
    * @brief Solve the feasibility relaxation problem
    */
-  HighsStatus feasibilityRelaxation(const double global_lower_penalty,
-                                    const double global_upper_penalty,
-                                    const double global_rhs_penalty,
+  HighsStatus feasibilityRelaxation(const double global_lower_penalty = 1,
+                                    const double global_upper_penalty = 1,
+                                    const double global_rhs_penalty = 1,
                                     const double* local_lower_penalty = nullptr,
                                     const double* local_upper_penalty = nullptr,
                                     const double* local_rhs_penalty = nullptr);
@@ -680,7 +683,8 @@ class Highs {
   double getObjectiveValue() const { return info_.objective_function_value; }
 
   /**
-   * @brief Try to get the current dual objective function value
+   * @brief Try to get the current dual objective function value -
+   * which is only computed in quad precision
    */
   HighsStatus getDualObjectiveValue(double& dual_objective_value) const;
 
@@ -1494,19 +1498,6 @@ class Highs {
   HighsStatus getColOrRowName(const HighsLp& lp, const bool is_col,
                               const HighsInt index, std::string& name) const;
 
-  /**
-   * @brief Development methods
-   */
-  HighsInt defineClock(const char* name) {
-    return this->timer_.clock_def(name);
-  }
-  void writeAllClocks() { this->timer_.writeAllClocks(); }
-  HighsStatus clearModelNames() {
-    this->model_.lp_.col_names_.clear();
-    this->model_.lp_.row_names_.clear();
-    return HighsStatus::kOk;
-  }
-
   // Start of deprecated methods
 
   std::string compilationDate() const { return "deprecated"; }
@@ -1749,17 +1740,22 @@ class Highs {
   bool lpPrepareReducedLp(OptimizeModelContext& context, HighsLp& lp);
   void lpSetReducedToEmptySolution();
   bool lpSolveReduced(OptimizeModelContext& context,
-                      const HighsPresolveStatus presolve_status, HighsLp& lp);
+                      const HighsPresolveStatus presolve_status, HighsLp& lp,
+                      const HighsLp& original_lp, PresolveComponent& presolve);
   bool lpPostsolve(OptimizeModelContext& context, PresolveComponent& presolve,
                    const HighsPresolveStatus presolve_status, HighsLp& lp);
   bool lpCleanupOriginal(OptimizeModelContext& context, HighsLp& incumbent_lp);
   void lpFinish(OptimizeModelContext& context, const HighsLp& lp);
   HighsStatus lpTimedSolve(OptimizeModelContext& context, HighsLp& lp,
-                           const std::string& description, double& time);
+                           const std::string& description, double& time,
+                           const HighsLp* original_lp = nullptr,
+                           PresolveComponent* presolve = nullptr);
   HighsStatus lpICrash();
   void lpReportTimes(const LpState& lp_state);
 
-  HighsStatus callSolveLp(HighsLp& lp, const std::string& message);
+  HighsStatus callSolveLp(HighsLp& lp, const std::string& message,
+                          const HighsLp* original_lp = nullptr,
+                          PresolveComponent* presolve = nullptr);
   HighsStatus callSolveMip(HighsLp& lp, const std::string& message);
   HighsStatus callSolveQp(HighsModel& model, const std::string& message);
 
@@ -1777,11 +1773,11 @@ class Highs {
   HighsPresolveStatus runPresolve(PresolveComponent& presolve, HighsLp& lp,
                                   const bool force_lp_presolve,
                                   const bool force_presolve = false);
-  HighsPostsolveStatus runPostsolve() {
-    return runPostsolve(presolve_, model_.lp_);
+  HighsPostsolveStatus callRunPostsolve() {
+    return callRunPostsolve(presolve_, model_.lp_);
   }
-  HighsPostsolveStatus runPostsolve(PresolveComponent& presolve,
-                                    const HighsLp& lp);
+  HighsPostsolveStatus callRunPostsolve(PresolveComponent& presolve,
+                                        const HighsLp& lp);
 
   HighsStatus openWriteFile(const std::string& filename,
                             const std::string& method_name, FILE*& file,
@@ -1968,7 +1964,8 @@ class Highs {
   bool aFormatOk(const HighsInt num_nz, const HighsInt format);
   bool qFormatOk(const HighsInt num_nz, const HighsInt format);
   void clearZeroHessian();
-  void callLpKktCheck(const HighsLp& lp, const std::string& message = "");
+  HighsKktCheckStatus lpKktCheck(const HighsLp& lp,
+                                 const std::string& message = "");
   HighsStatus invertRequirementError(const std::string& method_name) const;
 
   HighsStatus handleInfCost();
@@ -2000,6 +1997,27 @@ class Highs {
 
   bool tryPdlpCleanup(HighsInt& pdlp_cleanup_iteration_limit,
                       const HighsInt presolved_lp_pdlp_iteration_count) const;
+
+  HighsLpSolverObject getLpSolverObject(HighsLp& lp, HighsBasis& basis,
+                                        const std::string& message = "",
+                                        HighsKktCheck* kkt_check = nullptr);
+  HighsQpSolverObject getQpSolverObject(HighsModel& model,
+                                        const std::string& message = "",
+                                        HighsKktCheck* kkt_check = nullptr);
+  HighsMipSolverObject getMipSolverObject(HighsLp& lp,
+                                          const std::string& message = "");
+  /**
+   * @brief Development methods
+   */
+  HighsInt defineClock(const char* name) {
+    return this->timer_.clock_def(name);
+  }
+  void writeAllClocks() { this->timer_.writeAllClocks(); }
+  HighsStatus clearModelNames() {
+    this->model_.lp_.col_names_.clear();
+    this->model_.lp_.row_names_.clear();
+    return HighsStatus::kOk;
+  }
 };
 
 // Start of deprecated methods not in the Highs class

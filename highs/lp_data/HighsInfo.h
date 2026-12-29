@@ -105,6 +105,7 @@ struct HighsInfoStruct {
   HighsInt basis_validity;
   HighsInt centring_status;
   double objective_function_value;
+  double min_sum_primal_infeasibilities;
   double mip_dual_bound;
   double mip_gap;
   double max_integrality_violation;
@@ -131,6 +132,7 @@ struct HighsInfoStruct {
   double max_relative_dual_residual_error;
   HighsInt num_complementarity_violations;
   double max_complementarity_violation;
+  double max_tolerance_relative_violation;
   double primal_dual_objective_error;
   double primal_dual_integral;
   double active_cost_norm;
@@ -190,222 +192,264 @@ class HighsInfo : public HighsInfoStruct {
     const bool advanced = false;  // Not used
 
     record_int = new InfoRecordInt("simplex_iteration_count",
-                                   "Iteration count for simplex solver",
+                                   "The number of simplex iterations performed",
                                    advanced, &simplex_iteration_count, 0);
     records.push_back(record_int);
 
-    record_int = new InfoRecordInt("ipm_iteration_count",
-                                   "Iteration count for IPM solver", advanced,
-                                   &ipm_iteration_count, 0);
+    record_int =
+        new InfoRecordInt("ipm_iteration_count",
+                          "The number of interior point iterations performed",
+                          advanced, &ipm_iteration_count, 0);
     records.push_back(record_int);
 
-    record_int = new InfoRecordInt("crossover_iteration_count",
-                                   "Iteration count for crossover", advanced,
-                                   &crossover_iteration_count, 0);
+    record_int =
+        new InfoRecordInt("crossover_iteration_count",
+                          "The number of crossover iterations performed",
+                          advanced, &crossover_iteration_count, 0);
     records.push_back(record_int);
 
     record_int = new InfoRecordInt("pdlp_iteration_count",
-                                   "Iteration count for PDLP solver", advanced,
-                                   &pdlp_iteration_count, 0);
+                                   "The number of PDLP iterations performed",
+                                   advanced, &pdlp_iteration_count, 0);
     records.push_back(record_int);
 
     record_int =
-        new InfoRecordInt("qp_iteration_count", "Iteration count for QP solver",
+        new InfoRecordInt("qp_iteration_count",
+                          "The number of QP active set iterations performed",
                           advanced, &qp_iteration_count, 0);
     records.push_back(record_int);
 
-    record_int = new InfoRecordInt("primal_solution_status",
-                                   "Model primal solution status: 0 => No "
-                                   "solution; 1 => Infeasible point; "
-                                   "2 => Feasible point",
-                                   advanced, &primal_solution_status,
-                                   kSolutionStatusNone);
-    records.push_back(record_int);
-
-    record_int =
-        new InfoRecordInt("dual_solution_status",
-                          "Model dual solution status: 0 => No solution; 1 => "
-                          "Infeasible point; 2 "
-                          "=> Feasible point",
-                          advanced, &dual_solution_status, kSolutionStatusNone);
+    record_int = new InfoRecordInt(
+        "primal_solution_status",
+        "Gives the status of the primal solution: 0 => No "
+        "solution; 1 => Infeasible point; "
+        "2 => Feasible point",
+        advanced, &primal_solution_status, kSolutionStatusNone);
     records.push_back(record_int);
 
     record_int = new InfoRecordInt(
-        "basis_validity", "Model basis validity: 0 => Invalid; 1 => Valid",
+        "dual_solution_status",
+        "Gives the status of the dual solution: 0 => No solution; 1 => "
+        "Infeasible point; 2 "
+        "=> Feasible point",
+        advanced, &dual_solution_status, kSolutionStatusNone);
+    records.push_back(record_int);
+
+    record_int = new InfoRecordInt(
+        "basis_validity",
+        "Gives the status of any basis information: 0 => Invalid; 1 => Valid",
         advanced, &basis_validity, kBasisValidityInvalid);
     records.push_back(record_int);
 
-    record_int = new InfoRecordInt(
-        "centring_status",
-        "IPM centring status: 0 => None; 1 => Failed; 2 => Success", advanced,
-        &centring_status, kCentringStatusNone);
+    record_int =
+        new InfoRecordInt("centring_status",
+                          "Gives the outcome of any centring by the interior "
+                          "point solver: 0 => None; 1 => Failed; 2 => Success",
+                          advanced, &centring_status, kCentringStatusNone);
     records.push_back(record_int);
 
-    record_double = new InfoRecordDouble("objective_function_value",
-                                         "Objective function value", advanced,
-                                         &objective_function_value, 0);
+    record_double = new InfoRecordDouble(
+        "objective_function_value", "The value of the objective function",
+        advanced, &objective_function_value, 0);
     records.push_back(record_double);
 
-    record_int64 =
-        new InfoRecordInt64("mip_node_count", "MIP solver node count", advanced,
-                            &mip_node_count, 0);
+    record_double = new InfoRecordDouble(
+        "min_sum_primal_infeasibilities",
+        "The value of the minimum sum of primal infeasibilities when a "
+        "feasibility relaxation problem has been solved or an irreducible "
+        "infeasibility system (IIS) has been identified",
+        advanced, &min_sum_primal_infeasibilities,
+        kHighsIllegalInfeasibilityMeasure);
+    records.push_back(record_double);
+
+    record_int64 = new InfoRecordInt64(
+        "mip_node_count", "The number of nodes generated by the MIP solver",
+        advanced, &mip_node_count, 0);
     records.push_back(record_int64);
 
+    record_double = new InfoRecordDouble("mip_dual_bound",
+                                         "The dual bound for the MIP solver",
+                                         advanced, &mip_dual_bound, 0);
+    records.push_back(record_double);
+
     record_double =
-        new InfoRecordDouble("mip_dual_bound", "MIP solver dual bound",
-                             advanced, &mip_dual_bound, 0);
+        new InfoRecordDouble("mip_gap",
+                             "The absolute value of the gap between the primal "
+                             "and bounds, relative to the primal bound",
+                             advanced, &mip_gap, 0);
     records.push_back(record_double);
 
-    record_double = new InfoRecordDouble("mip_gap", "MIP solver gap (%)",
-                                         advanced, &mip_gap, 0);
-    records.push_back(record_double);
-
-    record_double = new InfoRecordDouble("max_integrality_violation",
-                                         "Max integrality violation", advanced,
-                                         &max_integrality_violation, 0);
-    records.push_back(record_double);
-
-    record_int = new InfoRecordInt("num_primal_infeasibilities",
-                                   "Number of primal infeasibilities", advanced,
-                                   &num_primal_infeasibilities, -1);
-    records.push_back(record_int);
-
-    record_double = new InfoRecordDouble(
-        "max_primal_infeasibility", "Maximum primal infeasibility", advanced,
-        &max_primal_infeasibility, 0);
-    records.push_back(record_double);
-
-    record_double = new InfoRecordDouble(
-        "sum_primal_infeasibilities", "Sum of primal infeasibilities", advanced,
-        &sum_primal_infeasibilities, 0);
-    records.push_back(record_double);
-
-    record_int = new InfoRecordInt("num_semi_infeasibilities",
-                                   "Number of semi infeasibilities", advanced,
-                                   &num_semi_infeasibilities, -1);
-    records.push_back(record_int);
-
-    record_double = new InfoRecordDouble("max_semi_infeasibility",
-                                         "Maximum semi infeasibility", advanced,
-                                         &max_semi_infeasibility, 0);
-    records.push_back(record_double);
-
-    record_double = new InfoRecordDouble(
-        "sum_semi_infeasibilities", "Sum of semi infeasibilities", advanced,
-        &sum_semi_infeasibilities, 0);
-    records.push_back(record_double);
-
-    record_int = new InfoRecordInt("num_dual_infeasibilities",
-                                   "Number of dual infeasibilities", advanced,
-                                   &num_dual_infeasibilities, -1);
-    records.push_back(record_int);
-
-    record_double = new InfoRecordDouble("max_dual_infeasibility",
-                                         "Maximum dual infeasibility", advanced,
-                                         &max_dual_infeasibility, 0);
-    records.push_back(record_double);
-
-    record_double = new InfoRecordDouble(
-        "sum_dual_infeasibilities", "Sum of dual infeasibilities", advanced,
-        &sum_dual_infeasibilities, 0);
+    record_double =
+        new InfoRecordDouble("max_integrality_violation",
+                             "The maximum deviation from an integer value over "
+                             "all the discrete variables",
+                             advanced, &max_integrality_violation, 0);
     records.push_back(record_double);
 
     record_int =
-        new InfoRecordInt("num_relative_primal_infeasibilities",
-                          "Number of relative primal infeasibilities", advanced,
-                          &num_relative_primal_infeasibilities, -1);
+        new InfoRecordInt("num_primal_infeasibilities",
+                          "The number of variables and constraints violating a "
+                          "bound by more than the primal feasibility tolerance",
+                          advanced, &num_primal_infeasibilities, -1);
     records.push_back(record_int);
 
-    record_double =
-        new InfoRecordDouble("max_relative_primal_infeasibility",
-                             "Maximum relative primal infeasibility", advanced,
-                             &max_relative_primal_infeasibility, 0);
+    record_double = new InfoRecordDouble(
+        "max_primal_infeasibility",
+        "The maximum violation of a bound on a variable or constraint",
+        advanced, &max_primal_infeasibility, 0);
     records.push_back(record_double);
 
-    record_int =
-        new InfoRecordInt("num_relative_dual_infeasibilities",
-                          "Number of relative dual infeasibilities", advanced,
-                          &num_relative_dual_infeasibilities, -1);
+    record_double = new InfoRecordDouble(
+        "sum_primal_infeasibilities",
+        "The sum of violations of bounds by variables and constraints",
+        advanced, &sum_primal_infeasibilities, 0);
+    records.push_back(record_double);
+
+    record_int = new InfoRecordInt(
+        "num_semi_infeasibilities",
+        "The sum of semi-variables that have infeasible values", advanced,
+        &num_semi_infeasibilities, -1);
     records.push_back(record_int);
 
-    record_double =
-        new InfoRecordDouble("max_relative_dual_infeasibility",
-                             "Maximum relative dual infeasibility", advanced,
-                             &max_relative_dual_infeasibility, 0);
+    record_double = new InfoRecordDouble(
+        "max_semi_infeasibility", "The maximum infeasibility of semi-variables",
+        advanced, &max_semi_infeasibility, 0);
+    records.push_back(record_double);
+
+    record_double = new InfoRecordDouble(
+        "sum_semi_infeasibilities", "The sum of semi-variable infeasibilities",
+        advanced, &sum_semi_infeasibilities, 0);
+    records.push_back(record_double);
+
+    record_int = new InfoRecordInt(
+        "num_dual_infeasibilities",
+        "The number of variables and constraints violating dual feasibility by "
+        "more than the dual feasibility tolerance",
+        advanced, &num_dual_infeasibilities, -1);
+    records.push_back(record_int);
+
+    record_double = new InfoRecordDouble(
+        "max_dual_infeasibility", "The maximum violation of dual feasibility",
+        advanced, &max_dual_infeasibility, 0);
+    records.push_back(record_double);
+
+    record_double = new InfoRecordDouble(
+        "sum_dual_infeasibilities", "The sum of violations of dual feasibility",
+        advanced, &sum_dual_infeasibilities, 0);
+    records.push_back(record_double);
+
+    record_int = new InfoRecordInt(
+        "num_relative_primal_infeasibilities",
+        "The number of variables and constraints violating a bound by "
+        "relatively more than the primal feasibility tolerance",
+        advanced, &num_relative_primal_infeasibilities, -1);
+    records.push_back(record_int);
+
+    record_double = new InfoRecordDouble(
+        "max_relative_primal_infeasibility",
+        "The maximum relative violation of a bound on a variable or constraint",
+        advanced, &max_relative_primal_infeasibility, 0);
+    records.push_back(record_double);
+
+    record_int = new InfoRecordInt(
+        "num_relative_dual_infeasibilities",
+        "The number of variables and constraints violating dual feasibility by "
+        "relatively more than the dual feasibility tolerance",
+        advanced, &num_relative_dual_infeasibilities, -1);
+    records.push_back(record_int);
+
+    record_double = new InfoRecordDouble(
+        "max_relative_dual_infeasibility",
+        "The maximum relative violation of dual feasibility", advanced,
+        &max_relative_dual_infeasibility, 0);
     records.push_back(record_double);
 
     record_int = new InfoRecordInt("num_primal_residual_errors",
-                                   "Number of primal residual errors", advanced,
-                                   &num_primal_residual_errors, -1);
+                                   "The number of primal equations violated by "
+                                   "more than the primal residual tolerance",
+                                   advanced, &num_primal_residual_errors, -1);
     records.push_back(record_int);
 
-    record_double = new InfoRecordDouble(
-        "max_primal_residual_error", "Maximum primal residual error", advanced,
-        &max_primal_residual_error, 0);
+    record_double =
+        new InfoRecordDouble("max_primal_residual_error",
+                             "The maximum violation of primal equations",
+                             advanced, &max_primal_residual_error, 0);
     records.push_back(record_double);
 
     record_int = new InfoRecordInt("num_dual_residual_errors",
-                                   "Number of dual residual errors", advanced,
-                                   &num_dual_residual_errors, -1);
+                                   "The number of dual equations violated by "
+                                   "more than the dual residual tolerance",
+                                   advanced, &num_dual_residual_errors, -1);
     records.push_back(record_int);
 
-    record_double = new InfoRecordDouble("max_dual_residual_error",
-                                         "Maximum dual residual error",
-                                         advanced, &max_dual_residual_error, 0);
+    record_double = new InfoRecordDouble(
+        "max_dual_residual_error", "The maximum violation of dual equations",
+        advanced, &max_dual_residual_error, 0);
     records.push_back(record_double);
 
     record_int =
         new InfoRecordInt("num_relative_primal_residual_errors",
-                          "Number of relative primal residual errors", advanced,
-                          &num_relative_primal_residual_errors, -1);
+                          "The number of primal equations violated by "
+                          "relatively more than the primal residual tolerance",
+                          advanced, &num_relative_primal_residual_errors, -1);
     records.push_back(record_int);
 
-    record_double =
-        new InfoRecordDouble("max_relative_primal_residual_error",
-                             "Maximum relative primal residual error", advanced,
-                             &max_relative_primal_residual_error, 0);
+    record_double = new InfoRecordDouble(
+        "max_relative_primal_residual_error",
+        "The maximum relative violation of primal equations", advanced,
+        &max_relative_primal_residual_error, 0);
     records.push_back(record_double);
 
     record_int =
         new InfoRecordInt("num_relative_dual_residual_errors",
-                          "Number of relative dual residual errors", advanced,
-                          &num_relative_dual_residual_errors, -1);
+                          "The number of dual equations violated by relatively "
+                          "more than the dual residual tolerance",
+                          advanced, &num_relative_dual_residual_errors, -1);
     records.push_back(record_int);
 
     record_double =
         new InfoRecordDouble("max_relative_dual_residual_error",
-                             "Maximum relative dual residual error", advanced,
-                             &max_relative_dual_residual_error, 0);
+                             "The maximum relative violation of dual equations",
+                             advanced, &max_relative_dual_residual_error, 0);
     records.push_back(record_double);
 
-    record_int =
-        new InfoRecordInt("num_complementarity_violations",
-                          "Number of complementarity violations", advanced,
-                          &num_complementarity_violations, -1);
+    record_int = new InfoRecordInt(
+        "num_complementarity_violations",
+        "The number of violations of primal-dual complementarity", advanced,
+        &num_complementarity_violations, -1);
     records.push_back(record_int);
 
     record_double = new InfoRecordDouble(
-        "max_complementarity_violation", "Max complementarity violation",
-        advanced, &max_complementarity_violation, 0);
+        "max_complementarity_violation",
+        "The maximum primal-dual complementarity violation", advanced,
+        &max_complementarity_violation, 0);
     records.push_back(record_double);
 
     record_double = new InfoRecordDouble(
-        "primal_dual_objective_error", "Primal-dual objective error", advanced,
-        &primal_dual_objective_error, 0);
+        "max_tolerance_relative_violation",
+        "The maximum relative violation of absolute primal and dual tolerances",
+        advanced, &max_tolerance_relative_violation, 0);
     records.push_back(record_double);
 
-    record_double =
-        new InfoRecordDouble("primal_dual_integral", "Primal-dual integral",
-                             advanced, &primal_dual_integral, 0);
+    record_double = new InfoRecordDouble(
+        "primal_dual_objective_error",
+        "The relative difference between the primal and dual objective values",
+        advanced, &primal_dual_objective_error, 0);
     records.push_back(record_double);
 
-    record_double = new InfoRecordDouble("active_cost_norm", "Active cost norm",
+    record_double = new InfoRecordDouble("primal_dual_integral",
+                                         "The primal-dual integral for MIPs",
+                                         advanced, &primal_dual_integral, 0);
+    records.push_back(record_double);
+
+    record_double = new InfoRecordDouble("active_cost_norm",
+                                         "The norm of (near) active costs",
                                          advanced, &active_cost_norm, 0);
     records.push_back(record_double);
 
-    record_double =
-        new InfoRecordDouble("active_bound_norm", "Active bound norm", advanced,
-                             &active_bound_norm, 0);
+    record_double = new InfoRecordDouble("active_bound_norm",
+                                         "The norm of (near) active bounds",
+                                         advanced, &active_bound_norm, 0);
     records.push_back(record_double);
   }
 

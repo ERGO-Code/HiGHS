@@ -134,4 +134,7 @@ std::string findModelObjectiveName(const HighsLp* lp,
 
 // bool repeatedNames(const std::vector<std::string> name);
 
+HighsCDouble computeObjectiveValueQuad(const HighsLp& lp,
+                                       const HighsCDouble* hessian_gradient,
+                                       const std::vector<double>& solution);
 #endif

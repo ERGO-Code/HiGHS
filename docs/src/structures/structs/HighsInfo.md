@@ -23,7 +23,7 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: integer
 
 ## qp\_iteration\_count
-- The number of QP iterations performed
+- The number of QP active set iterations performed
 - Type: integer
 
 ## primal\_solution\_status
@@ -43,7 +43,11 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: integer
 
 ## objective\_function\_value
-- The optimal value of the objective function
+- The value of the objective function
+- Type: double
+
+## min\_sum\_primal\_infeasibilities
+- The value of the minimum sum of primal infeasibilities when a feasibility relaxation problem has been solved or an irreducible infeasibility system (IIS) has been identified
 - Type: double
 
 ## mip\_node\_count
@@ -55,7 +59,7 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: double
 
 ## mip\_gap
-- The absolute value of the gap between the primal and bounds, relative to the primal bound.
+- The absolute value of the gap between the primal and bounds, relative to the primal bound
 - Type: double
 
 ## max\_integrality\_violation
@@ -63,19 +67,31 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: double
 
 ## [num\_primal\_infeasibilities](@id info-num-primal-infeasibilities)
-- The number of variables violating a bound by more than the [primal feasibility tolerance](@ref option-primal-feasibility-tolerance).
+- The number of variables and constraints violating a bound by more than the [primal feasibility tolerance](@ref option-primal-feasibility-tolerance)
 - Type: integer
 
 ## max\_primal\_infeasibility
-- The maximum violation of a bound on a variable
+- The maximum violation of a bound on a variable or constraint
 - Type: double
 
 ## sum\_primal\_infeasibilities
-- The sum of violations of bounds by variables
+- The sum of violations of bounds by variables and constraints
+- Type: double
+
+## num\_semi\_infeasibilities
+- The sum of semi-variables that have infeasible values
+- Type: integer
+
+## max\_semi\_infeasibility
+- The maximum infeasibility of semi-variables
+- Type: double
+
+## sum\_semi\_infeasibilities
+- The sum of semi-variable infeasibilities
 - Type: double
 
 ## num\_dual\_infeasibilities
-- The number of variables violating dual feasibility by more than the [dual feasibility tolerance](@ref option-dual-feasibility-tolerance).
+- The number of variables and constraints violating dual feasibility by more than the [dual feasibility tolerance](@ref option-dual-feasibility-tolerance)
 - Type: integer
 
 ## max\_dual\_infeasibility
@@ -87,15 +103,15 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: double
 
 ## num\_relative\_primal\_infeasibilities
-- The number of variables violating a bound by relatively more than the [primal feasibility tolerance](@ref option-primal-feasibility-tolerance).
+- The number of variables and constraints violating a bound by relatively more than the [primal feasibility tolerance](@ref option-primal-feasibility-tolerance)
 - Type: integer
 
 ## max\_relative\_primal\_infeasibility
-- The maximum relative violation of a bound on a variable
+- The maximum relative violation of a bound on a variable or constraint
 - Type: double
 
 ## num\_relative\_dual\_infeasibilities
-- The number of variables violating dual feasibility by relatively more than the [dual feasibility tolerance](@ref option-dual-feasibility-tolerance).
+- The number of variables and constraints violating dual feasibility by relatively more than the [dual feasibility tolerance](@ref option-dual-feasibility-tolerance)
 - Type: integer
 
 ## max\_relative\_dual\_infeasibility
@@ -103,7 +119,7 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: double
 
 ## num\_primal\_residual\_errors
-- The number of primal equations violated by more than the [primal residual tolerance](@ref option-primal-residual-tolerance).
+- The number of primal equations violated by more than the [primal residual tolerance](@ref option-primal-residual-tolerance)
 - Type: integer
 
 ## max\_primal\_residual\_error
@@ -111,7 +127,7 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: double
 
 ## num\_dual\_residual\_errors
-- The number of dual equations violated by more than the [dual residual tolerance](@ref option-dual-residual-tolerance).
+- The number of dual equations violated by more than the [dual residual tolerance](@ref option-dual-residual-tolerance)
 - Type: integer
 
 ## max\_dual\_residual\_error
@@ -119,7 +135,7 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: double
 
 ## num\_relative\_primal\_residual\_errors
-- The number of primal equations violated by relatively more than the [primal residual tolerance](@ref option-primal-residual-tolerance).
+- The number of primal equations violated by relatively more than the [primal residual tolerance](@ref option-primal-residual-tolerance)
 - Type: integer
 
 ## max\_relative\_primal\_residual\_error
@@ -127,7 +143,7 @@ Scalar information about a solved model is communicated via an instance of the H
 - Type: double
 
 ## num\_relative\_dual\_residual\_errors
-- The number of dual equations violated by relatively more than the [dual residual tolerance](@ref option-dual-residual-tolerance).
+- The number of dual equations violated by relatively more than the [dual residual tolerance](@ref option-dual-residual-tolerance)
 - Type: integer
 
 ## max\_relative\_dual\_residual\_error
@@ -142,11 +158,23 @@ Scalar information about a solved model is communicated via an instance of the H
 - The maximum primal-dual complementarity violation
 - Type: double
 
+## max\_tolerance\_relative\_violation
+- The maximum relative violation of absolute primal and dual tolerances
+- Type: double
+
 ## primal\_dual\_objective\_error
 - The relative difference between the primal and dual objective values
 - Type: double
 
 ## primal\_dual\_integral
 - The primal-dual integral for MIPs
+- Type: double
+
+## active\_cost\_norm
+- The norm of (near) active costs
+- Type: double
+
+## active\_bound\_norm
+- The norm of (near) active bounds
 - Type: double
 

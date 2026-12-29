@@ -24,6 +24,7 @@
 #include "lp_data/HStruct.h"
 #include "lp_data/HighsCallback.h"
 #include "lp_data/HighsInfo.h"
+#include "lp_data/HighsKktCheck.h"
 #include "lp_data/HighsLp.h"
 #include "util/HighsSparseMatrix.h"
 #include "util/HighsTimer.h"
@@ -98,11 +99,12 @@ class Solver {
   Int load(const HighsLp& lp, const HighsHessian& Q);
 
   // ===================================================================================
-  // Specify options, callback and timer.
+  // Specify options, callback, timer and KKT check
   // ===================================================================================
   void setOptions(const HighsOptions& highs_options);
   void setCallback(HighsCallback& callback);
   void setTimer(const HighsTimer& timer);
+  void setKktCheck(HighsKktCheck* kkt_check);
 
   // ===================================================================================
   // Solve the LP or QP

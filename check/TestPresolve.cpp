@@ -1329,7 +1329,7 @@ TEST_CASE("presolve-light-no-crossover", "[highs_test_presolve]") {
   Highs h;
   h.setOptionValue("output_flag", dev_run);
   std::string source = "instances";  //"miplib2017";
-  std::string model = "adlittle";    //"germanrr";  //"neos-2746589-doon";//
+  std::string model = "afiro";       //"germanrr";  //"neos-2746589-doon";//
   std::string type = "mps";
   std::string filename =
       (source == "instances" ? std::string(HIGHS_DIR) + "/check/instances/"

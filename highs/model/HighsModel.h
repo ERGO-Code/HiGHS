@@ -41,9 +41,10 @@ class HighsModel {
 
   HighsStatus assess(const HighsOptions& options);
   void clear();
-  double objectiveValue(const std::vector<double>& solution) const;
-  void objectiveGradient(const std::vector<double>& solution,
-                         std::vector<double>& gradient) const;
+  double objectiveValue(const std::vector<double>& col_value) const;
+  HighsCDouble objectiveValueQuad(const std::vector<double>& col_value) const;
+  void hessianProductQuad(const std::vector<double>& col_value,
+                          std::vector<HighsCDouble>& hessian_gradient) const;
   void flipObjectiveAndSense();
 };
 

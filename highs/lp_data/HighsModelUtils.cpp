@@ -180,17 +180,15 @@ void writeModelBoundSolution(
 void writeModelObjective(FILE* file, const HighsLogOptions& log_options,
                          const HighsModel& model,
                          const std::vector<double>& primal_solution) {
-  HighsCDouble objective_value =
-      model.lp_.objectiveCDoubleValue(primal_solution);
-  objective_value += model.hessian_.objectiveCDoubleValue(primal_solution);
-  writeObjectiveValue(file, log_options, (double)objective_value);
+  HighsCDouble objective_value = model.objectiveValueQuad(primal_solution);
+  writeObjectiveValue(file, log_options, double(objective_value));
 }
 
 void writeLpObjective(FILE* file, const HighsLogOptions& log_options,
                       const HighsLp& lp,
                       const std::vector<double>& primal_solution) {
-  HighsCDouble objective_value = lp.objectiveCDoubleValue(primal_solution);
-  writeObjectiveValue(file, log_options, (double)objective_value);
+  HighsCDouble objective_value = lp.objectiveValueQuad(primal_solution);
+  writeObjectiveValue(file, log_options, double(objective_value));
 }
 
 void writeObjectiveValue(FILE* file, const HighsLogOptions& log_options,
@@ -1716,3 +1714,17 @@ bool repeatedNames(const std::vector<std::string> name) {
   return false;
 }
 */
+
+HighsCDouble computeObjectiveValueQuad(const HighsLp& lp,
+                                       const HighsCDouble* hessian_gradient,
+                                       const std::vector<double>& solution) {
+  assert(static_cast<size_t>(lp.num_col_) == solution.size());
+  HighsCDouble objective_value = 0;
+  if (hessian_gradient)
+    for (HighsInt iCol = 0; iCol < lp.num_col_; iCol++)
+      objective_value +=
+          hessian_gradient[iCol] * static_cast<HighsCDouble>(solution[iCol]);
+  objective_value *= 0.5;
+  objective_value += lp.objectiveValueQuad(solution);
+  return objective_value;
+}

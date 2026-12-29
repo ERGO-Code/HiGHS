@@ -12,6 +12,7 @@
 #define LP_DATA_HIGHS_QP_SOLVER_OBJECT_H_
 
 #include "lp_data/HighsInfo.h"
+#include "lp_data/HighsKktCheck.h"
 #include "lp_data/HighsOptions.h"
 #include "model/HighsModel.h"
 
@@ -38,6 +39,8 @@ class HighsQpSolverObject {
   HighsTimer& timer_;
   HighsProfiling* profiling_ = nullptr;
   HighsModelStatus model_status_ = HighsModelStatus::kNotset;
+  std::string message_ = "";
+  HighsKktCheck* kkt_check_ = nullptr;
   void setProfiling(HighsProfiling* profiling) {
     assert(profiling);
     profiling_ = profiling;
