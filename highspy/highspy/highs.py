@@ -1800,8 +1800,9 @@ class HighsCallback:
         """
         e = HighsCallbackEvent(callback_type, message, data_out, data_in, None)
 
-        for fn in self.callbacks:
-            e.user_data = self.user_callback_data.get(fn)
+        # Subscription changes take effect on the next event.
+        for fn, user_data in list(self.user_callback_data.items()):
+            e.user_data = user_data
             fn(e)
 
 
@@ -1971,7 +1972,7 @@ class highs_var:
 
     def __eq__(self, other: Any) -> bool | highs_linear_expression:  # type: ignore[override]  # noqa: PYI032
         if other is None:
-            return True
+            return False
         elif isinstance(other, highs_linear_expression):
             return other.__eq__(self)
         else:
@@ -2205,6 +2206,9 @@ class highs_linear_expression:
     def __eq__(self, other: Sequence[float | int]) -> highs_linear_expression: ...  # type: ignore[override]
 
     def __eq__(self, other: Any) -> bool | highs_linear_expression:  # type: ignore[override]  # noqa: PYI032
+        if other is None:
+            return False
+
         if self.bounds is not None:
             raise HighsError("Bounds have already been set.")
 
@@ -2468,7 +2472,7 @@ class highs_linear_expression:
 
         # get unique groups
         index = np.ones(len(groups), dtype=bool)
-        index[:-1] = groups[1:] != groups[:-1]
+        index[1:] = groups[1:] != groups[:-1]
 
         if index.all():
             values = np.asarray(self.vals, dtype=np.float64)
@@ -2476,13 +2480,8 @@ class highs_linear_expression:
             return groups, values
         else:
             values = np.asarray(self.vals, dtype=np.float64)
-            values = np.cumsum(values[order])
-            values = values[index]
-            groups = groups[index]
-
-            # calculate the correct sum (diff of cumsum)
-            values[1:] = values[1:] - values[:-1]
-            return groups, values
+            # Sum each variable independently so large coefficients cannot mask small ones.
+            return groups[index], np.add.reduceat(values[order], np.flatnonzero(index))
 
     def reduced_elements(self):
         """
@@ -2623,7 +2622,7 @@ class highs_linear_expression:
             scale = self.constant
 
             if isinstance(other, highs_linear_expression):
-                self.idxs = other.idxs
+                self.idxs = list(other.idxs)
                 self.vals = [scale * v for v in other.vals]
 
                 if other.constant is not None:

@@ -1386,6 +1386,21 @@ class TestHighsPy(unittest.TestCase):
                 h.startSolve()
                 h.joinSolve(None, 5)
 
+    def test_callback_unsubscribes_itself(self):
+        h = highspy.Highs()
+        event = h.cbLogging
+        calls = []
+
+        def first(e):
+            calls.append(e.user_data)
+            event.unsubscribe(first)
+
+        event.subscribe(first, "first")
+        event.subscribe(lambda e: calls.append(e.user_data), "second")
+        for _ in range(2):
+            event.fire(event.callback_type, "", None, None)
+        self.assertEqual(calls, ["first", "second", "second"])
+
     def test_callbacks(self):
         N = 8
         h = highspy.Highs()
@@ -1703,7 +1718,7 @@ class TestHighsPy(unittest.TestCase):
         """highs_var == and != methods"""
         h = highspy.Highs()
         x = h.addVariable()
-        self.assertTrue(x.__eq__(None))
+        self.assertFalse(x.__eq__(None))
         self.assertTrue(x.__ne__(None))
         self.assertRaises(HighsError, lambda: x.__ne__(5))
 
@@ -1926,6 +1941,20 @@ class TestHighsLinearExpressionPy(unittest.TestCase):
         self.assertRaises(HighsError, lambda: x + 4 >= self.h)  # type: ignore[operator]
         self.assertRaises(HighsError, lambda: x + 4 >= (y <= 2))
 
+    def test_chain_equivalent_coefficients(self):
+        x, y, z = self.x[:3]
+        chain = 2 * x + 0.1 * y <= z <= x + x + 0.1 * y + 5
+        self.assertEqualExpr(chain, [x, y, z], [2, 0.1, -1], bounds=(-5, 0))
+
+    def test_independent_coefficient_sums(self):
+        x, y = self.x[:2]
+        self.h.addConstr(x == 0)
+        self.h.addConstr(y <= 10)
+        self.h.addConstr(5e13 * x + 5e13 * x + 0.001 * y <= 0.001)
+        self.h.maximize(y)
+        self.assertEqual(self.h.getModelStatus(), highspy.HighsModelStatus.kOptimal)
+        self.assertAlmostEqual(self.h.val(y), 1)
+
     def test_chain_mismatch_error_message(self):
         # issue #3602: the error explains the rule, shows both sides as compared, and how to fix it
         x, y, z = self.x[:3]
@@ -1935,7 +1964,7 @@ class TestHighsLinearExpressionPy(unittest.TestCase):
                 make_chain()
             return str(ctx.exception)
 
-        msg = message(lambda: 2 * x + 0.1 * y <= z <= x + x + 0.1 * y + 5)
+        msg = message(lambda: 2 * x + 0.3 * y <= z <= 2 * x + 0.1 * y + 0.2 * y + 5)
         self.assertTrue(msg.startswith("Mismatched variables in chain comparison"))
         self.assertIn("compared in floating point", msg)
         self.assertIn("Move the variables into the middle term", msg)
@@ -2624,9 +2653,18 @@ class TestHighsLinearExpressionPy(unittest.TestCase):
     def test_expr(self):
         x = self.x[0]
         expr = x + 1
+        self.assertFalse(expr.__eq__(None))
         self.assertTrue(expr.__ne__(None))
         self.assertRaises(HighsError, lambda: expr.__ne__(5))
         self.assertRaises(TypeError, lambda: int(expr))
+
+    def test_constant_product_preserves_operand(self):
+        x, y = self.x[:2]
+        original = x + y
+        product = self.h.expr(2) * original
+        product += y
+        self.assertEqualExpr(original, [x, y], [1, 1])
+        self.assertEqualExpr(product, [x, y, y], [2, 2, 1])
 
     def test_constant_expr_mul_var(self):
         """expr * constant"""
