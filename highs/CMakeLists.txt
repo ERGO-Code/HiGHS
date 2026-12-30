@@ -57,7 +57,7 @@ if(NOT FAST_BUILD)
   )
 
   if(ZLIB AND ZLIB_FOUND)
-    target_link_libraries(libhighs ZLIB::ZLIB)
+    target_link_libraries(libhighs PUBLIC ZLIB::ZLIB)
     set(CONF_DEPENDENCIES "include(CMakeFindDependencyMacro)\nfind_dependency(ZLIB)")
   endif()
 
@@ -470,6 +470,27 @@ else()
 
 endif()
 
+if(MSVC AND BUILD_SHARED_LIBS)
+  # Keep the UCRT's inline stdio definitions out of the object files scanned
+  # by WINDOWS_EXPORT_ALL_SYMBOLS. Resolve them when linking the DLL instead.
+  if(FAST_BUILD)
+    set(highs_target highs)
+  else()
+    set(highs_target libhighs)
+  endif()
+  target_compile_definitions(${highs_target} PRIVATE _NO_CRT_STDIO_INLINE)
+  target_link_libraries(${highs_target} PRIVATE legacy_stdio_definitions)
+
+  if(BUILD_TESTING AND NOT HIPO_PYTHON)
+    add_executable(test_stdio_exports ../check/TestStdioExports.c)
+    # Keep the HiGHS import library first to reproduce the link order in #4051.
+    target_link_libraries(test_stdio_exports PRIVATE
+      ${highs_target} legacy_stdio_definitions)
+    add_test(NAME stdio-exports
+      COMMAND test_stdio_exports $<TARGET_FILE_NAME:${highs_target}>)
+  endif()
+endif()
+
 if(FORTRAN_FOUND)
   set(fortransources interfaces/highs_fortran_api.f90)
   set(CMAKE_Fortran_MODULE_DIRECTORY ${HIGHS_BINARY_DIR}/modules)
@@ -527,7 +548,7 @@ if(Threads_FOUND)
     if(FAST_BUILD)
       target_link_libraries(highs PRIVATE atomic)
     else()
-      target_link_libraries(libhighs atomic)
+      target_link_libraries(libhighs PUBLIC atomic)
     endif()
   endif()
 endif()
@@ -540,5 +561,5 @@ if(FAST_BUILD)
   target_link_libraries(highs PRIVATE Threads::Threads)
   target_link_libraries(highs PRIVATE ${CMAKE_DL_LIBS})
 else()
-  target_link_libraries(libhighs Threads::Threads)
+  target_link_libraries(libhighs PUBLIC Threads::Threads)
 endif()
