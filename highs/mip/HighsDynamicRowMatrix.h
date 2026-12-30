@@ -24,20 +24,23 @@ class HighsDynamicRowMatrix {
   /// values for each nonzero in AR
   std::vector<double> ARvalue_;
 
-  std::vector<HighsInt> ARrowindex_;
-  std::vector<HighsInt> AnextPos_;
-  std::vector<HighsInt> AprevPos_;
-  std::vector<HighsInt> AnextNeg_;
-  std::vector<HighsInt> AprevNeg_;
+  // Only propagated rows need column links.
+  struct ColumnLink {
+    HighsInt row;
+    HighsInt pos;
+    HighsInt prev;
+    HighsInt next;
+    HighsInt nextInRow;
+  };
+  std::vector<ColumnLink> links_;
+  HighsInt firstFreeLink_ = -1;
+  static constexpr HighsInt kUnlinked = -2;
+  std::vector<HighsInt> firstRowLink_;  // -1 for a linked empty row
 
   /// vector of pointers to the head/tail of the nonzero block list for each
   /// column
   std::vector<HighsInt> AheadPos_;
   std::vector<HighsInt> AheadNeg_;
-
-  std::vector<HighsBool> colsLinked;
-
-  /// vector of column sizes
 
   /// keep an ordered set of free spaces in the row arrays so that they can be
   /// reused efficiently
@@ -46,10 +49,21 @@ class HighsDynamicRowMatrix {
   /// vector of deleted rows so that their indices can be reused
   std::vector<HighsInt> deletedrows_;
 
+  template <typename Func>
+  void forEachColumnEntry(HighsInt slot, Func&& f) const {
+    while (slot != -1) {
+      const ColumnLink& link = links_[slot];
+      if (!f(link.row, ARvalue_[link.pos])) break;
+      slot = link.next;
+    }
+  }
+
  public:
   HighsDynamicRowMatrix(HighsInt ncols);
 
-  bool columnsLinked(HighsInt rowindex) const { return colsLinked[rowindex]; }
+  bool columnsLinked(HighsInt rowindex) const {
+    return firstRowLink_[rowindex] != kUnlinked;
+  }
 
   void unlinkColumns(HighsInt rowindex);
 
@@ -68,22 +82,12 @@ class HighsDynamicRowMatrix {
   /// the nonzero value of the column in that row as the second argument.
   template <typename Func>
   void forEachPositiveColumnEntry(HighsInt col, Func&& f) const {
-    HighsInt iter = AheadPos_[col];
-
-    while (iter != -1) {
-      if (!f(ARrowindex_[iter], ARvalue_[iter])) break;
-      iter = AnextPos_[iter];
-    }
+    forEachColumnEntry(AheadPos_[col], f);
   }
 
   template <typename Func>
   void forEachNegativeColumnEntry(HighsInt col, Func&& f) const {
-    HighsInt iter = AheadNeg_[col];
-
-    while (iter != -1) {
-      if (!f(ARrowindex_[iter], ARvalue_[iter])) break;
-      iter = AnextNeg_[iter];
-    }
+    forEachColumnEntry(AheadNeg_[col], f);
   }
 
   HighsInt getNumRows() const { return ARrange_.size(); }
