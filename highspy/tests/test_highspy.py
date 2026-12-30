@@ -985,6 +985,20 @@ class TestHighsPy(unittest.TestCase):
         self.assertEqual(len(added_constraints), 1)
         self.assertEqual(h.numConstrs, 1)
 
+    def test_add_constr_rolls_back_on_warning(self):
+        h = highspy.Highs()
+        h.silent()
+        x, y = h.addVariables(2, ub=10)
+        h.addConstr(x <= 7)
+
+        with self.assertRaises(HighsStatusError) as ctx:
+            h.addConstr(x + 1e-12 * y <= 1)
+
+        self.assertEqual(ctx.exception.status, highspy.HighsStatus.kWarning)
+        self.assertEqual(h.numConstrs, 1)
+        h.maximize(x)
+        self.assertAlmostEqual(h.val(x), 7)
+
     def test_add_multiple_constraints(self):
         # test manual constraints
         h = highspy.Highs()

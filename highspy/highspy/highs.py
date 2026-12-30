@@ -1230,7 +1230,14 @@ class Highs(_Highs):
         Returns:
             A highs_cons object representing the added constraint.
         """
-        con = self.__addRow(expr, self.numConstrs)
+        initial_rows = self.numConstrs
+        try:
+            con = self.__addRow(expr, initial_rows)
+        except HighsStatusError:
+            # addRow can append a row even when it returns kWarning.
+            if self.numConstrs > initial_rows:
+                self.removeConstr(initial_rows)
+            raise
 
         if name is not None:
             super().passRowName(con.index, name)
