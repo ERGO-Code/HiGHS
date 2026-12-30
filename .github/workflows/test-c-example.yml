@@ -62,6 +62,7 @@ jobs:
             -DCMAKE_INSTALL_PREFIX=../installs/highs \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_SHARED_LIBS=ON \
+            -DBUILD_SHARED_EXTRAS_LIB=OFF \
             -DFAST_BUILD=OFF \
             $GITHUB_WORKSPACE
           cmake --build . --config Release --parallel
