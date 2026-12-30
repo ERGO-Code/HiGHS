@@ -18,7 +18,14 @@
 #include "util/HighsHash.h"
 #include "util/HighsRandom.h"
 
-const HighsInt kCheckSolveCallCount = 26/*59*/;
+const HighsInt kCheckSolveCallCount = -26;
+
+struct SimplexDevLogging {
+  bool output_flag = false;
+  bool run_quiet = false;
+  HighsInt log_dev_level = 0;
+  HighsInt highs_analysis_level = 0;
+};
 
 class HighsLpSolverObject;
 
@@ -275,6 +282,7 @@ class HEkk {
   HighsSimplexStats simplex_stats_;
 
   HighsInt solve_call_count_ = 0;
+  SimplexDevLogging dev_logging_;
 
  private:
   bool isUnconstrainedLp() const;

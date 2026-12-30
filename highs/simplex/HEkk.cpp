@@ -1003,11 +1003,9 @@ HighsStatus HEkk::unpermute() {
 
 HighsStatus HEkk::solve(const bool force_phase2) {
   this->solve_call_count_++;
-  printf("HEkk::solve %d\n", int(this->solve_call_count_));
-  if (this->solve_call_count_ == kCheckSolveCallCount) {
-    printf("HEkk::solve Is it this LP?\n");
+  if (this->solve_call_count_ == kCheckSolveCallCount) 
     devLoggingOn(true /*verbose*/);
-  }
+
   debugInitialise();
 
   initialiseAnalysis();
@@ -4407,17 +4405,23 @@ void HEkk::unitBtranResidual(const HighsInt row_out, const HVector& row_ep,
 }
 
 void HEkk::devLoggingOn(const bool verbose) {
+  this->dev_logging_.output_flag = this->options_->output_flag;
   this->options_->output_flag = true;
+  this->dev_logging_.log_dev_level = this->options_->log_dev_level;
   this->options_->log_dev_level = verbose ? 3 : 2;
-  this->options_->setLogOptions();
+  this->dev_logging_.highs_analysis_level = this->options_->highs_analysis_level;
   this->options_->highs_analysis_level = verbose ? 4 : 0;
+  this->options_->setLogOptions();
+  this->dev_logging_.run_quiet = this->info_.run_quiet;
+  this->info_.run_quiet = false;
 }
 
 void HEkk::devLoggingOff() {
-  this->options_->output_flag = false;
-  this->options_->log_dev_level = 0;
+  this->options_->output_flag = this->dev_logging_.output_flag;
+  this->options_->log_dev_level = this->dev_logging_.log_dev_level;
+  this->options_->highs_analysis_level = this->dev_logging_.highs_analysis_level;
   this->options_->setLogOptions();
-  this->options_->highs_analysis_level = 0;
+  this->info_.run_quiet = this->dev_logging_.run_quiet;
 }
 
 void HighsSimplexStats::report(FILE* file, const std::string& message) const {

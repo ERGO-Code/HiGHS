@@ -979,21 +979,11 @@ void HEkkDual::solvePhase2() {
     // unboundedness from primal infeasibility
     highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kDetailed,
                 "dual-phase-2-found-free\n");
-    printf("HEkkDual::solvePhase2: dual-phase-2-found-free; costs_shifted = %s\n",
-	      info.costs_shifted ? "T" : "F");
-    if (info.costs_shifted) {
-      printf("HEkkDual::solvePhase2: Costs shifted = %s\n",
-	     info.costs_shifted ? "T" : "F");
-      if (ekk_instance_.solve_call_count_ == kCheckSolveCallCount) {
-	printf("HEkkDual::solvePhase2: Solve %d\n", int(kCheckSolveCallCount));
-      }
-      ekk_instance_.devLoggingOn(true /*verbose*/);
-      // Have to eliminate any shifts introduced to force dual
-      // feasibility, and since they are "lost" when combined with
-      // perturbed costs, the only option is to reset perturbed costs
+    // Have to eliminate any shifts introduced to force dual
+    // feasibility, and since they are "lost" when combined with
+    // perturbed costs, the only option is to reset perturbed costs
+    if (info.costs_shifted) 
       ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown, true /*perturb*/);
-    }
-    
     solve_phase = kSolvePhase1;
   } else if (row_out == kNoRowChosen) {
     // There is no candidate in CHUZR, even after rebuild so probably optimal
@@ -2608,16 +2598,16 @@ void HEkkDual::assessPhase1Optimality() {
   // before concluding dual infeasibility
   //
   // Interesting for Devs to know if this method is called at all
-  //  highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kInfo,
-  printf(
+  highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kInfo,
               "Optimal in phase 1 but not jumping to phase 2 since "
               "dual objective is %10.4g: Costs perturbed = %s; costs shifted = %s\n",
               dual_objective_value,
 	      info.costs_perturbed ? "T" : "F",
 	      info.costs_shifted ? "T" : "F");
-  const bool were_shifted = info.costs_shifted;
-  if (info.costs_perturbed ||
-      info.costs_shifted) {
+  assert(!info.costs_shifted);
+  if (info.costs_perturbed
+//      || info.costs_shifted
+     ) {
     // Clean up perturbation and any shifts resulting from forcing dual phase 2
     cleanup();
   } else {
@@ -2625,14 +2615,12 @@ void HEkkDual::assessPhase1Optimality() {
     assert(dual_objective_value != 0);
   }
 
-  if (were_shifted) {
-    printf("HEkkDual::assessPhase1Optimality: Costs were shifted; now shifted = %s; number of shifts = %d\n",
-	   info.costs_shifted ? "T" : "F",
+  if (info.costs_shifted) {
+    printf("HEkkDual::assessPhase1Optimality: Costs still shifted; number of shifts = %d\n",
 	   int(this->getNumShift()));
     // Clear any shifts introduced to force dual feasibility
     this->clearShifts();
   }
-
   assessPhase1OptimalityUnperturbed();
   if (dualInfeasCount > 0) {
     // Must still be solve_phase = kSolvePhase1 since dual
@@ -2675,9 +2663,6 @@ void HEkkDual::assessPhase1OptimalityUnperturbed() {
                   "perturbations: "
                   "dual objective is %10.4g\n",
                   dual_objective_value);
-      if (info.costs_shifted) {
-	printf("HEkkDual::assessPhase1OptimalityUnperturbed: info.costs_shifted = T\n");
-      }
       ekk_instance_.computeSimplexLpDualInfeasible();
       const HighsInt num_lp_dual_infeasibilities =
           ekk_instance_.analysis_.num_dual_phase_1_lp_dual_infeasibility;
