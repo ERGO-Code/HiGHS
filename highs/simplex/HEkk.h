@@ -18,6 +18,8 @@
 #include "util/HighsHash.h"
 #include "util/HighsRandom.h"
 
+const HighsInt kCheckSolveCallCount = 26/*59*/;
+
 class HighsLpSolverObject;
 
 class HEkk {
@@ -175,6 +177,9 @@ class HEkk {
       const std::string& message, const HighsInt alt_debug_level = -1) const;
   bool debugNlaScalingOk(const HighsLp& lp) const;
 
+  void devLoggingOn(const bool verbose = false);
+  void devLoggingOff();
+
   // Data members
   HighsCallback* callback_;
   HighsOptions* options_;
@@ -268,6 +273,8 @@ class HEkk {
   HVector compute_dual_row_;
 
   HighsSimplexStats simplex_stats_;
+
+  HighsInt solve_call_count_ = 0;
 
  private:
   bool isUnconstrainedLp() const;

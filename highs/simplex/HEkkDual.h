@@ -371,6 +371,9 @@ class HEkkDual {
   bool isBadBasisChange();
   void assessPossiblyDualUnbounded();
 
+  HighsInt getNumShift() const;
+  void clearShifts();
+
   // Devex scalars
   HighsInt num_devex_iterations =
       0;  //!< Number of Devex iterations with the current framework
