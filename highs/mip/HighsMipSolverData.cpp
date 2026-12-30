@@ -1549,8 +1549,8 @@ void HighsMipSolverData::performRestart() {
   presolvedModel.offset_ = offset;
   presolvedModel.integrality_ = std::move(integrality);
 #ifdef HIGHS_DEBUGSOL
-  bool debugSolActive = false;
-  std::swap(debugSolution.debugSolActive, debugSolActive);
+  const bool debugSolActive =
+      debugSolution.debugSolActive.exchange(false, std::memory_order_relaxed);
 #endif
 
   const HighsBasis& basis = firstrootbasis;
@@ -1786,7 +1786,7 @@ bool HighsMipSolverData::addIncumbent(const std::vector<double>& sol,
         worker.upper_limit = upper_limit;
         worker.optimality_limit = optimality_limit;
       }
-      debugSolution.newIncumbentFound();
+      debugSolution.newIncumbentFound(upper_limit);
       getDomain().propagate();
       if (!getDomain().infeasible())
         redcostfixing.propagateRootRedcost(mipsolver);

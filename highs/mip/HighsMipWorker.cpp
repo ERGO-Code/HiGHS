@@ -69,6 +69,7 @@ bool HighsMipWorker::addIncumbent(const std::vector<double>& sol, double solobj,
           mipdata_.computeNewUpperLimit(upper_bound, 0.0, 0.0);
       if (new_upper_limit < upper_limit) {
         upper_limit = new_upper_limit;
+        mipsolver_.mipdata_->debugSolution.newIncumbentFound(upper_limit);
         optimality_limit = mipdata_.computeNewUpperLimit(
             upper_bound, mipsolver_.options_mip_->mip_abs_gap,
             mipsolver_.options_mip_->mip_rel_gap);
