@@ -371,8 +371,8 @@ class HEkkDual {
   bool isBadBasisChange();
   void assessPossiblyDualUnbounded();
 
-  HighsInt getNumShift() const;
-  void clearShifts();
+  HighsInt getWorkShiftNumNz() const;
+  HighsInt clearWorkShift();
 
   // Devex scalars
   HighsInt num_devex_iterations =

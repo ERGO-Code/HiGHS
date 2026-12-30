@@ -18,8 +18,6 @@
 #include "util/HighsHash.h"
 #include "util/HighsRandom.h"
 
-const HighsInt kCheckSolveCallCount = -26;
-
 struct SimplexDevLogging {
   bool output_flag = false;
   bool run_quiet = false;
@@ -184,7 +182,9 @@ class HEkk {
       const std::string& message, const HighsInt alt_debug_level = -1) const;
   bool debugNlaScalingOk(const HighsLp& lp) const;
 
-  void devLoggingOn(const bool verbose = false);
+  bool loggingSolve() const;
+  void maybeLogSolve(const bool verbose = false);
+  void devLoggingOn(const bool verbose);
   void devLoggingOff();
 
   // Data members

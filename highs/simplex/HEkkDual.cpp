@@ -1175,8 +1175,9 @@ void HEkkDual::cleanup() {
   highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kDetailed,
               "dual-cleanup-shift\n");
   HighsSimplexInfo& info = ekk_instance_.info_;
-  // Remove perturbation and don't permit further perturbation
+  // Remove perturbation (and zero WorkShift)
   ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown);
+  // Don't permit further perturbation
   info.allow_cost_perturbation = false;
   // No solve_phase term in initialiseBound is surely an omission -
   // when cleanup called in phase 1
@@ -2600,27 +2601,20 @@ void HEkkDual::assessPhase1Optimality() {
   // Interesting for Devs to know if this method is called at all
   highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kInfo,
               "Optimal in phase 1 but not jumping to phase 2 since "
-              "dual objective is %10.4g: Costs perturbed = %s; costs shifted = %s\n",
+              "dual objective is %11.4g: Costs perturbed = %s; costs shifted = %s; WorkShiftNumNz  = %d\n",
               dual_objective_value,
 	      info.costs_perturbed ? "T" : "F",
-	      info.costs_shifted ? "T" : "F");
-  assert(!info.costs_shifted);
-  if (info.costs_perturbed
-//      || info.costs_shifted
-     ) {
-    // Clean up perturbation and any shifts resulting from forcing dual phase 2
+	      info.costs_shifted ? "T" : "F",
+	      int(this->getWorkShiftNumNz()));
+  if (info.costs_perturbed || info.costs_shifted) {
+    // Clean up perturbation and any shifts (due to maintaining dual
+    // feasibility)
     cleanup();
   } else {
     assert(dualInfeasCount == 0);
     assert(dual_objective_value != 0);
   }
-
-  if (info.costs_shifted) {
-    printf("HEkkDual::assessPhase1Optimality: Costs still shifted; number of shifts = %d\n",
-	   int(this->getNumShift()));
-    // Clear any shifts introduced to force dual feasibility
-    this->clearShifts();
-  }
+  assert(!info.costs_perturbed && !info.costs_shifted);
   assessPhase1OptimalityUnperturbed();
   if (dualInfeasCount > 0) {
     // Must still be solve_phase = kSolvePhase1 since dual
@@ -3051,7 +3045,7 @@ void HEkkDual::assessPossiblyDualUnbounded() {
   }
 }
 
-HighsInt HEkkDual::getNumShift() const {
+HighsInt HEkkDual::getWorkShiftNumNz() const {
   HighsSimplexInfo& info = ekk_instance_.info_;
   HighsInt num_shift = 0;
   for (HighsInt iVar = 0; iVar < solver_num_tot; iVar++) 
@@ -3060,9 +3054,9 @@ HighsInt HEkkDual::getNumShift() const {
   return num_shift; 
 }
 
-void HEkkDual::clearShifts() {
+HighsInt HEkkDual::clearWorkShift() {
   HighsSimplexInfo& info = ekk_instance_.info_;
-  if (!info.costs_shifted) return;
+  if (!info.costs_shifted) return 0;
   HighsInt num_shift_zeroed = 0;
   for (HighsInt iVar = 0; iVar < solver_num_tot; iVar++) {
     const double shift = info.workShift_[iVar];
@@ -3073,5 +3067,6 @@ void HEkkDual::clearShifts() {
       analysis->net_num_single_cost_shift--;
     }
   }
+  return num_shift_zeroed;
 }
 
