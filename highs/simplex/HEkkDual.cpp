@@ -268,6 +268,11 @@ HighsStatus HEkkDual::solve(const bool pass_force_phase2) {
       ekk_instance_.model_status_ = HighsModelStatus::kUnknown;
       return ekk_instance_.returnFromSolve(HighsStatus::kWarning);
     }
+    if (solve_phase == kSolvePhaseExcessivePhase1Cleanup) {
+      // Excessive calls to cleanup in phase 1
+      ekk_instance_.model_status_ = HighsModelStatus::kSolveError;
+      return ekk_instance_.returnFromSolve(HighsStatus::kError);
+    }
     if (solve_phase == kSolvePhaseError) {
       // Solver error so return HighsStatus::kError
       assert(model_status == HighsModelStatus::kSolveError);
@@ -733,7 +738,9 @@ void HEkkDual::solvePhase1() {
       // of the (scaled) LP being solved can be drawn.
       //
       // If assessPhase1Optimality() is happy that there are no dual
-      // infeasibilities, it will set solve_phase = kSolvePhase2;
+      // infeasibilities, it will set solve_phase = kSolvePhase2; if
+      // excessive calls to cleanup have been made, it will set
+      // solve_phase = kSolvePhaseExcessivePhase1Cleanup
       assessPhase1Optimality();
     }
   } else if (rebuild_reason == kRebuildReasonChooseColumnFail ||
@@ -765,7 +772,11 @@ void HEkkDual::solvePhase1() {
     // assert(99==1);
     if (ekk_instance_.info_.costs_perturbed) {
       // Clean up perturbation
+      assert(solve_phase == kSolvePhase1);
       cleanup();
+      if (solve_phase != kSolvePhase1) {
+        assert(solve_phase == kSolvePhaseExcessivePhase1Cleanup);
+      }
       highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kWarning,
                   "Cleaning up cost perturbation when unbounded in phase 1\n");
       if (dualInfeasCount == 0) {
@@ -803,7 +814,8 @@ void HEkkDual::solvePhase1() {
   // Can also get here with solve_phase = kSolvePhaseError
   const bool solve_phase_ok =
       solve_phase == kSolvePhase1 || solve_phase == kSolvePhase2 ||
-      solve_phase == kSolvePhaseExit || solve_phase == kSolvePhaseError;
+      solve_phase == kSolvePhaseExit || solve_phase == kSolvePhaseError ||
+      solve_phase == kSolvePhaseExcessivePhase1Cleanup;
   if (!solve_phase_ok)
     highsLogDev(
         ekk_instance_.options_->log_options, HighsLogType::kInfo,
@@ -812,7 +824,8 @@ void HEkkDual::solvePhase1() {
         (int)ekk_instance_.iteration_count_);
   assert(solve_phase_ok);
   if (solve_phase == kSolvePhase2 || solve_phase == kSolvePhaseExit ||
-      solve_phase == kSolvePhaseError) {
+      solve_phase == kSolvePhaseError ||
+      solve_phase == kSolvePhaseExcessivePhase1Cleanup) {
     // Moving to phase 2 or exiting, so make sure that the simplex
     // bounds and nonbasic value/move correspond to the LP
     ekk_instance_.initialiseBound(SimplexAlgorithm::kDual, kSolvePhase2);
@@ -982,8 +995,9 @@ void HEkkDual::solvePhase2() {
     // Have to eliminate any shifts introduced to force dual
     // feasibility, and since they are "lost" when combined with
     // perturbed costs, the only option is to reset perturbed costs
-    if (info.costs_shifted) 
-      ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown, true /*perturb*/);
+    if (info.costs_shifted)
+      ekk_instance_.initialiseCost(SimplexAlgorithm::kDual, kSolvePhaseUnknown,
+                                   true /*perturb*/);
     solve_phase = kSolvePhase1;
   } else if (row_out == kNoRowChosen) {
     // There is no candidate in CHUZR, even after rebuild so probably optimal
@@ -991,6 +1005,7 @@ void HEkkDual::solvePhase2() {
                 "dual-phase-2-optimal\n");
     // Remove any cost perturbations and see if basis is still dual feasible
     cleanup();
+    assert(solve_phase != kSolvePhaseExcessivePhase1Cleanup);
     if (dualInfeasCount > 0) {
       // There are dual infeasibilities, so consider performing primal
       // simplex iterations to get dual feasibility
@@ -1157,9 +1172,7 @@ void HEkkDual::rebuild() {
 
 void HEkkDual::cleanup() {
   if (solve_phase == kSolvePhase1) {
-    // Take action to prevent infinite loop. Shouldn't get to this
-    // stage, since cost perturbation isn't permitted unless the dual
-    // simplex phase 1 cleanup level is less than the limit
+    // Take action to prevent infinite loop
     ekk_instance_.dual_simplex_phase1_cleanup_level_++;
     const bool excessive_cleanup_calls =
         ekk_instance_.dual_simplex_phase1_cleanup_level_ >
@@ -1169,7 +1182,8 @@ void HEkkDual::cleanup() {
           ekk_instance_.options_->log_options, HighsLogType::kError,
           "Dual simplex cleanup level has exceeded limit of %d\n",
           (int)ekk_instance_.options_->max_dual_simplex_phase1_cleanup_level);
-      assert(!excessive_cleanup_calls);
+      solve_phase = kSolvePhaseExcessivePhase1Cleanup;
+      return;
     }
   }
   highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kDetailed,
@@ -2529,11 +2543,11 @@ void HEkkDual::correctDualInfeasibilities(HighsInt& free_infeasibility_count) {
     num_shift++;
     max_shift = max(fabs(shift), max_shift);
     sum_shift += fabs(shift);
-    highsLogDev(options->log_options, HighsLogType::kVerbose,
-                "Variable %d: move %s; cost shift = %g; objective change = %g\n",
-		int(iVar),
-                move == kNonbasicMoveUp ? "  up" : "down",
-		shift, local_dual_objective_change);
+    highsLogDev(
+        options->log_options, HighsLogType::kVerbose,
+        "Variable %d: move %s; cost shift = %g; objective change = %g\n",
+        int(iVar), move == kNonbasicMoveUp ? "  up" : "down", shift,
+        local_dual_objective_change);
   }
   analysis.num_correct_dual_primal_flip += num_flip;
   analysis.max_correct_dual_primal_flip =
@@ -2601,15 +2615,19 @@ void HEkkDual::assessPhase1Optimality() {
   // Interesting for Devs to know if this method is called at all
   highsLogDev(ekk_instance_.options_->log_options, HighsLogType::kInfo,
               "Optimal in phase 1 but not jumping to phase 2 since "
-              "dual objective is %11.4g: Costs perturbed = %s; costs shifted = %s; WorkShiftNumNz  = %d\n",
-              dual_objective_value,
-	      info.costs_perturbed ? "T" : "F",
-	      info.costs_shifted ? "T" : "F",
-	      int(this->getWorkShiftNumNz()));
+              "dual objective is %11.4g: Costs perturbed = %s; costs shifted = "
+              "%s; WorkShiftNumNz  = %d\n",
+              dual_objective_value, info.costs_perturbed ? "T" : "F",
+              info.costs_shifted ? "T" : "F", int(this->getWorkShiftNumNz()));
   if (info.costs_perturbed || info.costs_shifted) {
     // Clean up perturbation and any shifts (due to maintaining dual
     // feasibility)
+    assert(solve_phase == kSolvePhase1);
     cleanup();
+    if (solve_phase != kSolvePhase1) {
+      assert(solve_phase == kSolvePhaseExcessivePhase1Cleanup);
+      return;
+    }
   } else {
     assert(dualInfeasCount == 0);
     assert(dual_objective_value != 0);
@@ -3048,10 +3066,10 @@ void HEkkDual::assessPossiblyDualUnbounded() {
 HighsInt HEkkDual::getWorkShiftNumNz() const {
   HighsSimplexInfo& info = ekk_instance_.info_;
   HighsInt num_shift = 0;
-  for (HighsInt iVar = 0; iVar < solver_num_tot; iVar++) 
+  for (HighsInt iVar = 0; iVar < solver_num_tot; iVar++)
     if (info.workShift_[iVar]) num_shift++;
   if (!info.costs_shifted) assert(num_shift == 0);
-  return num_shift; 
+  return num_shift;
 }
 
 HighsInt HEkkDual::clearWorkShift() {
@@ -3069,4 +3087,3 @@ HighsInt HEkkDual::clearWorkShift() {
   }
   return num_shift_zeroed;
 }
-

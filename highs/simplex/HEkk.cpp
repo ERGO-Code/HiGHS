@@ -4404,23 +4404,23 @@ void HEkk::unitBtranResidual(const HighsInt row_out, const HVector& row_ep,
   }
 }
 
-const HighsInt kCheckSolveCallCount = 74;
+const HighsInt kCheckSolveCallCount = -74;
 const HighsInt kCheckLpNumCol = 3324;
 const HighsInt kCheckLpNumRow = 6850;
 
 bool HEkk::loggingSolve() const {
   return this->solve_call_count_ == kCheckSolveCallCount &&
-    lp_.num_col_ == kCheckLpNumCol && 
-    lp_.num_row_ == kCheckLpNumRow;
+         lp_.num_col_ == kCheckLpNumCol && lp_.num_row_ == kCheckLpNumRow;
 }
 
 void HEkk::maybeLogSolve(const bool verbose) {
   this->solve_call_count_++;
+  /*
   printf("This LP is solve %6d with %9d cols and %9d rows\n",
-	 int(this->solve_call_count_),
-	 int(lp_.num_col_), int(lp_.num_row_));
-  if (this->loggingSolve())
-    this->devLoggingOn(verbose);
+         int(this->solve_call_count_),
+         int(lp_.num_col_), int(lp_.num_row_));
+  */
+  if (this->loggingSolve()) this->devLoggingOn(verbose);
 }
 
 void HEkk::devLoggingOn(const bool verbose) {
@@ -4428,7 +4428,8 @@ void HEkk::devLoggingOn(const bool verbose) {
   this->options_->output_flag = true;
   this->dev_logging_.log_dev_level = this->options_->log_dev_level;
   this->options_->log_dev_level = verbose ? 3 : 2;
-  this->dev_logging_.highs_analysis_level = this->options_->highs_analysis_level;
+  this->dev_logging_.highs_analysis_level =
+      this->options_->highs_analysis_level;
   this->options_->highs_analysis_level = verbose ? 4 : 0;
   this->options_->setLogOptions();
   this->dev_logging_.run_quiet = this->info_.run_quiet;
@@ -4438,7 +4439,8 @@ void HEkk::devLoggingOn(const bool verbose) {
 void HEkk::devLoggingOff() {
   this->options_->output_flag = this->dev_logging_.output_flag;
   this->options_->log_dev_level = this->dev_logging_.log_dev_level;
-  this->options_->highs_analysis_level = this->dev_logging_.highs_analysis_level;
+  this->options_->highs_analysis_level =
+      this->dev_logging_.highs_analysis_level;
   this->options_->setLogOptions();
   this->info_.run_quiet = this->dev_logging_.run_quiet;
 }
