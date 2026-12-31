@@ -18,6 +18,14 @@
 #include "util/HighsHash.h"
 #include "util/HighsRandom.h"
 
+struct SimplexDevLogging {
+  bool on = false;
+  bool output_flag = false;
+  bool run_quiet = false;
+  HighsInt log_dev_level = 0;
+  HighsInt highs_analysis_level = 0;
+};
+
 class HighsLpSolverObject;
 
 class HEkk {
@@ -175,6 +183,11 @@ class HEkk {
       const std::string& message, const HighsInt alt_debug_level = -1) const;
   bool debugNlaScalingOk(const HighsLp& lp) const;
 
+  bool loggingSolve() const;
+  void maybeLogSolve(const bool verbose = false);
+  void devLoggingOn(const bool verbose);
+  void devLoggingOff();
+
   // Data members
   HighsCallback* callback_;
   HighsOptions* options_;
@@ -268,6 +281,9 @@ class HEkk {
   HVector compute_dual_row_;
 
   HighsSimplexStats simplex_stats_;
+
+  HighsInt solve_call_count_ = 0;
+  SimplexDevLogging dev_logging_;
 
  private:
   bool isUnconstrainedLp() const;

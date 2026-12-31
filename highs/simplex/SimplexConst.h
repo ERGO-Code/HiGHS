@@ -48,7 +48,8 @@ enum SimplexSolvePhase {
   kSolvePhasePrimalInfeasibleCleanup,  // 3
   kSolvePhaseOptimalCleanup,           // 4
   kSolvePhaseTabooBasis,               // 5
-  kSolvePhaseMax = kSolvePhaseTabooBasis
+  kSolvePhaseExcessivePhase1Cleanup,   // 6
+  kSolvePhaseMax = kSolvePhaseExcessivePhase1Cleanup
 };
 
 enum SimplexCrashStrategy {
