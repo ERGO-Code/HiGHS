@@ -2143,7 +2143,9 @@ class highs_linear_expression:
         Simplifies the linear expression by combining duplicate variables.
         """
         copy = highs_linear_expression()
-        copy.idxs, copy.vals = (v.tolist() for v in self.unique_elements())
+        idxs, vals = self.unique_elements()
+        copy.idxs = idxs.tolist()
+        copy.vals = vals.tolist()
         copy.bounds = self.bounds if self.bounds is not None else None
         copy.constant = self.constant
         return copy
@@ -2461,28 +2463,60 @@ class highs_linear_expression:
         """
         Collects unique variables and sums their corresponding values.  Keeps all values (including zeros).
         """
-        # sort by groups for fast unique
-        groups = np.asarray(self.idxs, dtype=np.int32)
-        order = np.argsort(groups, kind="stable")
+        n = len(self.idxs)
+        if len(self.vals) < n:
+            raise IndexError("Missing coefficient for a variable in the expression")
+        groups = np.fromiter(self.idxs, dtype=np.int32, count=n)
+
+        # For short rows a dictionary is faster than sorting arrays.
+        if n <= 16:
+            totals = {}
+            for col, value in zip(groups.tolist(), self.vals):
+                totals[col] = totals[col] + np.float64(value) if col in totals else float(value)
+            cols = sorted(totals)
+            return np.asarray(cols, dtype=np.int32), np.asarray([totals[i] for i in cols], dtype=np.float64)
+
+        values = np.fromiter(self.vals, dtype=np.float64, count=n)
+
+        # For long rows a range check can save a sort. Bound temporary storage
+        # by the number of terms, even when the column indices are far apart.
+        if n >= 1024:
+            if (groups[1:] > groups[:-1]).all():
+                return groups, values
+            lo = int(groups.min())
+            width = int(groups.max()) - lo + 1
+            if width <= n:
+                groups -= lo
+                seen = np.zeros(width, dtype=bool)
+                seen[groups] = True
+                sums = self.__sum_by_group(groups, values)
+                return np.flatnonzero(seen).astype(np.int32) + lo, sums[seen]
+
+        # Keep the original summation order within each column, independent of the others.
+        order = groups.argsort(kind="stable")
         groups = groups[order]
-
-        # get unique groups
-        index = np.ones(len(groups), dtype=bool)
-        index[:-1] = groups[1:] != groups[:-1]
-
-        if index.all():
-            values = np.asarray(self.vals, dtype=np.float64)
-            values = values[order]
+        values = values[order]
+        starts = np.empty(n, dtype=bool)
+        starts[0] = True
+        np.not_equal(groups[1:], groups[:-1], out=starts[1:])
+        if starts.all():
             return groups, values
-        else:
-            values = np.asarray(self.vals, dtype=np.float64)
-            values = np.cumsum(values[order])
-            values = values[index]
-            groups = groups[index]
 
-            # calculate the correct sum (diff of cumsum)
-            values[1:] = values[1:] - values[:-1]
-            return groups, values
+        unique = groups[starts]
+        # Count column changes from zero, reusing the sort buffer.
+        starts[0] = False
+        group_ids = starts.cumsum(dtype=np.intp, out=order)
+        return unique, self.__sum_by_group(group_ids, values)
+
+    @staticmethod
+    def __sum_by_group(groups, values):
+        # The labels are compact and zero-based. Accumulate each column independently.
+        sums = np.bincount(groups, weights=values)
+        if not np.isfinite(sums).all():
+            # Repeat nonfinite sums to honor NumPy's overflow and invalid settings.
+            sums.fill(0.0)
+            np.add.at(sums, groups, values)
+        return sums
 
     def reduced_elements(self):
         """

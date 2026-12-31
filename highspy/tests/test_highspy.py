@@ -828,6 +828,25 @@ class TestHighsPy(unittest.TestCase):
         self.assertRaises(HighsError, h.maximize, x[0] + x[1] <= 3)
         self.assertRaises(HighsError, h.minimize, x[0] + x[1] <= 3)
 
+    def test_duplicate_terms_preserve_constraint_coefficients(self):
+        h = highspy.Highs()
+        h.silent()
+        x, y = h.addVariables(2, ub=1)
+
+        # Dropping the term in y makes this feasible row infeasible (#3602).
+        h.addConstr(1e10 * x + 1e10 * x - 1e-6 * y <= -1e-6)
+        self.assertEqual(h.run(), highspy.HighsStatus.kOk)
+        self.assertEqual(h.getModelStatus(), highspy.HighsModelStatus.kOptimal)
+        self.assertAlmostEqual(h.val(x), 0.0)
+        self.assertAlmostEqual(h.val(y), 1.0)
+
+    def test_duplicate_terms_preserve_objective_coefficients(self):
+        h = highspy.Highs()
+        h.silent()
+        x, _, z = h.addVariables(3)
+        h.setObjective(1e10 * x + 1e-6 * z + 1e10 * x)
+        self.assertArrayEqual(h.getLp().col_cost_, [2e10, 0.0, 1e-6])
+
     def test_constraint_builder(self):
         h = highspy.Highs()
         (x, y) = [h.addVariable(), h.addVariable()]
@@ -1926,6 +1945,15 @@ class TestHighsLinearExpressionPy(unittest.TestCase):
         self.assertRaises(HighsError, lambda: x + 4 >= self.h)  # type: ignore[operator]
         self.assertRaises(HighsError, lambda: x + 4 >= (y <= 2))
 
+    def test_chain_equivalent_coefficients(self):
+        x, y, z = self.x[:3]
+        expr = 2 * x + 0.1 * y <= z <= x + x + 0.1 * y + 5
+        self.assertEqualExpr(expr, [x, y, z], [2.0, 0.1, -1.0], None, [-5, 0])
+
+    def test_chain_rejects_extra_variable(self):
+        x, y, z = self.x[:3]
+        self.assertRaises(HighsError, lambda: 2e10 * x <= z <= 1e10 * x + 1e10 * x + 1e-6 * y + 5)
+
     def test_chain_mismatch_error_message(self):
         # issue #3602: the error explains the rule, shows both sides as compared, and how to fix it
         x, y, z = self.x[:3]
@@ -1935,7 +1963,8 @@ class TestHighsLinearExpressionPy(unittest.TestCase):
                 make_chain()
             return str(ctx.exception)
 
-        msg = message(lambda: 2 * x + 0.1 * y <= z <= x + x + 0.1 * y + 5)
+        # These coefficients still differ in floating point.
+        msg = message(lambda: 0.3 * x <= z <= 0.1 * x + 0.2 * x + 5)
         self.assertTrue(msg.startswith("Mismatched variables in chain comparison"))
         self.assertIn("compared in floating point", msg)
         self.assertIn("Move the variables into the middle term", msg)
@@ -2354,6 +2383,33 @@ class TestHighsLinearExpressionPy(unittest.TestCase):
         self.assertRaises(HighsError, lambda: 2 / (x + y))
         self.assertRaises(ZeroDivisionError, lambda: x / 0)
         self.assertRaises(ZeroDivisionError, lambda: (x + y) / highs_linear_expression(0))
+
+    def test_simplify_duplicate_terms(self):
+        x, y, z = self.x[2], self.x[5], self.x[7]
+        # Keep the order of the x terms, the cancelled y and the small z coefficient.
+        for n in (0, 32, 512):
+            with self.subTest(n=n):
+                expr = 1e16 * x + y - 1e16 * x - y + x + 1e-6 * z
+                expr += qsum(y - y for _ in range(n))
+                self.assertEqualExpr(expr.simplify(), [x, y, z], [1.0, 0.0, 1e-6])
+
+    def test_simplify_long_sorted_duplicates(self):
+        x, y = self.x[0], self.x[1]
+        # Sorted but not distinct, and long enough to skip the sort.
+        expr = qsum(x for _ in range(1024)) + 1e-6 * y
+        self.assertEqualExpr(expr.simplify(), [x, y], [1024.0, 1e-6])
+
+    def test_simplify_keeps_term_order_when_sorting(self):
+        # An unstable sort reorders the terms of a variable and changes the rounded sum.
+        x = self.x[:10]
+        expr = qsum(a * v for a in (1e16, -1e16, 1.0, 1.0) for v in x)
+        self.assertEqualExpr(expr.simplify(), x, [2.0] * 10)
+
+    def test_simplify_obeys_numpy_overflow_setting(self):
+        x, y = self.x[:2]
+        expr = 1e308 * x + 1e308 * x + qsum(y for _ in range(64))
+        with np.errstate(over="raise"):
+            self.assertRaises(FloatingPointError, expr.simplify)
 
     def test_simplify(self):
         x, y, z = self.x[0:3]
