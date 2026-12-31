@@ -1128,54 +1128,49 @@ class Highs(_Highs):
         *args: Mapping[Any, highs_var] | Iterable[highs_var | HighspyArrayItemTypes] | highs_var | HighspyArray | HighspyArrayItemTypes,
     ):
         """
-        Deletes a variable from the model and updates the indices of subsequent variables in provided collections.
+        Deletes a variable and updates each supplied variable object once, even if collections overlap.
+        Iterables are consumed before deletion. Each mapping value must be a single highs_var.
 
         Args:
             var_or_index: A highs_var object or an index representing the variable to be deleted.
             *args: Optional collections (lists, dicts, etc.) of highs_var objects whose indices need to be updated.
+
+        Raises:
+            HighsError: If the index is out of range or a mapping value is not a highs_var.
+            HighsStatusError: If HiGHS fails to delete the variable.
         """
-        # Determine the index of the variable to delete
         index = int(var_or_index)
+        if not 0 <= index < self.numVariables:
+            raise HighsError(f"Variable index {index} is out of range.")
 
-        # Delete the variable from the model if it exists
-        if index < self.numVariables:
-            super().deleteVars(1, [index])
-
-        # Update the indices of variables in the provided collections
+        # Validate before deleting and keep distinct objects for the same column.
+        unique: dict[int, highs_var] = {}
         for collection in args:
+            variables: Iterable[object]
             if isinstance(collection, Mapping):
-                mt: Mapping[Any, highs_var] = collection
-
-                # Update indices in a dictionary of variables
-                for var in mt.values():
-                    if var.index > index:
-                        var.index -= 1
-                    elif var.index == index:
-                        var.index = -1
-
+                variables = collection.values()
             elif isinstance(collection, HighspyArray):
-                for i in collection:
-                    if isinstance(i, highs_var):
-                        if i.index > index:
-                            i.index -= 1
-                        elif i.index == index:
-                            i.index = -1
-
+                variables = collection.flat
             elif isinstance(collection, Iterable):
-                # Update indices in an iterable of variables
-                for var in collection:
-                    if isinstance(var, highs_var):
-                        if var.index > index:
-                            var.index -= 1
-                        elif var.index == index:
-                            var.index = -1
+                variables = collection
+            else:
+                variables = (collection,)
 
-            # If the collection is a single highs_var object, check and update if necessary
-            elif isinstance(collection, highs_var):
-                if collection.index > index:
-                    collection.index -= 1
-                elif collection.index == index:
-                    collection.index = -1
+            for var in variables:
+                if isinstance(var, highs_var):
+                    unique[id(var)] = var
+                elif isinstance(collection, Mapping):
+                    raise HighsError("Mapping values must be highs_var objects.")
+
+        status = super().deleteVars(1, [index])
+        if status != HighsStatus.kOk:
+            raise HighsStatusError("deleteVars", status)
+
+        for var in unique.values():
+            if var.index > index:
+                var.index -= 1
+            elif var.index == index:
+                var.index = -1
 
     def getVariables(self) -> list[highs_var]:
         """
@@ -1401,6 +1396,7 @@ class Highs(_Highs):
     ):
         """
         Removes a constraint from the model and updates the indices of subsequent constraints in provided collections.
+        Each constraint object is updated once, even if it appears in multiple collections.
 
         Args:
             cons_or_index: A highs_cons object or an index representing the constraint to be removed.
@@ -1409,39 +1405,33 @@ class Highs(_Highs):
         # Determine the index of the constraint to delete
         index = int(cons_or_index)
 
-        # Delete the variable from the model if it exists
+        # Delete the constraint from the model if it exists
         if index < self.numConstrs:
             status = super().deleteRows(1, np.asarray([index], dtype=np.int32))
 
             if status != HighsStatus.kOk:
                 raise HighsStatusError("Failed to delete constraint from the model.", status)
 
-            # Update the indices of constraints in the provided collections
+            # Keep handles alive so lazy sequences cannot reuse an earlier object ID.
+            seen: dict[int, highs_cons] = {}
             for collection in args:
+                constraints: Iterable[highs_cons]
                 if isinstance(collection, Mapping):
-                    mt: Mapping[Any, highs_cons] = collection
-
-                    # Update indices in a dictionary of constraints
-                    for con in mt.values():
-                        if con.index > index:
-                            con.index -= 1
-                        elif con.index == index:
-                            con.index = -1
-
+                    constraints = collection.values()
                 elif isinstance(collection, Sequence):
-                    # Update indices in an iterable of constraints
-                    for con in collection:
-                        if con.index > index:
-                            con.index -= 1
-                        elif con.index == index:
-                            con.index = -1
+                    constraints = collection
+                else:
+                    constraints = (collection,)
 
-                # If the collection is a single highs_cons object, check and update if necessary
-                elif collection.index > index:
-                    collection.index -= 1
-
-                elif collection.index == index:
-                    collection.index = -1
+                for con in constraints:
+                    key = id(con)
+                    if key in seen:
+                        continue
+                    seen[key] = con
+                    if con.index > index:
+                        con.index -= 1
+                    elif con.index == index:
+                        con.index = -1
 
     def setMinimize(self):
         """

@@ -1233,6 +1233,64 @@ class TestHighsPy(unittest.TestCase):
         self.assertEqual({k: int(v) for k, v in D.items()}, {"a": 0, "b": -1, "c": 1})
         self.assertArrayEqual(X.idx(), [2, 3, -1, -1, 4])
 
+    def test_delete_variable_invalid_index(self):
+        h = highspy.Highs()
+        h.silent()
+        x = h.addVariables(3)
+        h.deleteVariable(x[0], x)
+
+        with patch("highspy.highs._Highs.deleteVars") as delete_vars:
+            for invalid in (x[0], -1, h.numVariables):
+                with self.assertRaises(HighsError):
+                    h.deleteVariable(invalid, x)
+            delete_vars.assert_not_called()
+        self.assertEqual(h.numVariables, 2)
+        self.assertArrayEqual(x.idx(), [-1, 0, 1])
+
+    def test_delete_variable_invalid_mapping(self):
+        h = highspy.Highs()
+        h.silent()
+        x = h.addVariables(2, 2)
+        rows = {"a": x[0], "b": x[1]}
+
+        # A mapping must contain individual variables, even after a valid argument.
+        self.assertRaises(HighsError, h.deleteVariable, x[0, 1], x, rows)
+        self.assertEqual(h.numVariables, 4)
+        self.assertArrayEqual(x.idx(), [0, 1, 2, 3])
+
+    def test_delete_variable_native_error(self):
+        h = highspy.Highs()
+        h.silent()
+        x = h.addVariables(3)
+        status = highspy.HighsStatus.kError
+        with patch("highspy.highs._Highs.deleteVars", return_value=status), self.assertRaises(HighsStatusError) as ctx:
+            h.deleteVariable(x[1], x)
+        self.assertEqual(ctx.exception.status, status)
+        self.assertEqual(h.numVariables, 3)
+        self.assertArrayEqual(x.idx(), [0, 1, 2])
+
+    def test_delete_variable_overlapping_collections(self):
+        h = highspy.Highs()
+        h.silent()
+        x = h.addVariables(3)
+        other = h.getVariables()
+        self.assertIsNot(x[2], other[2])
+
+        h.deleteVariable(x[0], x, x, {"last": other[2]}, other[2], (v for v in other[:2]))
+        self.assertEqual(h.numVariables, 2)
+        self.assertArrayEqual(x.idx(), [-1, 0, 1])
+        self.assertEqual(list(map(int, other)), [-1, 0, 1])
+        self.assertEqual(h.changeColCost(other[2], 7.0), highspy.HighsStatus.kOk)
+        self.assertArrayEqual(h.getLp().col_cost_, [0.0, 7.0])
+
+    def test_delete_variable_overlapping_array_views(self):
+        h = highspy.Highs()
+        h.silent()
+        x = h.addVariables(2, 2)
+        h.deleteVariable(x[0, 1], x, x[:, 1])
+        self.assertEqual(h.numVariables, 3)
+        self.assertArrayEqual(x.idx(), [0, -1, 1, 2])
+
     def test_remove_constraint(self):
         h = highspy.Highs()
 
@@ -1290,6 +1348,37 @@ class TestHighsPy(unittest.TestCase):
 
         # delete non-existent constraint
         self.assertRaises(HighsStatusError, lambda: h.removeConstr(cD["b"], c1, cX, c2, c3, cM, cD))
+
+    def test_remove_constraint_overlapping_collections(self):
+        h = highspy.Highs()
+        h.silent()
+        x = h.addVariable()
+        rows = h.addConstrs(x <= 1, x <= 4, x <= 6)
+        named = {"last": rows[2]}
+
+        h.removeConstr(rows[0], rows, named)
+        self.assertEqual(h.numConstrs, 2)
+        self.assertEqual(list(map(int, rows)), [-1, 0, 1])
+
+        # The last row should become 2x <= 6, leaving x <= 4 unchanged.
+        h.chgCoeff(named["last"], x, 2)
+        self.assertEqual(h.maximize(x), highspy.HighsStatus.kOk)
+        self.assertEqual(h.getModelStatus(), highspy.HighsModelStatus.kOptimal)
+        self.assertAlmostEqual(h.getObjectiveValue(), 3)
+
+    def test_remove_constraint_distinct_references_to_same_row(self):
+        h = highspy.Highs()
+        h.silent()
+        x = h.addVariable()
+        first, middle, last = h.addConstrs(x <= 1, x <= 2, x <= 3)
+        other = h.getConstrs()[2]
+        self.assertIsNot(last, other)
+
+        h.removeConstr(middle, [first, middle, last, last], last, other)
+        self.assertEqual(int(first), 0)
+        self.assertEqual(int(middle), -1)
+        self.assertEqual(int(last), 1)
+        self.assertEqual(int(other), 1)
 
     def test_qsum(self):
         """Test summation."""
