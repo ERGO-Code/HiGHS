@@ -1,5 +1,8 @@
 #include "KktMatrix.h"
 
+#include <cstddef>
+#include <cstdlib>
+
 #include "ipm/hipo/auxiliary/Auxiliary.h"
 
 namespace hipo {
@@ -264,44 +267,118 @@ Int KktMatrix::buildNEvalues(const std::vector<double>& scaling) {
   const HighsSparseMatrix& A = model.A();
   const HighsHessian& Q = model.Q();
   const Int m = A.num_row_;
+  const Int n = A.num_col_;
 
   valNE.resize(rowsNE.size());
 
-  auto process_row = [&](Int row, std::vector<double>& work) {
+  // Validate all index/pointer bounds once before entering the hot loops so
+  // cached .data() pointers remain fail-fast under hardened standard libraries
+  // without repeating bounds checks on every nonzero accumulation.
+  auto require = [](bool cond) {
+    if (!cond) std::abort();
+  };
+  require(NE_ready);
+  require(m >= 0 && n >= 0);
+  const size_t um = static_cast<size_t>(m);
+  const size_t un = static_cast<size_t>(n);
+
+  const Int* const ptrA_rw_data = ptrA_rw.data();
+  const Int* const idxA_rw_data = idxA_rw.data();
+  const Int* const corr_A_data = corr_A.data();
+  const Int* const a_start_data = A.start_.data();
+  const Int* const a_index_data = A.index_.data();
+  const double* const a_value_data = A.value_.data();
+  const Int* const ptrNE_data = ptrNE.data();
+  const Int* const rowsNE_data = rowsNE.data();
+  double* const valNE_data = valNE.data();
+  const bool has_scaling = !scaling.empty();
+  const double* const scaling_data = scaling.data();
+  const bool is_qp = model.qp();
+
+  require(!has_scaling || scaling.size() == un);
+  require(ptrA_rw.size() == um + 1);
+  require(ptrA_rw_data[0] >= 0);
+  for (size_t row = 0; row < um; ++row) {
+    require(ptrA_rw_data[row] <= ptrA_rw_data[row + 1]);
+  }
+  const size_t rw_nnz = static_cast<size_t>(ptrA_rw_data[um]);
+  require(rw_nnz <= idxA_rw.size());
+  require(rw_nnz <= corr_A.size());
+
+  if (un > 0) {
+    require(A.start_.size() >= un + 1);
+    require(a_start_data[0] >= 0);
+    for (size_t col = 0; col < un; ++col) {
+      require(a_start_data[col] <= a_start_data[col + 1]);
+    }
+    const size_t a_nnz = static_cast<size_t>(a_start_data[un]);
+    require(a_nnz <= A.index_.size());
+    require(a_nnz <= A.value_.size());
+    for (size_t p = 0; p < a_nnz; ++p) {
+      const Int row2 = a_index_data[p];
+      require(row2 >= 0 && row2 < m);
+    }
+  } else {
+    require(rw_nnz == 0);
+  }
+
+  for (size_t el = 0; el < rw_nnz; ++el) {
+    const Int col = idxA_rw_data[el];
+    const Int corr = corr_A_data[el];
+    require(col >= 0 && col < n);
+    const size_t ucol = static_cast<size_t>(col);
+    require(a_start_data[ucol] <= corr && corr < a_start_data[ucol + 1]);
+  }
+
+  require(ptrNE.size() == um + 1);
+  require(ptrNE_data[0] >= 0);
+  for (size_t row = 0; row < um; ++row) {
+    require(ptrNE_data[row] <= ptrNE_data[row + 1]);
+  }
+  const size_t ne_nnz = static_cast<size_t>(ptrNE_data[um]);
+  require(ne_nnz <= rowsNE.size());
+  require(ne_nnz <= valNE.size());
+  for (size_t el = 0; el < ne_nnz; ++el) {
+    const Int index = rowsNE_data[el];
+    require(index >= 0 && index < m);
+  }
+
+  auto process_row = [&](Int row, double* work_data) {
     // go along the entries of the row, and then down each column.
     // this builds the lower triangular part of the row-th column of AAt.
 
-    for (Int el = ptrA_rw[row]; el < ptrA_rw[row + 1]; ++el) {
-      Int col = idxA_rw[el];
-      Int corr = corr_A[el];
+    for (Int el = ptrA_rw_data[row]; el < ptrA_rw_data[row + 1]; ++el) {
+      const Int col = idxA_rw_data[el];
+      const Int corr = corr_A_data[el];
 
-      double denom = scaling.empty() ? 1.0 : scaling[col];
+      double denom = has_scaling ? scaling_data[col] : 1.0;
       denom += controls.regP(col);
-      if (model.qp()) denom += Q.diag(col);
+      if (is_qp) denom += Q.diag(col);
 
       const double mult = 1.0 / denom;
-      const double row_value = mult * A.value_[corr];
+      const double row_value = mult * a_value_data[corr];
 
       // for each nonzero in the row, go down corresponding column,
       // starting from current position
-      for (Int colEl = corr; colEl < A.start_[col + 1]; ++colEl) {
-        Int row2 = A.index_[colEl];
+      const Int col_end = a_start_data[col + 1];
+      for (Int colEl = corr; colEl < col_end; ++colEl) {
+        const Int row2 = a_index_data[colEl];
 
         // row2 is guaranteed to be larger or equal than row
         // (provided that the columns of A are sorted)
 
         // compute and accumulate value
-        double value = row_value * A.value_[colEl];
-        work[row2] += value;
+        const double value = row_value * a_value_data[colEl];
+        work_data[row2] += value;
       }
     }
     // intersection of row with rows below finished.
 
     // read from work, using indices of column "row" of AAt
-    for (Int el = ptrNE[row]; el < ptrNE[row + 1]; ++el) {
-      Int index = rowsNE[el];
-      valNE[el] = work[index];
-      work[index] = 0.0;
+    for (Int el = ptrNE_data[row]; el < ptrNE_data[row + 1]; ++el) {
+      const Int index = rowsNE_data[el];
+      valNE_data[el] = work_data[index];
+      work_data[index] = 0.0;
     }
   };
 
@@ -309,16 +386,19 @@ Int KktMatrix::buildNEvalues(const std::vector<double>& scaling) {
     highs::parallel::for_each(
         0, m,
         [&](Int start, Int end) {
-          std::vector<double> work(m, 0.0);
-          for (Int row = start; row < end; ++row) process_row(row, work);
+          require(start >= 0 && start <= end && end <= m);
+          std::vector<double> work(um, 0.0);
+          double* const work_data = work.data();
+          for (Int row = start; row < end; ++row) process_row(row, work_data);
         },
         // choose grainsize so that the number of tasks in the for_each loop
         // that execute the function is roughly kParallelNEValuesTasks
         std::ceil((double)m / kParallelNEValuesTasks));
 
   } else {
-    std::vector<double> work(m, 0.0);
-    for (Int row = 0; row < m; ++row) process_row(row, work);
+    std::vector<double> work(um, 0.0);
+    double* const work_data = work.data();
+    for (Int row = 0; row < m; ++row) process_row(row, work_data);
   }
 
   info.times[kMatrixValuesTime] += clock.stop();
