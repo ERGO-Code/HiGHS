@@ -54,16 +54,19 @@ the [examples section](@ref example-py), it is referred to as `status`.
 
 ## First example
 
-The following Python code reads a model from the file `model.mps`, and then
-solves it.
+The following example checks for errors when reading and solving `model.mps`.
+Use `getModelStatus()` to check the outcome of the solve. For example,
+`run()` can return `HighsStatus.kOk` even when the model is infeasible.
 
 ```python
 import highspy
 
 h = highspy.Highs()
 filename = 'model.mps'
-h.readModel(filename)
-h.run()
+if h.readModel(filename) == highspy.HighsStatus.kError:
+    raise RuntimeError(f'Could not read {filename}')
+if h.run() == highspy.HighsStatus.kError:
+    raise RuntimeError(f'Error solving {filename}')
 print('Model ', filename, ' has status ', h.getModelStatus())
 ```
 
