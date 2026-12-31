@@ -19,6 +19,7 @@
 #include "util/HighsRandom.h"
 
 struct SimplexDevLogging {
+  bool on = false;
   bool output_flag = false;
   bool run_quiet = false;
   HighsInt log_dev_level = 0;

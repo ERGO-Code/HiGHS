@@ -4424,6 +4424,7 @@ void HEkk::maybeLogSolve(const bool verbose) {
 }
 
 void HEkk::devLoggingOn(const bool verbose) {
+  this->dev_logging_.on = true;
   this->dev_logging_.output_flag = this->options_->output_flag;
   this->options_->output_flag = true;
   this->dev_logging_.log_dev_level = this->options_->log_dev_level;
@@ -4437,6 +4438,7 @@ void HEkk::devLoggingOn(const bool verbose) {
 }
 
 void HEkk::devLoggingOff() {
+  if (!this->dev_logging_.on) return;
   this->options_->output_flag = this->dev_logging_.output_flag;
   this->options_->log_dev_level = this->dev_logging_.log_dev_level;
   this->options_->highs_analysis_level =
