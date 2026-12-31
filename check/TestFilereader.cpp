@@ -1337,3 +1337,19 @@ TEST_CASE("issue-3922", "[highs_filereader]") {
 
   h.resetThreadScheduler(true);
 }
+
+TEST_CASE("issue-4059", "[highs_filereader]") {
+  const std::string test_name = Catch::getResultCapture().getCurrentTestName();
+  std::string mps_file = test_name + ".mps";
+  FILE* file = fopen(mps_file.c_str(), "w");
+  fprintf(file, "%s",
+          "NAME cleared-names\nROWS\n N obj\n G demand\nCOLUMNS\n C1 obj 1 "
+          "demand 1\n C2 obj 1 demand 1\n C1 obj 1 demand 1\nRHS\n RHS demand "
+          "1\nBOUNDS\n LO BND C2 5\n UP BND C2 3\nENDATA\n");
+  fclose(file);
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  REQUIRE(h.readModel(mps_file) == HighsStatus::kWarning);
+
+  std::remove(mps_file.c_str());
+}

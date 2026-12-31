@@ -37,6 +37,10 @@ HighsStatus assessLp(HighsLp& lp, const HighsOptions& options) {
   HighsStatus return_status = lp.trimDimensions(log_options);
 
   HighsStatus call_status = HighsStatus::kOk;
+  const std::string* col_names_p =
+      lp.col_names_.size() ? lp.col_names_.data() : nullptr;
+  const std::string* row_names_p =
+      lp.row_names_.size() ? lp.row_names_.data() : nullptr;
   if (lp.num_col_) {
     // Assess the LP column costs
     HighsIndexCollection index_collection;
@@ -53,7 +57,7 @@ HighsStatus assessLp(HighsLp& lp, const HighsOptions& options) {
     call_status = assessBounds(
         options, "Col", 0, index_collection, lp.col_lower_, lp.col_upper_,
         options.infinite_bound, lp.isMip() ? lp.integrality_.data() : nullptr,
-        lp.col_names_.data());
+        col_names_p);
     return_status = interpretCallStatus(log_options, call_status, return_status,
                                         "assessBounds");
     if (return_status == HighsStatus::kError) return return_status;
@@ -65,9 +69,9 @@ HighsStatus assessLp(HighsLp& lp, const HighsOptions& options) {
     index_collection.is_interval_ = true;
     index_collection.from_ = 0;
     index_collection.to_ = lp.num_row_ - 1;
-    call_status = assessBounds(
-        options, "Row", 0, index_collection, lp.row_lower_, lp.row_upper_,
-        options.infinite_bound, nullptr, lp.row_names_.data());
+    call_status = assessBounds(options, "Row", 0, index_collection,
+                               lp.row_lower_, lp.row_upper_,
+                               options.infinite_bound, nullptr, row_names_p);
     return_status = interpretCallStatus(log_options, call_status, return_status,
                                         "assessBounds");
     if (return_status == HighsStatus::kError) return return_status;
@@ -86,7 +90,7 @@ HighsStatus assessLp(HighsLp& lp, const HighsOptions& options) {
   const bool sum_duplicates = false;
   call_status = lp.a_matrix_.assess(log_options, options.small_matrix_value,
                                     options.large_matrix_value, sum_duplicates,
-                                    lp.col_names_.data(), lp.row_names_.data());
+                                    col_names_p, row_names_p);
   return_status = interpretCallStatus(log_options, call_status, return_status,
                                       "assessMatrix");
   if (return_status == HighsStatus::kError) return return_status;
