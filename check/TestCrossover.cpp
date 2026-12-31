@@ -257,3 +257,29 @@ TEST_CASE("issue-3710", "[highs_crossover]") {
   REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
   REQUIRE(h.getInfo().objective_function_value == 4);
 }
+
+TEST_CASE("crossover-row-wise-matrix", "[highs_crossover]") {
+  // Adding rows leaves the matrix row-wise, and Highs::crossover used it as if
+  // it was column-wise
+  //
+  // min x + y + z s.t. x + 2y >= 2, y + 3z >= 6 at its vertex (0, 1, 5/3)
+  Highs h;
+  h.setOptionValue("output_flag", dev_run);
+  for (HighsInt iCol = 0; iCol < 3; iCol++) {
+    h.addVar(0, kHighsInf);
+    h.changeColCost(iCol, 1);
+  }
+  const HighsInt index0[2] = {0, 1};
+  const double value0[2] = {1, 2};
+  const HighsInt index1[2] = {1, 2};
+  const double value1[2] = {1, 3};
+  h.addRow(2, kHighsInf, 2, index0, value0);
+  h.addRow(6, kHighsInf, 2, index1, value1);
+  HighsSolution vertex;
+  vertex.value_valid = true;
+  vertex.col_value = {0, 1, 5.0 / 3};
+  vertex.row_value = {2, 6};
+  REQUIRE(h.crossover(vertex) == HighsStatus::kOk);
+  REQUIRE(h.getModelStatus() == HighsModelStatus::kOptimal);
+  REQUIRE(std::fabs(h.getInfo().objective_function_value - 8.0 / 3) < 1e-6);
+}
