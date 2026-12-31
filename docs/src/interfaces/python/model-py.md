@@ -38,13 +38,12 @@ addVariable(lb = 0, ub = kHighsInf, obj = 0, type=HighsVarType.kContinuous, name
 
 ## addConstr
 
-Adds a constraint to the model. It must be defined in terms of a
-linear function, with `*` used when there are non-unit
-coefficients. By default it has a lower bound of -infinity, an upper
-bound of +infinity, and no name associated with it.
+Adds a constraint to the model. Use `<=`, `==` or `>=` to set the bounds
+on a linear expression, as in `h.addConstr(x1 + 2*x2 <= 80)`. Passing
+an expression without bounds raises `HighsError`.
 
 ```
-addConstr(cons, name = None)
+addConstr(expr, name = None)
 ```
 
 ## maximize
@@ -80,7 +79,26 @@ val(var)
 Extracts the current values of a particular set of variables
 
 ```
-vals(vars)
+vals(idxs)
 ```
 
 ## MIP Example
+
+Use `addIntegral()` for an integer variable and `addVariable()` for a
+continuous variable. Both are non-negative by default.
+
+```python
+import highspy
+
+h = highspy.Highs()
+x = h.addIntegral()
+y = h.addVariable()
+h.addConstr(2*x + 3*y <= 10.6)
+h.maximize(x + y)
+
+if h.getModelStatus() == highspy.HighsModelStatus.kOptimal:
+    print(h.vals([x, y]))
+```
+
+The optimal solution is `x = 5`, `y = 0.2`. If both variables were
+continuous, the optimum would be `x = 5.3`, `y = 0`.
