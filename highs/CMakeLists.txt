@@ -58,7 +58,7 @@ if(NOT FAST_BUILD)
 
   if(ZLIB AND ZLIB_FOUND)
     target_link_libraries(libhighs ZLIB::ZLIB)
-    set(CONF_DEPENDENCIES "include(CMakeFindDependencyMacro)\nfind_dependency(ZLIB)")
+    set(CONF_ZLIB "find_dependency(ZLIB)")
   endif()
 
   # set the install rpath to the installed destination
