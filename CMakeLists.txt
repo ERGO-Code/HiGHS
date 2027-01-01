@@ -804,7 +804,8 @@ if (NOT CMAKE_INSTALL_DOCDIR STREQUAL "" AND BUILD_CXX)
       CODE_OF_CONDUCT.md
       CONTRIBUTING.md
       FEATURES.md
-      DESTINATION ${CMAKE_INSTALL_DOCDIR})
+      DESTINATION ${CMAKE_INSTALL_DOCDIR}
+      COMPONENT docs)
 endif()
 
 # Set default generator based on platform
@@ -1228,9 +1229,11 @@ Open source serial and parallel solvers for large-scale sparse \
 linear programming (LP), mixed-integer programming (MIP), and \
 quadratic programming (QP) models")
 
-set(CPACK_COMPONENTS_ALL cli libs)
+set(CPACK_COMPONENTS_ALL cli libs docs fortran)
 set(CPACK_COMPONENT_CLI_DISPLAY_NAME "HiGHS CLI (static)")
 set(CPACK_COMPONENT_LIBS_DISPLAY_NAME "HiGHS Libraries")
+set(CPACK_COMPONENT_DOCS_DISPLAY_NAME "HiGHS Documentation")
+set(CPACK_COMPONENT_FORTRAN_DISPLAY_NAME "HiGHS Fortran Interface")
 
 if(NOT CPack_CMake_INCLUDED)
   include(CPack)

@@ -112,7 +112,8 @@ else()
   set_target_properties(highs PROPERTIES UNITY_BUILD OFF)
   # install the binary
   install(TARGETS highs EXPORT highs-targets
-    RUNTIME)
+    RUNTIME
+    COMPONENT cli)
 endif()
 
 # Add demo to FAST_BUILD as well.
