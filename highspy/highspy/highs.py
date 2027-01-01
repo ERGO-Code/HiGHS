@@ -1559,10 +1559,12 @@ class Highs(_Highs):
 
     def clearCallbacks(self):
         """
-        Clears all callbacks.
+        Clears all callbacks and disables keyboard and user interrupt handling.
         """
         for c in self.callbacks:
             c.clear()
+        self.__handle_keyboard_interrupt = False
+        self.__handle_user_interrupt = False
 
     def disableCallbacks(self):
         """

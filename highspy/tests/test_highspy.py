@@ -1643,6 +1643,21 @@ class TestHighsPy(unittest.TestCase):
         result = h.idx(x, y)
         self.assertArrayEqual(result, [0, 1])
 
+    def test_reenable_interrupts_after_clear_callbacks(self):
+        h = highspy.Highs()
+        h.HandleKeyboardInterrupt = True
+        h.clearCallbacks()
+        self.assertFalse(h.HandleKeyboardInterrupt)
+        self.assertFalse(h.HandleUserInterrupt)
+
+        h.HandleUserInterrupt = True
+        h.cancelSolve()
+        for event in (h.cbSimplexInterrupt, h.cbIpmInterrupt, h.cbPdlpInterrupt, h.cbMipInterrupt):
+            data = highspy.cb.HighsCallbackInput()
+            data.user_interrupt = False
+            event.fire(event.callback_type, "", highspy.cb.HighsCallbackOutput(), data)
+            self.assertTrue(data.user_interrupt)
+
     def test_clear_callbacks(self):
         """clearCallbacks() method"""
         h = highspy.Highs()
