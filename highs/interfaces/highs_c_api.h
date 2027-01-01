@@ -82,8 +82,10 @@ static const HighsInt kHighsPresolveStatusReducedToEmpty = 4;
 static const HighsInt kHighsPresolveStatusTimeout = 5;
 static const HighsInt kHighsPresolveStatusNullError = 6;
 static const HighsInt kHighsPresolveStatusOptionsError = 7;
-static const HighsInt kHighsPresolveStatusOutOfMemory = 8;
-static const HighsInt kHighsPresolveStatusException = 9;
+static const HighsInt kHighsPresolveStatusNotSet = 8;
+static const HighsInt kHighsPresolveStatusOutOfMemory = 9;
+static const HighsInt kHighsPresolveStatusException = 10;
+static const HighsInt kHighsPresolveStatusMatrixValueError = 11;
 
 // The values of the `HighsModelStatus` enum in HConst.h.
 static const HighsInt kHighsModelStatusNotset = 0;
@@ -1123,6 +1125,16 @@ HighsInt Highs_getBasis(const void* highs, HighsInt* col_status,
  * @returns An integer corresponding to the `kHighsModelStatus` constant
  */
 HighsInt Highs_getModelStatus(const void* highs);
+
+/**
+ * Return the presolve status of the model in the form of a
+ * `kHighsPresolveStatus` constant.
+ *
+ * @param highs     A pointer to the Highs instance.
+ *
+ * @returns An integer corresponding to the `kHighsPresolveStatus` constant.
+ */
+HighsInt Highs_getModelPresolveStatus(const void* highs);
 
 /**
  * Indicates whether a dual ray that is a certificate of primal
